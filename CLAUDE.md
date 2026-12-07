@@ -1,0 +1,82 @@
+# Epochs — project rules for Claude
+
+An original isometric real-time strategy game for macOS that spans eras from
+the Stone Age to the Nuclear Era. Classic-RTS genre (economy, base building,
+armies), but **all names, factions, units, art, music and maps are original**.
+Do not copy names, rosters, art or factions from existing games (e.g. Age of
+Empires, Red Alert); use them only as genre inspiration.
+
+Stack: TypeScript, Vite, HTML5 Canvas 2D (procedural pixel art), Vitest.
+Desktop: Tauri (planned for Step 5, macOS Apple Silicon / Universal).
+
+## Commands
+- `npm run dev` — dev server on http://localhost:1420 (fixed port for Tauri)
+- `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
+- `npm test` — Vitest unit tests (sim + math; no DOM)
+- `npm run build` — typecheck + production bundle in `dist/`
+- URL param `?seed=123` picks the map seed.
+
+## Folder structure
+```
+src/
+  engine/    core sim plumbing: iso math, seeded RNG, map gen, GameState, commands, fixed-step loop
+  systems/   simulation systems; `step(state, commands)` advances exactly one tick
+  entities/  static data: entity kinds/stats (types.ts), eras (eras.ts)
+  render/    Canvas renderer, camera, procedural sprite generator, palette
+  ui/        DOM HUD, minimap, input, procedural HUD textures/icons
+  main.ts    wiring only: creates state, renderer, HUD, input; starts the loop
+tests/       Vitest tests (node env, no DOM)
+```
+
+## Architecture rules (do not break)
+1. **Simulation is decoupled from rendering.** The sim runs at a fixed
+   **20 ticks/sec** (`SIM_HZ`, `SIM_DT_MS` in `engine/state.ts`), driven by the
+   accumulator in `engine/loop.ts`. Rendering runs on `requestAnimationFrame`
+   and gets an interpolation `alpha`.
+2. **Determinism.** Code under `src/engine`, `src/systems`, `src/entities` must
+   never use `Math.random`, `Date`, `performance.now`, DOM, or anything from
+   `src/render` / `src/ui`. Randomness comes from `engine/rng.ts` (seeded,
+   state stored in `GameState.rng`).
+3. **State is plain, serializable data.** `GameState` holds only plain objects,
+   arrays and typed arrays: no classes, closures, or canvas objects.
+   Entities are integer ids; components live in `state.c.<component>[id]`
+   (struct-of-records ECS). `serialize`/`deserialize` must round-trip (tested).
+4. **Input reaches the sim only as `Command`s** (`engine/commands.ts`), queued
+   by UI and drained at the start of each tick. Render/UI code reads state but
+   never writes it. Selection, hover and camera are UI state, not sim state.
+5. **Eras are data.** Add eras, per-era names and unlocks in
+   `entities/eras.ts`; systems look things up by id, never hard-code an era.
+   Entity display names come from `eraName(kind, era, fallback)`.
+6. Art is procedural: sprites are drawn once into offscreen canvases with
+   `imageSmoothingEnabled = false`; the renderer only blits.
+
+## Isometric math (2:1 diamond, TILE_W = 64, TILE_H = 32)
+World = tile coordinates (floats OK). Tile (0,0) is the top corner of the map;
++x runs down-right on screen, +y runs down-left.
+```
+screenX = (x - y) * TILE_W / 2        x = screenY / TILE_H + screenX / TILE_W
+screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
+```
+- `worldToScreen(x, y)` gives the tile's **top corner**; a tile's centre is `(x+0.5, y+0.5)`.
+- Painter's order: sort by depth `x + y` (buildings use their front edge,
+  `pos.x + pos.y + size`), ties by screen x.
+- A tile canvas is drawn at `(screenX - TILE_W/2, screenY)`.
+- Camera (`render/camera.ts`) stores the view centre in zoom-1 screen pixels;
+  `viewToScreen(vx, vy) = ((vx - viewW/2) / zoom + cam.x, (vy - viewH/2) / zoom + cam.y)`.
+- The renderer draws the world 1:1 into a back buffer, then scales it to the
+  screen with smoothing off (crisp pixels, no seams between tiles).
+- Minimap uses the same projection scaled by `a = size / (2 * mapWidth)`.
+
+## Coding conventions
+- TypeScript strict mode, ES modules, no default exports.
+- `const enum` for compact sim enums (`Terrain`, `ResourceKind`).
+- Keep files focused; one system per function in `src/systems`.
+- New sim behaviour gets a Vitest test (determinism + serialization stay green).
+- Verify visual changes in a headless browser (Playwright) before shipping.
+
+## Roadmap
+1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
+2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
+3. Selection box, right-click move, A* pathfinding, collision avoidance
+4. Economy: gather/return state machine, training, building placement ghost grid, era advancement
+5. Combat, enemy AI, 3-state fog of war, Tauri macOS packaging

@@ -1,0 +1,117 @@
+import { ResourceKind, Terrain, idx } from '../engine/map';
+import type { GameState } from '../engine/state';
+import { KINDS } from '../entities/types';
+import type { Camera } from '../render/camera';
+import { screenToWorld } from '../engine/iso';
+
+const TERRAIN_COL: Record<number, [number, number, number]> = {
+  [Terrain.Grass]: [86, 128, 48],
+  [Terrain.Water]: [40, 88, 150],
+  [Terrain.Shore]: [200, 178, 122],
+};
+const RES_COL: Record<number, [number, number, number]> = {
+  [ResourceKind.Tree]: [30, 74, 30],
+  [ResourceKind.Berries]: [190, 60, 80],
+  [ResourceKind.Gold]: [240, 200, 60],
+  [ResourceKind.Stone]: [170, 170, 170],
+};
+
+/**
+ * Diamond minimap. Terrain is cached in an ImageData and re-baked only when
+ * asked; units, buildings and the camera frustum are drawn on top each frame.
+ */
+export class Minimap {
+  readonly canvas = document.createElement('canvas');
+  private ctx: CanvasRenderingContext2D;
+  private base: ImageData | null = null;
+  private a: number;
+
+  constructor(private s: GameState, private cam: Camera, readonly size = 220) {
+    this.canvas.width = size;
+    this.canvas.height = size / 2;
+    this.canvas.className = 'minimap-canvas';
+    this.ctx = this.canvas.getContext('2d')!;
+    this.a = size / (2 * s.map.width);
+    this.bake();
+    let dragging = false;
+    const jump = (e: PointerEvent) => {
+      const r = this.canvas.getBoundingClientRect();
+      const mx = ((e.clientX - r.left) / r.width) * this.canvas.width;
+      const my = ((e.clientY - r.top) / r.height) * this.canvas.height;
+      const w = this.toWorld(mx, my);
+      this.cam.centerOnTile(w.x, w.y);
+    };
+    this.canvas.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      this.canvas.setPointerCapture(e.pointerId);
+      jump(e);
+    });
+    this.canvas.addEventListener('pointermove', (e) => dragging && jump(e));
+    this.canvas.addEventListener('pointerup', () => (dragging = false));
+  }
+
+  private toMini(x: number, y: number): { x: number; y: number } {
+    return { x: (x - y) * this.a + this.size / 2, y: (x + y) * (this.a / 2) };
+  }
+
+  private toWorld(mx: number, my: number): { x: number; y: number } {
+    const u = (mx - this.size / 2) / this.a;
+    const v = my / (this.a / 2);
+    return { x: (v + u) / 2, y: (v - u) / 2 };
+  }
+
+  bake(): void {
+    const m = this.s.map;
+    const img = this.ctx.createImageData(this.canvas.width, this.canvas.height);
+    for (let py = 0; py < this.canvas.height; py++) {
+      for (let px = 0; px < this.canvas.width; px++) {
+        const w = this.toWorld(px + 0.5, py + 0.5);
+        const tx = Math.floor(w.x);
+        const ty = Math.floor(w.y);
+        if (tx < 0 || ty < 0 || tx >= m.width || ty >= m.height) continue;
+        const i = idx(m, tx, ty);
+        const col = RES_COL[m.resource[i]] ?? TERRAIN_COL[m.terrain[i]];
+        const o = (py * this.canvas.width + px) * 4;
+        img.data[o] = col[0];
+        img.data[o + 1] = col[1];
+        img.data[o + 2] = col[2];
+        img.data[o + 3] = 255;
+      }
+    }
+    this.base = img;
+  }
+
+  draw(): void {
+    const ctx = this.ctx;
+    if (this.base) ctx.putImageData(this.base, 0, 0);
+    const s = this.s;
+    for (const id of s.entities) {
+      const p = s.c.position[id];
+      const def = KINDS[s.c.kind[id]];
+      const c = this.toMini(p.x + def.size / 2, p.y + def.size / 2);
+      const r = def.isBuilding ? 3 : 1.5;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(Math.round(c.x - r - 1), Math.round(c.y - r / 2 - 1), Math.round(r * 2 + 2), Math.round(r + 2));
+      ctx.fillStyle = s.players[s.c.owner[id]].color;
+      ctx.fillRect(Math.round(c.x - r), Math.round(c.y - r / 2), Math.round(r * 2), Math.max(1, Math.round(r)));
+    }
+    // Camera frustum: project the four view corners into the minimap.
+    const cam = this.cam;
+    const pts = [
+      [0, 0],
+      [cam.viewW, 0],
+      [cam.viewW, cam.viewH],
+      [0, cam.viewH],
+    ].map(([vx, vy]) => {
+      const sp = cam.viewToScreen(vx, vy);
+      const w = screenToWorld(sp.x, sp.y);
+      return this.toMini(w.x, w.y);
+    });
+    ctx.strokeStyle = '#fff6c8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.stroke();
+  }
+}
