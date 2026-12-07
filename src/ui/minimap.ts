@@ -14,6 +14,7 @@ const RES_COL: Record<number, [number, number, number]> = {
   [ResourceKind.Berries]: [190, 60, 80],
   [ResourceKind.Gold]: [240, 200, 60],
   [ResourceKind.Stone]: [170, 170, 170],
+  [ResourceKind.Crop]: [196, 170, 80],
 };
 
 /**
@@ -25,6 +26,10 @@ export class Minimap {
   private ctx: CanvasRenderingContext2D;
   private base: ImageData | null = null;
   private a: number;
+  private pixelTile: Int32Array;
+  private frame: ImageData;
+  /** Fog + visibility source (set by main). */
+  vis: { fog: Uint8Array | null; canSee: (id: number) => boolean } = { fog: null, canSee: () => true };
 
   constructor(private s: GameState, private cam: Camera, readonly size = 220) {
     this.canvas.width = size;
@@ -32,6 +37,15 @@ export class Minimap {
     this.canvas.className = 'minimap-canvas';
     this.ctx = this.canvas.getContext('2d')!;
     this.a = size / (2 * s.map.width);
+    this.pixelTile = new Int32Array(this.canvas.width * this.canvas.height).fill(-1);
+    for (let py = 0; py < this.canvas.height; py++)
+      for (let px = 0; px < this.canvas.width; px++) {
+        const w = this.toWorld(px + 0.5, py + 0.5);
+        const tx = Math.floor(w.x);
+        const ty = Math.floor(w.y);
+        if (tx >= 0 && ty >= 0 && tx < s.map.width && ty < s.map.height) this.pixelTile[py * this.canvas.width + px] = idx(s.map, tx, ty);
+      }
+    this.frame = this.ctx.createImageData(this.canvas.width, this.canvas.height);
     this.bake();
     let dragging = false;
     const jump = (e: PointerEvent) => {
@@ -83,9 +97,25 @@ export class Minimap {
 
   draw(): void {
     const ctx = this.ctx;
-    if (this.base) ctx.putImageData(this.base, 0, 0);
     const s = this.s;
+    if (this.base) {
+      const fog = this.vis.fog;
+      const src = this.base.data;
+      const dst = this.frame.data;
+      for (let i = 0; i < this.pixelTile.length; i++) {
+        const t = this.pixelTile[i];
+        const o = i * 4;
+        const f = t < 0 ? 0 : fog ? fog[t] : 2;
+        const k = t < 0 ? 0 : f === 2 ? 1 : f === 1 ? 0.5 : 0;
+        dst[o] = src[o] * k;
+        dst[o + 1] = src[o + 1] * k;
+        dst[o + 2] = src[o + 2] * k;
+        dst[o + 3] = t < 0 ? 0 : 255;
+      }
+      ctx.putImageData(this.frame, 0, 0);
+    }
     for (const id of s.entities) {
+      if (!this.vis.canSee(id)) continue;
       const p = s.c.position[id];
       const def = KINDS[s.c.kind[id]];
       const c = this.toMini(p.x + def.size / 2, p.y + def.size / 2);

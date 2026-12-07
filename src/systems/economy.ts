@@ -1,6 +1,6 @@
-import { ResourceKind, idx, inBounds } from '../engine/map';
+import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds } from '../engine/map';
 import { CARRY_CAP, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
-import { SIM_DT, alive, type EntityId, type GameState, type WorkerJob } from '../engine/state';
+import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type WorkerJob } from '../engine/state';
 import { distToEntity, distToRect, nearestDropSite, nearestResource } from '../engine/world';
 import { KINDS, maxHpOf } from '../entities/types';
 import { orderPath } from './movement';
@@ -13,6 +13,22 @@ const RESEEK_RADIUS = 8;
 export function setIdle(w: WorkerJob): void {
   w.task = 'idle';
   w.stuck = 0;
+}
+
+/** A finished farm becomes planted crop tiles; its builders start harvesting. */
+function plantFarm(s: GameState, site: EntityId): void {
+  const p = s.c.position[site];
+  const size = KINDS.farm.size;
+  const builders = s.entities.filter((id) => s.c.worker[id]?.task === 'build' && s.c.worker[id].buildId === site);
+  removeEntity(s, site);
+  for (let y = p.y; y < p.y + size; y++) {
+    for (let x = p.x; x < p.x + size; x++) {
+      const i = idx(s.map, x, y);
+      s.map.resource[i] = ResourceKind.Crop;
+      s.map.amount[i] = RESOURCE_AMOUNT[ResourceKind.Crop];
+    }
+  }
+  builders.forEach((id, k) => orderGather(s, id, p.x + (k % size), p.y + ((k >> 1) % size)));
 }
 
 /** Send a worker to gather the resource on tile (x, y). */
@@ -77,7 +93,8 @@ export function economySystem(s: GameState): void {
         if (done >= 1) {
           delete s.c.construction[site];
           s.c.health[site] = max;
-          setIdle(w);
+          if (s.c.kind[site] === 'farm') plantFarm(s, site);
+          else setIdle(w);
         }
       } else {
         const sp = s.c.position[site];

@@ -14,7 +14,7 @@ Desktop: Tauri (planned for Step 5, macOS Apple Silicon / Universal).
 - `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
 - `npm test` — Vitest unit tests (sim + math; no DOM)
 - `npm run build` — typecheck + production bundle in `dist/`
-- URL param `?seed=123` picks the map seed.
+- URL params: `?seed=123` map seed, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
 
 ## Folder structure
 ```
@@ -71,8 +71,10 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Kinds and stats: `entities/types.ts` (`KINDS`). Unit HP/damage scale by era (`eraScale`).
 - Per-era display names and art style buckets: `entities/eras.ts` (`eraStyle`: 0 primitive, 1 classic, 2 modern).
 - Gather rates and carry cap: `engine/resources.ts`. World queries (placement, drop sites, nearest resource): `engine/world.ts`.
-- Commands: move, stop, gather, build, help, train, cancel, rally (`engine/commands.ts`, applied in `systems/index.ts`).
-- HUD hotkeys avoid WASD: Q/E/R for the first three actions, X cancel, H stop, Esc cancels placement / clears selection.
+- Commands: move, stop, gather, build, help, train, cancel, rally, attack, attackMove (`engine/commands.ts`, applied in `systems/index.ts`).
+- HUD hotkeys avoid WASD: Q/E/R for the first three actions, F attack-move, X cancel, H stop, Esc cancels placement / clears selection.
+- Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
+- AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
 
 ## Coding conventions
 - TypeScript strict mode, ES modules, no default exports.
@@ -86,4 +88,6 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
 3. ✅ Selection box, right-click move, A* pathfinding (`engine/pathfinding.ts`), soft unit separation (`systems/movement.ts`)
 4. ✅ Economy (`systems/economy.ts`): gather → carry → drop-off loop, training queues + era advancement (`systems/production.ts`), placement ghost (`ui/placement.ts`), era-styled art (`render/buildings.ts`)
-5. Combat, enemy AI, 3-state fog of war, Tauri macOS packaging
+5. ✅ Combat (`systems/combat.ts`), computer opponent (`systems/ai.ts`, issues normal Commands),
+   3-state fog (`systems/fog.ts`, drawn via `ui/visibility.ts`), victory when a side has no buildings.
+   Tauri macOS packaging: config in `src-tauri/`, build on a Mac (see README).

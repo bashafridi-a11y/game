@@ -331,6 +331,17 @@ export function laborerSprite(color: string): Sprite {
   return { canvas: c, ax: 8, ay: 22 };
 }
 
+/** Planted field; `growth` 0..3 (more = fuller crop). */
+export function cropTile(growth: number): HTMLCanvasElement {
+  return diamondTile((x, y) => {
+    const furrow = (x + y * 2) % 8 < 2;
+    if (furrow) return '#6a4e2c';
+    const sprout = hash2(x, y, 90) < 0.25 + growth * 0.18;
+    if (sprout) return hash2(x, y, 91) > 0.5 ? (growth >= 2 ? '#d8c048' : '#7aa83a') : '#5e8a2c';
+    return '#8a6a3e';
+  });
+}
+
 /** Translucent filled diamond (placement ghost tiles). */
 export function tileFill(color: string): HTMLCanvasElement {
   return diamondTile(() => color);

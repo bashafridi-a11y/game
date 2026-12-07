@@ -12,6 +12,8 @@ export const enum ResourceKind {
   Berries = 2,
   Gold = 3,
   Stone = 4,
+  /** Planted field from a farm: renewable-ish food. */
+  Crop = 5,
 }
 
 /** Serializable tile map. Flat typed arrays indexed by y * width + x. */
@@ -32,6 +34,7 @@ export const RESOURCE_AMOUNT: Record<ResourceKind, number> = {
   [ResourceKind.Berries]: 125,
   [ResourceKind.Gold]: 800,
   [ResourceKind.Stone]: 350,
+  [ResourceKind.Crop]: 175,
 };
 
 export function idx(m: TileMap, x: number, y: number): number {
@@ -45,7 +48,9 @@ export function inBounds(m: TileMap, x: number, y: number): boolean {
 export function isPassable(m: TileMap, x: number, y: number): boolean {
   if (!inBounds(m, x, y)) return false;
   const i = idx(m, x, y);
-  return m.terrain[i] !== Terrain.Water && m.resource[i] === ResourceKind.None && m.occupant[i] === 0;
+  const r = m.resource[i];
+  // Fields (crops) can be walked over; trees, bushes and rocks block.
+  return m.terrain[i] !== Terrain.Water && (r === ResourceKind.None || r === ResourceKind.Crop) && m.occupant[i] === 0;
 }
 
 /** Smooth value noise in [0,1) from integer-lattice hashes. */

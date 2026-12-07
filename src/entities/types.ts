@@ -5,7 +5,7 @@ import type { Resources } from '../engine/state';
  * Display names change per era (see eras.ts); `name` is the fallback.
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
-export type EntityKind = 'capital' | 'house' | 'storehouse' | 'barracks' | 'worker' | 'melee' | 'ranged';
+export type EntityKind = 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'worker' | 'melee' | 'ranged';
 export type ProductionItem = EntityKind | 'advance';
 
 export interface AttackDef {
@@ -47,9 +47,10 @@ export const KINDS: Record<EntityKind, KindDef> = {
   house: { name: 'House', size: 2, maxHp: 550, isBuilding: true, popCap: 5, pop: 0, sight: 3, speed: 0, cost: { wood: 30 }, buildTime: 15, buildable: true },
   storehouse: { name: 'Storehouse', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 100 }, buildTime: 25, dropSite: true, buildable: true },
   barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged'], buildable: true },
+  farm: { name: 'Farm', size: 2, maxHp: 200, isBuilding: true, popCap: 0, pop: 0, sight: 1, speed: 0, cost: { wood: 60 }, buildTime: 10, buildable: true },
   worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.6, cost: { food: 50 }, buildTime: 12, attack: { damage: 3, range: 0.6, cooldown: 1.5 } },
-  melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 60, wood: 20 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 } },
-  ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 30, wood: 40 }, buildTime: 16, attack: { damage: 4, range: 5, cooldown: 2 } },
+  melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 } },
+  ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 4, range: 5, cooldown: 2 } },
 };
 
 /** Time to advance to the next era, in seconds. */

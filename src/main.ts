@@ -11,12 +11,17 @@ import { Minimap } from './ui/minimap';
 import { SelectionController } from './ui/selection';
 import { Placement } from './ui/placement';
 import { installOrders } from './ui/orders';
+import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
 
 const LOCAL_PLAYER = 0;
 const seed = Number(new URLSearchParams(location.search).get('seed')) || 1337;
 
-const state: GameState = createGame(seed);
+
+const params = new URLSearchParams(location.search);
+// ?spectate: watch two computer players with the map revealed. ?speed=N: fast-forward.
+const spectate = params.has('spectate');
+const state: GameState = createGame(seed, 64, { ai: [spectate, true] });
 const commands = new CommandQueue();
 
 installTextures();
@@ -30,6 +35,27 @@ const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, ca
 const placement = new Placement(state, cam, selection, commands, LOCAL_PLAYER);
 installOrders(state, selection, commands, LOCAL_PLAYER);
 const hud = new Hud(hudRoot, LOCAL_PLAYER, minimap, commands, placement);
+const vis = new Visibility(state, LOCAL_PLAYER);
+if (params.has('reveal') || spectate) vis.revealAll = true;
+minimap.vis = vis;
+selection.isVisible = vis.canSee;
+hud.onAttackMove = () => {
+  selection.override = {
+    click: (wx, wy) => {
+      const army = selection.ownSelected().filter((id) => state.c.combat[id] && !state.c.worker[id]);
+      if (army.length) commands.push({ type: 'attackMove', player: LOCAL_PLAYER, ids: army, x: wx, y: wy });
+      selection.marker = { x: wx, y: wy, age: 0 };
+      selection.override = null;
+      canvas.style.cursor = '';
+    },
+    cancel: () => {
+      selection.override = null;
+      canvas.style.cursor = '';
+    },
+  };
+  canvas.style.cursor = 'cell';
+};
+let announced = false;
 
 const selected = selection.selected;
 let hover: { x: number; y: number } | null = null;
@@ -72,8 +98,9 @@ startLoop({
     if (input.mouse.inside) {
       const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };
+      if (hover.x < 0 || hover.y < 0 || hover.x >= state.map.width || hover.y >= state.map.height || vis.tile(hover.x, hover.y) === 0) hover = null;
     }
-    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null });
+    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     minimapTimer += dt;
     if (minimapTimer > 100) {
       minimapTimer = 0;
@@ -84,9 +111,13 @@ startLoop({
       }
       minimap.draw();
       hud.update(state, [...selected], hover);
+      if (state.winner >= 0 && !announced) {
+        announced = true;
+        hud.showBanner(state.winner === LOCAL_PLAYER ? 'VICTORY' : 'DEFEAT');
+      }
     }
   },
-});
+}, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis };

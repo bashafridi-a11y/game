@@ -18,7 +18,7 @@ describe('gathering', () => {
       [ResourceKind.Gold, 'gold'],
       [ResourceKind.Stone, 'stone'],
     ] as const) {
-      const s = createGame(1337);
+      const s = createGame(1337, 64, { ai: [false, false] });
       const cap = s.c.position[capitalOf(s, 0)];
       const tile = nearestResource(s, kind, cap.x + 1.5, cap.y + 1.5, 20)!;
       expect(tile).not.toBeNull();
@@ -30,7 +30,7 @@ describe('gathering', () => {
   });
 
   it('removes a depleted tree and moves on to the next one', () => {
-    const s = createGame(1337);
+    const s = createGame(1337, 64, { ai: [false, false] });
     const cap = s.c.position[capitalOf(s, 0)];
     const [tx, ty] = nearestResource(s, ResourceKind.Tree, cap.x, cap.y, 20)!;
     s.map.amount[idx(s.map, tx, ty)] = 3;
@@ -45,7 +45,7 @@ describe('gathering', () => {
 
 describe('training and housing', () => {
   it('trains workers up to the population cap, then waits', () => {
-    const s = createGame(1);
+    const s = createGame(1, 64, { ai: [false, false] });
     s.players[0].resources.food = 1000;
     const cap = capitalOf(s, 0);
     const cmds = Array.from({ length: 4 }, () => ({ type: 'train' as const, player: 0, ids: [cap], item: 'worker' as const }));
@@ -57,7 +57,7 @@ describe('training and housing', () => {
   });
 
   it('builds a house that raises the cap only once complete', () => {
-    const s = createGame(1);
+    const s = createGame(1, 64, { ai: [false, false] });
     const cap = s.c.position[capitalOf(s, 0)];
     let spot: [number, number] | null = null;
     for (let d = 4; d < 10 && !spot; d++) if (canPlace(s, 'house', cap.x + d, cap.y)) spot = [cap.x + d, cap.y];
@@ -71,7 +71,7 @@ describe('training and housing', () => {
   });
 
   it('rejects placement on water, resources or other buildings', () => {
-    const s = createGame(1337);
+    const s = createGame(1337, 64, { ai: [false, false] });
     const cap = s.c.position[capitalOf(s, 0)];
     expect(canPlace(s, 'house', cap.x, cap.y)).toBe(false);
     const tree = nearestResource(s, ResourceKind.Tree, 10, 10, 30)!;
@@ -79,7 +79,7 @@ describe('training and housing', () => {
   });
 
   it('advances an era and upgrades unit health', () => {
-    const s = createGame(1);
+    const s = createGame(1, 64, { ai: [false, false] });
     Object.assign(s.players[0].resources, { food: 2000, wood: 2000, gold: 2000, stone: 2000 });
     const cap = capitalOf(s, 0);
     const w = workersOf(s, 0)[0];
@@ -96,7 +96,7 @@ describe('training and housing', () => {
 describe('economy determinism', () => {
   it('replays identically', () => {
     const play = () => {
-      const s = createGame(77);
+      const s = createGame(77, 64, { ai: [false, false] });
       const cap = s.c.position[capitalOf(s, 0)];
       const tile = nearestResource(s, ResourceKind.Tree, cap.x, cap.y, 20)!;
       step(s, [{ type: 'gather', player: 0, ids: workersOf(s, 0), x: tile[0], y: tile[1] }]);

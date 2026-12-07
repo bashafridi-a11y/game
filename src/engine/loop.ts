@@ -12,7 +12,8 @@ export interface LoopHooks {
 
 const MAX_STEPS_PER_FRAME = 5; // avoid spiral of death after a stall
 
-export function startLoop(h: LoopHooks): () => void {
+/** `speed` > 1 runs the simulation faster (testing, spectating). */
+export function startLoop(h: LoopHooks, speed = 1): () => void {
   let acc = 0;
   let last = performance.now();
   let raf = 0;
@@ -20,14 +21,14 @@ export function startLoop(h: LoopHooks): () => void {
     // rAF timestamps can precede the performance.now() taken at start: clamp to >= 0.
     const dt = Math.max(0, Math.min(now - last, 250));
     last = now;
-    acc += dt;
+    acc += dt * speed;
     let steps = 0;
-    while (acc >= SIM_DT_MS && steps < MAX_STEPS_PER_FRAME) {
+    while (acc >= SIM_DT_MS && steps < MAX_STEPS_PER_FRAME * speed) {
       h.tick();
       acc -= SIM_DT_MS;
       steps++;
     }
-    if (steps === MAX_STEPS_PER_FRAME) acc = 0;
+    if (steps >= MAX_STEPS_PER_FRAME * speed) acc = 0;
     h.render(acc / SIM_DT_MS, dt);
     raf = requestAnimationFrame(frame);
   };

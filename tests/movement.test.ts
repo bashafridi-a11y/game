@@ -5,7 +5,7 @@ import { createGame, serialize, type GameState } from '../src/engine/state';
 import { step } from '../src/systems';
 
 function blankGame(): GameState {
-  const s = createGame(1);
+  const s = createGame(1, 64, { ai: [false, false] });
   s.map.terrain.fill(Terrain.Grass);
   s.map.resource.fill(ResourceKind.None);
   return s;
@@ -61,9 +61,9 @@ describe('unit movement', () => {
   });
 
   it('never walks through water or buildings', () => {
-    const s = createGame(1337);
+    const s = createGame(1337, 64, { ai: [false, false] });
     const workers = s.entities.filter((id) => s.c.owner[id] === 0 && s.c.kind[id] === 'worker');
-    step(s, [{ type: 'move', player: 0, ids: workers, x: 50, y: 50 }]);
+    step(s, [{ type: 'move', player: 0, ids: workers, x: 40, y: 22 }]);
     for (let i = 0; i < 20 * 60; i++) {
       step(s, []);
       for (const id of workers) {

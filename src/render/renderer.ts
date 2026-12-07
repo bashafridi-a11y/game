@@ -14,6 +14,7 @@ import {
   keepSprite,
   shoreTile,
   stoneSprite,
+  cropTile,
   tileFill,
   tileOutline,
   treeSprite,
@@ -62,6 +63,9 @@ export class Renderer {
   private stones: Sprite[] = [];
   private sprites = new Map<string, Sprite>();
   private okTile = tileFill('rgba(90,220,90,0.35)');
+  private shroud = tileFill('rgba(8,6,4,0.5)');
+  private black = tileFill('#0d0b08');
+  private crops = [0, 1, 2, 3].map((k) => cropTile(k));
   private badTile = tileFill('rgba(230,60,50,0.4)');
   private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
   private time = 0;
@@ -114,6 +118,7 @@ export class Renderer {
       marker: { x: number; y: number; age: number } | null;
       ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
     },
+    vis: { fog: Uint8Array | null; canSee: (id: EntityId) => boolean },
   ): void {
     this.time += dtMs;
     const bw = Math.ceil(cam.viewW / cam.zoom) + 2;
@@ -150,13 +155,16 @@ export class Renderer {
         const dy = p.y - top;
         if (dx > bw || dy > bh || dx < -HALF_W * 2 || dy < -TILE_H) continue;
         const i = idx(m, x, y);
+        if (vis.fog && vis.fog[i] === 0) continue; // unexplored: stays black
         const v = Math.floor(hash2(x, y, s.seed) * VARIANTS);
         const t = m.terrain[i];
         const tile = t === Terrain.Water ? this.water[(waterFrame + ((x + y) & 3)) % WATER_FRAMES] : t === Terrain.Shore ? this.shore[v] : this.grass[v];
         b.drawImage(tile, dx, dy);
 
         const r = m.resource[i] as ResourceKind;
-        if (r !== ResourceKind.None) {
+        if (r === ResourceKind.Crop) {
+          b.drawImage(this.crops[Math.min(3, Math.floor((m.amount[i] / 176) * 4))], dx, dy);
+        } else if (r !== ResourceKind.None) {
           const pool = r === ResourceKind.Tree ? this.trees : r === ResourceKind.Berries ? this.berries : r === ResourceKind.Gold ? this.golds : this.stones;
           const c = worldToScreen(x + 0.5, y + 0.5);
           drawables.push({ depth: x + y + 1, sprite: pool[v], sx: c.x, sy: c.y });
@@ -166,9 +174,20 @@ export class Renderer {
 
     // Entities.
     const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
+    const shots: Array<[number, number, number, number, number]> = [];
     for (const id of s.entities) {
+      if (!vis.canSee(id)) continue;
       const kind = s.c.kind[id];
       const pos = s.c.position[id];
+      const cb = s.c.combat[id];
+      if (cb && KINDS[kind].attack!.range >= 2) {
+        const age = s.tick - cb.lastShot + interp.alpha;
+        if (age >= 0 && age < 6) {
+          const sx = KINDS[kind].isBuilding ? pos.x + KINDS[kind].size / 2 : pos.x;
+          const sy = KINDS[kind].isBuilding ? pos.y + KINDS[kind].size / 2 : pos.y;
+          shots.push([sx, sy, cb.shotX, cb.shotY, age / 6]);
+        }
+      }
       const owner = s.players[s.c.owner[id]];
       const def = KINDS[kind];
       const style = eraStyle(owner.era);
@@ -277,6 +296,34 @@ export class Renderer {
         b.fillRect(bx - 1, by - 1, w + 2, 4);
         b.fillStyle = d.hp > 0.5 ? '#5ad040' : d.hp > 0.25 ? '#e0c030' : '#e04030';
         b.fillRect(bx, by, Math.max(1, Math.round(w * d.hp)), 2);
+      }
+    }
+
+    // Projectiles: short arcing darts from shooter to target.
+    for (const [x0, y0, x1, y1, t] of shots) {
+      const a = worldToScreen(x0, y0);
+      const c = worldToScreen(x1, y1);
+      const x = a.x + (c.x - a.x) * t - left;
+      const y = a.y + (c.y - a.y) * t - top - 14 - Math.sin(t * Math.PI) * 18;
+      const dx = (c.x - a.x) * 0.06;
+      const dy = (c.y - a.y) * 0.06;
+      b.strokeStyle = '#f4ecd0';
+      b.lineWidth = 1;
+      b.beginPath();
+      b.moveTo(Math.round(x - dx) + 0.5, Math.round(y - dy) + 0.5);
+      b.lineTo(Math.round(x) + 0.5, Math.round(y) + 0.5);
+      b.stroke();
+    }
+
+    // Shroud: explored-but-not-visible ground is dimmed.
+    if (vis.fog) {
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const f = vis.fog[idx(m, x, y)];
+          if (f === 2) continue;
+          const p = worldToScreen(x, y);
+          b.drawImage(f === 1 ? this.shroud : this.black, p.x - HALF_W - left, p.y - top);
+        }
       }
     }
 

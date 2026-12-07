@@ -57,6 +57,8 @@ export class Hud {
   private lastStatusKey = '';
   private lastActionKey = '';
   private current: Action[] = [];
+  /** Starts attack-move targeting (wired by main). */
+  onAttackMove: (() => void) | null = null;
 
   constructor(
     root: HTMLElement,
@@ -184,6 +186,8 @@ export class Hud {
         });
       }
     }
+    if (own.some((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0 && !s.c.worker[id]))
+      out.push({ key: 'f', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
     if (own.some((id) => KINDS[s.c.kind[id]].speed > 0))
       out.push({ key: 'h', label: 'Stop', hint: 'Stop current orders', enabled: true, run: () => this.cmds.push({ type: 'stop', player: this.player, ids: own }) });
     return out;

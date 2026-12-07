@@ -6,8 +6,9 @@ export const RESOURCE_NAME: Partial<Record<ResourceKind, ResourceName>> = {
   [ResourceKind.Berries]: 'food',
   [ResourceKind.Gold]: 'gold',
   [ResourceKind.Stone]: 'stone',
+  [ResourceKind.Crop]: 'food',
 };
 
 /** Units of resource gathered per second by one worker. */
-export const GATHER_RATE: Record<ResourceName, number> = { wood: 0.6, food: 0.75, gold: 0.45, stone: 0.45 };
+export const GATHER_RATE: Record<ResourceName, number> = { wood: 0.85, food: 0.95, gold: 0.65, stone: 0.65 };
 export const CARRY_CAP = 10;

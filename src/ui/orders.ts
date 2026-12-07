@@ -27,6 +27,14 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
       moveOthers();
       return true;
     }
+    // Enemy under the cursor: attack it.
+    if (target !== null && s.c.owner[target] !== player) {
+      const fighters = own.filter((id) => s.c.combat[id] && s.c.position[id]);
+      if (fighters.length) {
+        cmds.push({ type: 'attack', player, ids: fighters, target });
+        return true;
+      }
+    }
     return extraRightClick ? extraRightClick(wx, wy, target, own) : false;
   };
 }
