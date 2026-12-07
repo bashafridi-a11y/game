@@ -113,7 +113,7 @@ startLoop({
       hud.update(state, [...selected], hover);
       if (state.winner >= 0 && !announced) {
         announced = true;
-        hud.showBanner(state.winner === LOCAL_PLAYER ? 'VICTORY' : 'DEFEAT');
+        hud.showBanner(spectate ? `${state.players[state.winner].name.toUpperCase()} WINS` : state.winner === LOCAL_PLAYER ? 'VICTORY' : 'DEFEAT');
       }
     }
   },
