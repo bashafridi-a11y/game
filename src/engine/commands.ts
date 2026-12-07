@@ -7,7 +7,7 @@ import type { EntityId } from './state';
  */
 export type Command =
   | { type: 'move'; player: number; ids: EntityId[]; x: number; y: number }
-  | { type: 'noop'; player: number };
+  | { type: 'stop'; player: number; ids: EntityId[] };
 
 export class CommandQueue {
   private pending: Command[] = [];

@@ -16,9 +16,11 @@ export interface KindDef {
   pop: number;
   /** Line of sight in tiles (used by fog of war later). */
   sight: number;
+  /** Movement speed in tiles per second (0 = static). */
+  speed: number;
 }
 
 export const KINDS: Record<EntityKind, KindDef> = {
-  capital: { name: 'Capital', size: 3, maxHp: 2400, isBuilding: true, popCap: 5, pop: 0, sight: 8 },
-  worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4 },
+  capital: { name: 'Capital', size: 3, maxHp: 2400, isBuilding: true, popCap: 5, pop: 0, sight: 8, speed: 0 },
+  worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.6 },
 };

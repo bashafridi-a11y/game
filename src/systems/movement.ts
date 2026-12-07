@@ -1,0 +1,167 @@
+import { idx, inBounds, isPassable } from '../engine/map';
+import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
+import { SIM_DT, type EntityId, type GameState } from '../engine/state';
+import { KINDS } from '../entities/types';
+
+const ARRIVE_EPS = 0.06;
+const UNIT_RADIUS = 0.28;
+
+export function passableFn(s: GameState) {
+  return (x: number, y: number) => isPassable(s.map, x, y);
+}
+
+/**
+ * Give an entity a path to a goal rectangle. Returns false if no progress
+ * is possible. `finalX/finalY` is the exact end point (defaults to the
+ * centre of the last tile).
+ */
+export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: number, finalY?: number): boolean {
+  const p = s.c.position[id];
+  const pass = passableFn(s);
+  const sx = Math.floor(p.x);
+  const sy = Math.floor(p.y);
+  const tiles = findPath(s.map, sx, sy, goal, pass);
+  let path = smoothPath(s.map, p.x, p.y, tiles, pass);
+  if (finalX !== undefined && finalY !== undefined && tiles.length) {
+    const last = tiles[tiles.length - 1];
+    const lx = last % s.map.width;
+    const ly = (last / s.map.width) | 0;
+    // Only use the exact point if it is inside the final tile.
+    if (Math.floor(finalX) === lx && Math.floor(finalY) === ly) {
+      path[path.length - 2] = finalX;
+      path[path.length - 1] = finalY;
+    }
+  }
+  if (!tiles.length) {
+    // Already in the goal tile, or nothing reachable: settle on the exact point if close.
+    if (finalX !== undefined && finalY !== undefined && Math.floor(finalX) === sx && Math.floor(finalY) === sy) path = [finalX, finalY];
+    else {
+      delete s.c.mover[id];
+      return false;
+    }
+  }
+  s.c.mover[id] = { path, goalX: path[path.length - 2], goalY: path[path.length - 1], stuckTicks: 0 };
+  return true;
+}
+
+/** Spread a group over free tiles around a point and path each unit there. */
+export function groupMove(s: GameState, ids: EntityId[], x: number, y: number): void {
+  const units = ids.filter((id) => KINDS[s.c.kind[id]].speed > 0);
+  if (!units.length) return;
+  const pass = passableFn(s);
+  const spots = nearestFreeTiles(s.map, x, y, units.length, pass);
+  if (!spots.length) return;
+  // Assign closest units to closest spots for a tidy formation (deterministic order).
+  const order = [...units].sort((a, b) => {
+    const pa = s.c.position[a];
+    const pb = s.c.position[b];
+    return Math.hypot(pa.x - x, pa.y - y) - Math.hypot(pb.x - x, pb.y - y) || a - b;
+  });
+  order.forEach((id, i) => {
+    const [tx, ty] = spots[Math.min(i, spots.length - 1)];
+    const exact = units.length === 1 && Math.floor(x) === tx && Math.floor(y) === ty;
+    orderPath(s, id, { x0: tx, y0: ty, x1: tx + 1, y1: ty + 1, adjacent: false }, exact ? x : tx + 0.5, exact ? y : ty + 0.5);
+  });
+}
+
+/** Advance units along their paths, then push overlapping units apart. */
+export function movementSystem(s: GameState): void {
+  const pass = passableFn(s);
+  for (const id of s.entities) {
+    const mv = s.c.mover[id];
+    if (!mv) continue;
+    const p = s.c.position[id];
+    let budget = KINDS[s.c.kind[id]].speed * SIM_DT;
+    while (budget > 0 && mv.path.length) {
+      const tx = mv.path[0];
+      const ty = mv.path[1];
+      const dx = tx - p.x;
+      const dy = ty - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= budget + ARRIVE_EPS) {
+        p.x = tx;
+        p.y = ty;
+        budget -= d;
+        mv.path.splice(0, 2);
+      } else {
+        const nx = p.x + (dx / d) * budget;
+        const ny = p.y + (dy / d) * budget;
+        if (!pass(Math.floor(nx), Math.floor(ny)) && pass(Math.floor(p.x), Math.floor(p.y))) {
+          // Path was blocked (e.g. a building appeared): repath.
+          mv.stuckTicks++;
+          break;
+        }
+        p.x = nx;
+        p.y = ny;
+        budget = 0;
+      }
+    }
+    if (mv.stuckTicks > 0) {
+      const gx = Math.floor(mv.goalX);
+      const gy = Math.floor(mv.goalY);
+      orderPath(s, id, { x0: gx, y0: gy, x1: gx + 1, y1: gy + 1, adjacent: false }, mv.goalX, mv.goalY);
+    } else if (!mv.path.length) {
+      delete s.c.mover[id];
+    }
+  }
+  separate(s);
+}
+
+/** Soft collision: overlapping units nudge apart; never into blocked tiles. */
+function separate(s: GameState): void {
+  const m = s.map;
+  const buckets = new Map<number, EntityId[]>();
+  const units: EntityId[] = [];
+  for (const id of s.entities) {
+    if (KINDS[s.c.kind[id]].speed <= 0) continue;
+    const p = s.c.position[id];
+    const k = idx(m, Math.floor(p.x), Math.floor(p.y));
+    let b = buckets.get(k);
+    if (!b) buckets.set(k, (b = []));
+    b.push(id);
+    units.push(id);
+  }
+  const minD = UNIT_RADIUS * 2;
+  for (const a of units) {
+    const pa = s.c.position[a];
+    const tx = Math.floor(pa.x);
+    const ty = Math.floor(pa.y);
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (!inBounds(m, tx + ox, ty + oy)) continue;
+        const list = buckets.get(idx(m, tx + ox, ty + oy));
+        if (!list) continue;
+        for (const b of list) {
+          if (b <= a) continue;
+          const pb = s.c.position[b];
+          let dx = pb.x - pa.x;
+          let dy = pb.y - pa.y;
+          let d = Math.hypot(dx, dy);
+          if (d >= minD) continue;
+          if (d < 1e-4) {
+            // Deterministic tie-break for stacked units.
+            dx = ((a * 7 + b * 13) % 5) - 2 || 1;
+            dy = ((a * 11 + b * 3) % 5) - 2 || 1;
+            d = Math.hypot(dx, dy);
+          }
+          // Moving units yield less than idle ones so groups flow through.
+          const push = (minD - d) * 0.5;
+          const ma = s.c.mover[a] ? 0.35 : 0.65;
+          const mb = s.c.mover[b] ? 0.35 : 0.65;
+          nudge(s, a, (-dx / d) * push * ma, (-dy / d) * push * ma);
+          nudge(s, b, (dx / d) * push * mb, (dy / d) * push * mb);
+        }
+      }
+    }
+  }
+}
+
+function nudge(s: GameState, id: EntityId, dx: number, dy: number): void {
+  const p = s.c.position[id];
+  const nx = p.x + dx;
+  const ny = p.y + dy;
+  if (isPassable(s.map, Math.floor(nx), Math.floor(ny))) {
+    p.x = nx;
+    p.y = ny;
+  }
+}

@@ -77,6 +77,6 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 ## Roadmap
 1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
 2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
-3. Selection box, right-click move, A* pathfinding, collision avoidance
+3. ✅ Selection box, right-click move, A* pathfinding (`engine/pathfinding.ts`), soft unit separation (`systems/movement.ts`)
 4. Economy: gather/return state machine, training, building placement ghost grid, era advancement
 5. Combat, enemy AI, 3-state fog of war, Tauri macOS packaging

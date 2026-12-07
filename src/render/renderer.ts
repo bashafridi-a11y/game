@@ -94,7 +94,15 @@ export class Renderer {
     return s;
   }
 
-  render(s: GameState, cam: Camera, dtMs: number, hover: { x: number; y: number } | null, selected: Set<EntityId>): void {
+  render(
+    s: GameState,
+    cam: Camera,
+    dtMs: number,
+    hover: { x: number; y: number } | null,
+    selected: Set<EntityId>,
+    interp: { prev: Map<EntityId, { x: number; y: number }>; alpha: number },
+    overlay: { box: { x0: number; y0: number; x1: number; y1: number } | null; marker: { x: number; y: number; age: number } | null },
+  ): void {
     this.time += dtMs;
     const bw = Math.ceil(cam.viewW / cam.zoom) + 2;
     const bh = Math.ceil(cam.viewH / cam.zoom) + 2;
@@ -159,9 +167,28 @@ export class Renderer {
         drawables.push({ depth: pos.x + pos.y + def.size, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id), ringX: mid.x, ringY: mid.y, ringR: def.size * HALF_W * 0.95 });
       } else {
         const sp = this.spriteFor(this.laborers, owner.color, laborerSprite);
-        const c = worldToScreen(pos.x, pos.y);
-        drawables.push({ depth: pos.x + pos.y, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id) });
+        const pr = interp.prev.get(id);
+        const ix = pr ? pr.x + (pos.x - pr.x) * interp.alpha : pos.x;
+        const iy = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
+        const c = worldToScreen(ix, iy);
+        drawables.push({ depth: ix + iy, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id) });
       }
+    }
+
+    // Move-order marker: shrinking diamond on the ground.
+    if (overlay.marker && overlay.marker.age < 600) {
+      const mk = worldToScreen(overlay.marker.x, overlay.marker.y);
+      const k = 1 - overlay.marker.age / 600;
+      b.strokeStyle = `rgba(120,255,120,${k})`;
+      b.lineWidth = 1;
+      b.beginPath();
+      const r = 4 + 8 * k;
+      b.moveTo(mk.x - left, mk.y - top - r / 2);
+      b.lineTo(mk.x - left + r, mk.y - top);
+      b.lineTo(mk.x - left, mk.y - top + r / 2);
+      b.lineTo(mk.x - left - r, mk.y - top);
+      b.closePath();
+      b.stroke();
     }
 
     // Hover cursor sits on the ground, under objects.
@@ -197,5 +224,19 @@ export class Renderer {
     const fracY = cam.y - cam.viewH / 2 / cam.zoom - top;
     const scale = cam.zoom * dpr;
     ctx.drawImage(this.back, 0, 0, bw, bh, -fracX * scale, -fracY * scale, bw * scale, bh * scale);
+
+    // Drag-select box in screen space.
+    if (overlay.box) {
+      const { x0, y0, x1, y1 } = overlay.box;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = 'rgba(255,245,200,0.08)';
+      ctx.strokeStyle = '#f5e7a1';
+      ctx.lineWidth = 1;
+      const x = Math.min(x0, x1) + 0.5;
+      const y = Math.min(y0, y1) + 0.5;
+      ctx.fillRect(x, y, Math.abs(x1 - x0), Math.abs(y1 - y0));
+      ctx.strokeRect(x, y, Math.abs(x1 - x0), Math.abs(y1 - y0));
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
   }
 }

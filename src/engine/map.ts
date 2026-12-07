@@ -22,6 +22,8 @@ export interface TileMap {
   resource: Uint8Array;
   /** Remaining amount of the resource on the tile. */
   amount: Uint16Array;
+  /** Building entity id occupying the tile, 0 if none. */
+  occupant: Int32Array;
 }
 
 export const RESOURCE_AMOUNT: Record<ResourceKind, number> = {
@@ -43,7 +45,7 @@ export function inBounds(m: TileMap, x: number, y: number): boolean {
 export function isPassable(m: TileMap, x: number, y: number): boolean {
   if (!inBounds(m, x, y)) return false;
   const i = idx(m, x, y);
-  return m.terrain[i] !== Terrain.Water && m.resource[i] === ResourceKind.None;
+  return m.terrain[i] !== Terrain.Water && m.resource[i] === ResourceKind.None && m.occupant[i] === 0;
 }
 
 /** Smooth value noise in [0,1) from integer-lattice hashes. */
@@ -86,6 +88,7 @@ export function generateMap(width: number, height: number, seed: number, starts:
     terrain: new Uint8Array(n),
     resource: new Uint8Array(n),
     amount: new Uint16Array(n),
+    occupant: new Int32Array(n),
   };
 
   const distToStart = (x: number, y: number) =>
