@@ -1,5 +1,5 @@
-import type { EntityKind } from '../entities/types';
-import { KINDS } from '../entities/types';
+import type { EntityKind, ProductionItem } from '../entities/types';
+import { KINDS, maxHpOf } from '../entities/types';
 import { createRng, type RngState } from './rng';
 import { generateMap, idx, inBounds, type StartSpot, type TileMap } from './map';
 
@@ -41,12 +41,44 @@ export interface Mover {
   stuckTicks: number;
 }
 
+export type ResourceName = 'wood' | 'food' | 'gold' | 'stone';
+
+/** Worker job state machine. */
+export interface WorkerJob {
+  task: 'idle' | 'gather' | 'build';
+  /** gather: toRes -> work -> toDrop -> toRes ...; build: toSite -> work. */
+  phase: 'toRes' | 'work' | 'toDrop' | 'toSite';
+  resX: number;
+  resY: number;
+  /** ResourceKind being gathered (kept after the tile is depleted). */
+  resKind: number;
+  carryKind: ResourceName | null;
+  carry: number;
+  /** Fractional progress toward the next unit of resource. */
+  work: number;
+  buildId: EntityId;
+  /** Ticks without progress toward the current target; gives up when high. */
+  stuck: number;
+}
+
+export interface Production {
+  queue: ProductionItem[];
+  /** Seconds spent on queue[0]. */
+  progress: number;
+  rallyX: number;
+  rallyY: number;
+}
+
 export interface Components {
   kind: Record<EntityId, EntityKind>;
   owner: Record<EntityId, number>;
   position: Record<EntityId, Position>;
   health: Record<EntityId, number>;
   mover: Record<EntityId, Mover>;
+  worker: Record<EntityId, WorkerJob>;
+  production: Record<EntityId, Production>;
+  /** Present while a building is a construction site: 0..1 complete. */
+  construction: Record<EntityId, number>;
 }
 
 export interface GameState {
@@ -74,9 +106,11 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
   s.c.kind[id] = kind;
   s.c.owner[id] = owner;
   s.c.position[id] = { x, y };
-  s.c.health[id] = KINDS[kind].maxHp;
   const def = KINDS[kind];
+  s.c.health[id] = maxHpOf(kind, s.players[owner]?.era ?? 0);
   if (def.isBuilding) setOccupancy(s, id, id);
+  if (def.trains) s.c.production[id] = { queue: [], progress: 0, rallyX: -1, rallyY: -1 };
+  if (kind === 'worker') s.c.worker[id] = { task: 'idle', phase: 'toRes', resX: -1, resY: -1, resKind: 0, carryKind: null, carry: 0, work: 0, buildId: 0, stuck: 0 };
   return id;
 }
 
@@ -100,6 +134,17 @@ export function removeEntity(s: GameState, id: EntityId): void {
   if (i >= 0) s.entities.splice(i, 1);
 }
 
+/** Population including units still queued in production (so queues respect the cap). */
+export function populationWithQueued(s: GameState, player: number): number {
+  let n = populationOf(s, player).current;
+  for (const id of s.entities) {
+    if (s.c.owner[id] !== player) continue;
+    const pr = s.c.production[id];
+    if (pr) for (const q of pr.queue) if (q !== 'advance') n += KINDS[q].pop;
+  }
+  return n;
+}
+
 export function populationOf(s: GameState, player: number): { current: number; max: number } {
   let current = 0;
   let max = 0;
@@ -107,7 +152,7 @@ export function populationOf(s: GameState, player: number): { current: number; m
     if (s.c.owner[id] !== player) continue;
     const def = KINDS[s.c.kind[id]];
     current += def.pop;
-    max += def.popCap;
+    if (s.c.construction[id] === undefined) max += def.popCap;
   }
   return { current, max: Math.min(max, 200) };
 }
@@ -128,7 +173,7 @@ export function createGame(seed: number, size = 64): GameState {
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {} },
   };
   starts.forEach((st, p) => {
     spawn(s, 'capital', p, st.x - 1, st.y - 1);

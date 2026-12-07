@@ -16,15 +16,24 @@ export interface EraDef {
 }
 
 export const ERAS: EraDef[] = [
-  { id: 'stone', name: 'Stone Age', advanceCost: { food: 0, wood: 0, gold: 0, stone: 0 }, names: { capital: 'Hearth Camp', worker: 'Gatherer' }, unlocks: ['capital', 'worker'] },
-  { id: 'bronze', name: 'Bronze Age', advanceCost: { food: 500, wood: 200, gold: 0, stone: 0 }, names: { capital: 'Longhouse', worker: 'Laborer' }, unlocks: [] },
-  { id: 'iron', name: 'Iron Age', advanceCost: { food: 800, wood: 400, gold: 200, stone: 0 }, names: { capital: 'Stockade Hall' }, unlocks: [] },
-  { id: 'medieval', name: 'Medieval Era', advanceCost: { food: 1000, wood: 500, gold: 400, stone: 200 }, names: { capital: 'Keep' }, unlocks: [] },
-  { id: 'gunpowder', name: 'Gunpowder Era', advanceCost: { food: 1200, wood: 600, gold: 600, stone: 300 }, names: { capital: 'Citadel' }, unlocks: [] },
-  { id: 'industrial', name: 'Industrial Era', advanceCost: { food: 1500, wood: 800, gold: 800, stone: 400 }, names: { capital: 'Town Hall', worker: 'Worker' }, unlocks: [] },
-  { id: 'modern', name: 'Modern Era', advanceCost: { food: 2000, wood: 1000, gold: 1200, stone: 600 }, names: { capital: 'Command Post', worker: 'Engineer' }, unlocks: [] },
-  { id: 'nuclear', name: 'Nuclear Era', advanceCost: { food: 2500, wood: 1200, gold: 2000, stone: 1000 }, names: { capital: 'Command Hub' }, unlocks: [] },
+  {
+    id: 'stone', name: 'Stone Age', advanceCost: { food: 0, wood: 0, gold: 0, stone: 0 },
+    names: { capital: 'Hearth Camp', worker: 'Gatherer', melee: 'Clubman', ranged: 'Slinger', house: 'Hut', storehouse: 'Cache Pit', barracks: 'War Camp' },
+    unlocks: ['capital', 'worker', 'house', 'storehouse', 'barracks', 'melee', 'ranged'],
+  },
+  { id: 'bronze', name: 'Bronze Age', advanceCost: { food: 400, wood: 150, gold: 0, stone: 0 }, names: { capital: 'Longhouse', worker: 'Laborer', melee: 'Spearman', ranged: 'Bowman', storehouse: 'Storehouse', barracks: 'Barracks' }, unlocks: [] },
+  { id: 'iron', name: 'Iron Age', advanceCost: { food: 600, wood: 250, gold: 100, stone: 0 }, names: { capital: 'Stockade Hall', melee: 'Swordsman', ranged: 'Archer', house: 'Cottage' }, unlocks: [] },
+  { id: 'medieval', name: 'Medieval Era', advanceCost: { food: 800, wood: 300, gold: 250, stone: 100 }, names: { capital: 'Keep', melee: 'Man-at-Arms', ranged: 'Crossbowman' }, unlocks: [] },
+  { id: 'gunpowder', name: 'Gunpowder Era', advanceCost: { food: 1000, wood: 400, gold: 400, stone: 200 }, names: { capital: 'Citadel', melee: 'Pikeman', ranged: 'Musketeer' }, unlocks: [] },
+  { id: 'industrial', name: 'Industrial Era', advanceCost: { food: 1200, wood: 500, gold: 600, stone: 300 }, names: { capital: 'Town Hall', worker: 'Worker', melee: 'Rifleman', ranged: 'Sharpshooter', house: 'Row House', storehouse: 'Depot' }, unlocks: [] },
+  { id: 'modern', name: 'Modern Era', advanceCost: { food: 1500, wood: 600, gold: 800, stone: 400 }, names: { capital: 'Command Post', worker: 'Engineer', melee: 'Infantry', ranged: 'Rocket Team', house: 'Apartment', storehouse: 'Supply Depot', barracks: 'Training Base' }, unlocks: [] },
+  { id: 'nuclear', name: 'Nuclear Era', advanceCost: { food: 2000, wood: 800, gold: 1200, stone: 600 }, names: { capital: 'Command Hub', melee: 'Exo Trooper', ranged: 'Rail Gunner', house: 'Habitat' }, unlocks: [] },
 ];
+
+/** Art style bucket for an era: 0 = primitive, 1 = classic, 2 = modern. */
+export function eraStyle(era: number): 0 | 1 | 2 {
+  return era <= 2 ? 0 : era <= 4 ? 1 : 2;
+}
 
 /** The display name of an entity kind in a given era (falls back to earlier eras). */
 export function eraName(kind: string, era: number, fallback: string): string {

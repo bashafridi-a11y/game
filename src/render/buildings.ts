@@ -1,0 +1,269 @@
+import { TILE_H, TILE_W } from '../engine/iso';
+import { hash2 } from '../engine/rng';
+import { PAL } from './palette';
+import { blob, makeCanvas, px, shadeHex, shadow, type Sprite } from './sprites';
+
+/**
+ * Procedural building and soldier sprites for every era style:
+ * 0 = primitive (Stone/Bronze/Iron), 1 = classic (Medieval/Gunpowder),
+ * 2 = modern (Industrial/Modern/Nuclear).
+ */
+type Ctx = CanvasRenderingContext2D;
+
+interface BoxStyle {
+  wall: [string, string, string, string]; // lit, lit-alt, shade, mortar/line
+  top: string;
+  pattern: 'brick' | 'plank' | 'panel' | 'plain';
+  roof: 'pyramid' | 'flat' | 'none';
+  roofCols?: [string, string, string];
+  windows?: string;
+}
+
+/** Isometric box: footprint centre (cx, cy) on the ground, half extents, wall height. */
+export function isoBox(ctx: Ctx, cx: number, cy: number, halfW: number, halfH: number, height: number, st: BoxStyle): void {
+  const face = (left: boolean) => {
+    for (let x = left ? cx - halfW : cx; x <= (left ? cx : cx + halfW); x++) {
+      const t = left ? (x - (cx - halfW)) / halfW : (cx + halfW - x) / halfW;
+      const yb = cy + t * halfH;
+      for (let y = Math.floor(yb - height); y <= yb; y++) {
+        const ry = Math.floor(yb - y);
+        let col = left ? st.wall[0] : st.wall[2];
+        if (st.pattern === 'brick') {
+          const row = Math.floor(ry / 4);
+          const brick = (Math.floor((x + (row & 1) * 4) / 8) & 1) === 0;
+          col = ry % 4 === 0 ? st.wall[3] : left ? (brick ? st.wall[0] : st.wall[1]) : brick ? st.wall[2] : shadeHex(st.wall[2], 0.9);
+        } else if (st.pattern === 'plank') {
+          col = x % 6 === 0 ? st.wall[3] : left ? st.wall[0] : st.wall[2];
+          if (hash2(x, y, 3) > 0.94) col = st.wall[1];
+        } else if (st.pattern === 'panel') {
+          col = ry % 10 === 0 || x % 12 === 0 ? st.wall[3] : left ? st.wall[0] : st.wall[2];
+        }
+        if (st.windows && ry % 12 >= 5 && ry % 12 <= 8 && Math.abs(x - cx) % 10 >= 3 && Math.abs(x - cx) % 10 <= 5 && ry < height - 4 && ry > 3) col = st.windows;
+        px(ctx, x, y, col);
+      }
+    }
+  };
+  face(true);
+  face(false);
+  const topY = cy - height;
+  if (st.roof === 'pyramid' && st.roofCols) {
+    const apex = topY - halfH * 1.6;
+    tri(ctx, cx - halfW - 2, topY, cx, topY + halfH + 1, cx, apex, st.roofCols[0]);
+    tri(ctx, cx, topY + halfH + 1, cx + halfW + 2, topY, cx, apex, st.roofCols[1]);
+    ctx.strokeStyle = st.roofCols[2];
+    ctx.beginPath();
+    ctx.moveTo(cx + 0.5, apex);
+    ctx.lineTo(cx + 0.5, topY + halfH + 1);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = st.top;
+    ctx.beginPath();
+    ctx.moveTo(cx, topY - halfH);
+    ctx.lineTo(cx + halfW, topY);
+    ctx.lineTo(cx, topY + halfH);
+    ctx.lineTo(cx - halfW, topY);
+    ctx.closePath();
+    ctx.fill();
+    if (st.roof === 'flat') {
+      // Parapet edge.
+      ctx.strokeStyle = st.wall[3];
+      ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = PAL.outline;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cx - halfW + 0.5, topY);
+  ctx.lineTo(cx - halfW + 0.5, cy);
+  ctx.lineTo(cx + 0.5, cy + halfH);
+  ctx.lineTo(cx + halfW + 0.5, cy);
+  ctx.lineTo(cx + halfW + 0.5, topY);
+  ctx.stroke();
+}
+
+function tri(ctx: Ctx, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, col: string): void {
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.lineTo(x3, y3);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function ground(ctx: Ctx, ox: number, oy: number, size: number, col: string): void {
+  const fw = size * TILE_W;
+  const fh = size * TILE_H;
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.moveTo(ox, oy);
+  ctx.lineTo(ox + fw / 2, oy + fh / 2);
+  ctx.lineTo(ox, oy + fh);
+  ctx.lineTo(ox - fw / 2, oy + fh / 2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function flag(ctx: Ctx, x: number, y: number, color: string, h = 18): void {
+  px(ctx, x, y - h, '#2a2016', 1, h);
+  px(ctx, x + 1, y - h, color, 9, 6);
+  px(ctx, x + 1, y - h + 5, shadeHex(color, 0.7), 9, 1);
+}
+
+/** Dome hut made of hides (primitive dwellings). */
+export function hut(ctx: Ctx, cx: number, by: number, r: number, hgt: number, salt: number): void {
+  shadow(ctx, cx + 4, by, r + 4, r / 2.4);
+  for (let y = 0; y < hgt; y++) {
+    const span = r * Math.sqrt(1 - Math.pow(1 - y / hgt, 2));
+    for (let x = -span; x <= span; x++) {
+      const stripe = Math.floor((x + r) / 5) & 1;
+      const lit = x < -span / 4;
+      const base = lit ? (stripe ? '#c79a62' : '#b5874f') : stripe ? '#9a7040' : '#875f33';
+      px(ctx, cx + x, by - hgt + y, hash2(Math.round(x + cx), y, salt) > 0.93 ? '#5e4024' : base);
+    }
+  }
+  px(ctx, cx - 2, by - hgt - 5, '#4a3018', 1, 6);
+  px(ctx, cx + 2, by - hgt - 4, '#4a3018', 1, 5);
+  px(ctx, cx - 3, by - 9, '#2a1a0e', 6, 9);
+}
+
+const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'capital', BoxStyle>> = {
+  1: {
+    house: { wall: ['#d8c8a0', '#c9b88e', '#a89770', '#5a4630'], top: '#844a33', pattern: 'plank', roof: 'pyramid', roofCols: ['#9a5a3a', '#6b3b2a', '#3a2016'] },
+    storehouse: { wall: ['#9c7a4c', '#8a6a40', '#6e5232', '#3a2816'], top: '#6b5a3a', pattern: 'plank', roof: 'pyramid', roofCols: ['#8a7a5a', '#6a5a3a', '#3a2a1a'] },
+    barracks: { wall: PAL.wall as [string, string, string, string], top: '#8a8070', pattern: 'brick', roof: 'pyramid', roofCols: ['#7a4a3a', '#5a3428', '#2a1810'] },
+    capital: { wall: PAL.wall as [string, string, string, string], top: '#8a8070', pattern: 'brick', roof: 'none' },
+  },
+  2: {
+    house: { wall: ['#b5563c', '#a44a32', '#7e3826', '#e8dcc8'], top: '#5a5a5a', pattern: 'brick', roof: 'flat', windows: '#2a3a4a' },
+    storehouse: { wall: ['#9aa3a8', '#8a9398', '#6a7378', '#4a5358'], top: '#7a8388', pattern: 'panel', roof: 'flat' },
+    barracks: { wall: ['#7a7f55', '#6e734a', '#555a38', '#3a3e26'], top: '#6a6f48', pattern: 'panel', roof: 'flat', windows: '#1e2418' },
+    capital: { wall: ['#c8c8c0', '#b8b8b0', '#8e8e88', '#6a6a66'], top: '#9a9a94', pattern: 'panel', roof: 'flat', windows: '#2a3a52' },
+  },
+};
+
+/** Building sprite for a kind/era style/owner colour. Anchor = footprint top corner. */
+export function buildingSprite(kind: 'house' | 'storehouse' | 'barracks' | 'capital', style: number, color: string, size: number): Sprite {
+  const fw = size * TILE_W;
+  const fh = size * TILE_H;
+  const extra = 110;
+  const [c, ctx] = makeCanvas(fw + 4, fh + extra);
+  const ox = (fw + 4) / 2;
+  const oy = extra;
+  const midY = oy + fh / 2;
+  const front = oy + fh;
+  if (style === 0) {
+    ground(ctx, ox, oy, size, '#7d6a48');
+    if (kind === 'house') {
+      hut(ctx, ox, front - 14, 18, 24, 11);
+    } else if (kind === 'storehouse') {
+      // Lean-to with log pile and baskets.
+      for (let k = 0; k < 5; k++) {
+        const y = midY + 2 - k * 4;
+        px(ctx, ox - 24 + k * 2, y, PAL.bark[k % 2], 30 - k * 4, 4);
+        px(ctx, ox - 24 + k * 2, y, '#c8a06a', 2, 4);
+      }
+      blob(ctx, ox + 16, midY + 10, 7, 5, (dx) => (dx < 0 ? '#b88a4a' : '#8a6234'));
+      px(ctx, ox - 2, midY - 30, '#4a3018', 2, 30);
+      px(ctx, ox + 22, midY - 18, '#4a3018', 2, 18);
+      tri(ctx, ox - 8, midY - 30, ox + 30, midY - 18, ox + 26, midY - 24, '#a07848');
+      tri(ctx, ox - 8, midY - 30, ox - 6, midY - 22, ox + 30, midY - 18, '#8a6234');
+    } else {
+      // War camp: palisade ring around a hut with a banner.
+      hut(ctx, ox, midY + 6, 22, 30, 21);
+      for (let a = 0; a < 40; a++) {
+        const t = (a / 40) * Math.PI * 2;
+        if (Math.sin(t) > 0.2 && Math.abs(Math.cos(t)) < 0.35) continue; // gate gap
+        const x = ox + Math.cos(t) * (fw / 2 - 12);
+        const y = midY + Math.sin(t) * (fh / 2 - 6);
+        px(ctx, x, y - 16, '#6e4a28', 3, 16);
+        px(ctx, x, y - 18, '#8a6234', 3, 2);
+      }
+      flag(ctx, ox + 26, midY - 6, color, 26);
+    }
+    return { canvas: c, ax: ox, ay: oy };
+  }
+  const st = STYLE_BOX[style][kind];
+  ground(ctx, ox, oy, size, style === 2 ? '#6e6e68' : '#7a6444');
+  const inset = size === 2 ? 8 : 10;
+  const height = kind === 'house' ? 26 : kind === 'storehouse' ? 24 : kind === 'capital' ? 52 : 34;
+  isoBox(ctx, ox, front - inset, fw / 2 - inset * 2, fh / 2 - inset, height, st);
+  const topY = front - inset - height;
+  if (kind === 'storehouse') {
+    // Crates out front.
+    for (const [dx, dy] of [[-18, -4], [-8, 2], [10, 0]]) {
+      px(ctx, ox + dx, front + dy - 14, style === 2 ? '#5a7a9a' : '#a07a4a', 8, 7);
+      px(ctx, ox + dx, front + dy - 14, style === 2 ? '#7a9aba' : '#c09a6a', 8, 1);
+    }
+  }
+  if (kind === 'barracks') flag(ctx, ox, topY - fh / 2 + inset - (st.roof === 'pyramid' ? 22 : 0), color, 22);
+  if (kind === 'capital') {
+    // Modern HQ: second tier, antenna, rooftop pad.
+    isoBox(ctx, ox, topY + fh / 2 - inset, fw / 5, fh / 5, 30, st);
+    const t2 = topY + fh / 2 - inset - 30;
+    px(ctx, ox, t2 - 34, '#3a3a3a', 1, 34);
+    px(ctx, ox - 3, t2 - 34, '#c8312b', 7, 2);
+    flag(ctx, ox + 14, t2 + 4, color, 20);
+  }
+  if (kind === 'house' && style === 1) px(ctx, ox - fw / 4 + 4, front - inset - fh / 4 - 6, '#3a2414', 5, 9);
+  return { canvas: c, ax: ox, ay: oy };
+}
+
+/** Worker/soldier figure. role: 0 worker, 1 melee, 2 ranged. */
+export function unitSprite(color: string, style: number, role: 0 | 1 | 2): Sprite {
+  const [c, ctx] = makeCanvas(24, 28);
+  const X = 4; // left padding for weapons
+  shadow(ctx, X + 8, 25, 5, 2);
+  const o = PAL.outline;
+  const legs = style === 2 ? '#3e4430' : '#4a3a28';
+  px(ctx, X + 5, 19, legs, 2, 5);
+  px(ctx, X + 9, 19, legs, 2, 5);
+  px(ctx, X + 4, 24, o, 3, 1);
+  px(ctx, X + 9, 24, o, 3, 1);
+  // Torso: primitive soldiers wear furs with an owner-coloured sash.
+  const body = role > 0 && style === 0 ? '#8a6a44' : color;
+  px(ctx, X + 4, 11, body, 8, 9);
+  px(ctx, X + 10, 11, shadeHex(body.startsWith('#') ? body : '#888888', 0.7), 2, 9);
+  if (role > 0 && style === 0) px(ctx, X + 4, 13, color, 8, 2);
+  px(ctx, X + 4, 15, '#5a3d20', 8, 1);
+  px(ctx, X + 3, 12, PAL.skin, 1, 5);
+  px(ctx, X + 12, 12, PAL.skin, 1, 5);
+  // Head.
+  px(ctx, X + 6, 7, PAL.skin, 4, 4);
+  px(ctx, X + 8, 8, o);
+  if (role === 0) {
+    const hat = style === 2 ? '#f2c230' : '#c8a656';
+    px(ctx, X + 4, 6, hat, 8, 1);
+    px(ctx, X + 6, 4, style === 2 ? '#e0b020' : '#d9b866', 4, 2);
+  } else if (style === 0) {
+    px(ctx, X + 6, 6, '#3a2414', 4, 2); // hair
+  } else {
+    const helm = style === 1 ? '#a8a8a8' : '#5a6440';
+    px(ctx, X + 5, 5, helm, 6, 3);
+    px(ctx, X + 6, 4, shadeHex(helm, 1.2), 4, 1);
+  }
+  if (role === 1) {
+    if (style === 0) px(ctx, X + 13, 6, '#6e4a28', 2, 10); // club
+    else if (style === 1) {
+      px(ctx, X + 13, 3, '#d8d8e0', 1, 12); // blade
+      px(ctx, X + 12, 13, '#5a3d20', 3, 1);
+      px(ctx, X + 1, 11, color, 3, 8); // shield
+      px(ctx, X + 1, 11, shadeHex(color, 1.3), 1, 8);
+    } else {
+      px(ctx, X + 6, 13, '#2a2a2a', 12, 2); // rifle
+      px(ctx, X + 17, 12, '#c0c0c0', 3, 1);
+    }
+  } else if (role === 2) {
+    if (style === 0) {
+      px(ctx, X + 13, 8, '#a08050', 1, 6); // sling
+      px(ctx, X + 12, 14, '#7a7a7a', 2, 2);
+    } else if (style === 1) {
+      for (let k = 0; k < 13; k++) px(ctx, X + 14 + Math.round(Math.sin((k / 12) * Math.PI) * 3), 5 + k, '#7a5030'); // bow
+      px(ctx, X + 14, 5, '#e8e0c8', 1, 13);
+    } else {
+      px(ctx, X - 2, 8, '#4e5a36', 16, 3); // launcher tube on shoulder
+      px(ctx, X - 3, 8, '#2a2a2a', 1, 3);
+    }
+  }
+  return { canvas: c, ax: X + 8, ay: 24 };
+}

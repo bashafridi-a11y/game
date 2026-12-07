@@ -128,9 +128,18 @@ export class SelectionController {
   }
 
   private rightClick(vx: number, vy: number): void {
-    const units = this.ownSelected().filter((id) => KINDS[this.s.c.kind[id]].speed > 0);
-    if (!units.length) return;
+    const own = this.ownSelected();
+    const units = own.filter((id) => KINDS[this.s.c.kind[id]].speed > 0);
     const w = this.cam.viewToWorld(vx, vy);
+    if (!units.length) {
+      // Buildings: set the rally point for new units.
+      const producers = own.filter((id) => this.s.c.production[id]);
+      if (producers.length) {
+        this.cmds.push({ type: 'rally', player: this.player, ids: producers, x: w.x, y: w.y });
+        this.marker = { x: w.x, y: w.y, age: 0 };
+      }
+      return;
+    }
     const target = this.pick(w.x, w.y);
     if (this.rightClickHandler && this.rightClickHandler(w.x, w.y, target)) {
       this.marker = { x: w.x, y: w.y, age: 0 };

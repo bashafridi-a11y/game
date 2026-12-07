@@ -13,7 +13,7 @@ export interface Sprite {
   ay: number;
 }
 
-function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+export function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -22,7 +22,7 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [c, ctx];
 }
 
-function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, w = 1, h = 1): void {
+export function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, w = 1, h = 1): void {
   ctx.fillStyle = color;
   ctx.fillRect(Math.round(x), Math.round(y), w, h);
 }
@@ -80,7 +80,7 @@ export function waterTile(frame: number): HTMLCanvasElement {
 }
 
 /** Soft blob helper for canopies, bushes and rock piles. */
-function blob(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, shade: (dx: number, dy: number, x: number, y: number) => string | null): void {
+export function blob(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, shade: (dx: number, dy: number, x: number, y: number) => string | null): void {
   for (let y = Math.floor(cy - ry); y <= cy + ry; y++) {
     for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
       const dx = (x - cx) / rx;
@@ -93,7 +93,7 @@ function blob(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number,
   }
 }
 
-function shadow(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number): void {
+export function shadow(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number): void {
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
@@ -329,6 +329,11 @@ export function laborerSprite(color: string): Sprite {
   px(ctx, 4, 4, '#c8a656', 8, 1);
   px(ctx, 6, 2, '#d9b866', 4, 2);
   return { canvas: c, ax: 8, ay: 22 };
+}
+
+/** Translucent filled diamond (placement ghost tiles). */
+export function tileFill(color: string): HTMLCanvasElement {
+  return diamondTile(() => color);
 }
 
 /** Diamond outline used for the hover cursor. */

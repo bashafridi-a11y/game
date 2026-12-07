@@ -91,3 +91,23 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   background: #0d0b08;
 }
+
+.cmd { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 40px; }
+.cmd:not(:disabled) { cursor: pointer; }
+.cmd:not(:disabled):hover { filter: brightness(1.2); }
+.cmd:not(:disabled):active { box-shadow: inset 1px 1px 0 var(--bevel-lo), inset -1px -1px 0 var(--bevel-hi); }
+.cmd.active { outline: 2px solid var(--gold); }
+.cmd-label { font-size: 10px; line-height: 1.05; }
+.cmd-cost { font-size: 8px; font-weight: normal; color: var(--ink-dim); margin-top: 2px; }
+.cmd-key { position: absolute; top: 1px; right: 3px; font-size: 8px; color: var(--gold); }
+.cmd.empty { height: 40px; }
+.progress { margin-top: 8px; }
+.progress-label { font-size: 13px; color: var(--ink); }
+.progress-bar { margin-top: 3px; width: 260px; height: 7px; background: #20160c; border: 1px solid #000; }
+.progress-fill { height: 100%; background: linear-gradient(#f2d36c, #b8902a); }
+.banner {
+  position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
+  font-size: 56px; letter-spacing: 8px; color: var(--gold); font-weight: bold;
+  text-shadow: 3px 3px 0 #000, 0 0 30px rgba(0,0,0,0.8); display: none; pointer-events: none;
+}
+.banner.show { display: block; }

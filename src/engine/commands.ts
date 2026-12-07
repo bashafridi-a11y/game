@@ -1,3 +1,4 @@
+import type { EntityKind, ProductionItem } from '../entities/types';
 import type { EntityId } from './state';
 
 /**
@@ -7,7 +8,13 @@ import type { EntityId } from './state';
  */
 export type Command =
   | { type: 'move'; player: number; ids: EntityId[]; x: number; y: number }
-  | { type: 'stop'; player: number; ids: EntityId[] };
+  | { type: 'stop'; player: number; ids: EntityId[] }
+  | { type: 'gather'; player: number; ids: EntityId[]; x: number; y: number }
+  | { type: 'build'; player: number; ids: EntityId[]; kind: EntityKind; x: number; y: number }
+  | { type: 'help'; player: number; ids: EntityId[]; target: EntityId }
+  | { type: 'train'; player: number; ids: EntityId[]; item: ProductionItem }
+  | { type: 'cancel'; player: number; ids: EntityId[] }
+  | { type: 'rally'; player: number; ids: EntityId[]; x: number; y: number };
 
 export class CommandQueue {
   private pending: Command[] = [];

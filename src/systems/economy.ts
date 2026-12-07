@@ -1,0 +1,158 @@
+import { ResourceKind, idx, inBounds } from '../engine/map';
+import { CARRY_CAP, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
+import { SIM_DT, alive, type EntityId, type GameState, type WorkerJob } from '../engine/state';
+import { distToEntity, distToRect, nearestDropSite, nearestResource } from '../engine/world';
+import { KINDS, maxHpOf } from '../entities/types';
+import { orderPath } from './movement';
+
+/** Within this distance (tiles) of a target's edge counts as "next to it". */
+const REACH = 0.85;
+const GIVE_UP_TICKS = 20 * 8;
+const RESEEK_RADIUS = 8;
+
+export function setIdle(w: WorkerJob): void {
+  w.task = 'idle';
+  w.stuck = 0;
+}
+
+/** Send a worker to gather the resource on tile (x, y). */
+export function orderGather(s: GameState, id: EntityId, x: number, y: number): void {
+  const w = s.c.worker[id];
+  if (!w || !inBounds(s.map, x, y)) return;
+  const kind = s.map.resource[idx(s.map, x, y)] as ResourceKind;
+  if (kind === ResourceKind.None) return;
+  w.task = 'gather';
+  w.resX = x;
+  w.resY = y;
+  w.resKind = kind;
+  w.stuck = 0;
+  // Carrying something else: drop it (lost), as in most classic RTS games.
+  if (w.carryKind && w.carryKind !== RESOURCE_NAME[kind]) {
+    w.carry = 0;
+    w.carryKind = null;
+  }
+  w.phase = w.carry >= CARRY_CAP ? 'toDrop' : 'toRes';
+  delete s.c.mover[id];
+}
+
+export function orderBuild(s: GameState, id: EntityId, site: EntityId): void {
+  const w = s.c.worker[id];
+  if (!w || s.c.construction[site] === undefined) return;
+  w.task = 'build';
+  w.phase = 'toSite';
+  w.buildId = site;
+  w.stuck = 0;
+  delete s.c.mover[id];
+}
+
+function pathTo(s: GameState, id: EntityId, x0: number, y0: number, size: number, w: WorkerJob): void {
+  if (s.c.mover[id]) return;
+  if (!orderPath(s, id, { x0, y0, x1: x0 + size, y1: y0 + size, adjacent: true })) w.stuck += 10;
+  w.stuck++;
+}
+
+/** Worker state machines: gather -> carry -> drop off -> repeat; build sites. */
+export function economySystem(s: GameState): void {
+  for (const id of s.entities) {
+    const w = s.c.worker[id];
+    if (!w || w.task === 'idle') continue;
+    const p = s.c.position[id];
+    const owner = s.c.owner[id];
+
+    if (w.task === 'build') {
+      const site = w.buildId;
+      if (!alive(s, site) || s.c.construction[site] === undefined) {
+        setIdle(w);
+        continue;
+      }
+      if (distToEntity(s, p.x, p.y, site) <= REACH) {
+        delete s.c.mover[id];
+        w.phase = 'work';
+        w.stuck = 0;
+        const def = KINDS[s.c.kind[site]];
+        const done = Math.min(1, s.c.construction[site] + SIM_DT / def.buildTime);
+        const max = maxHpOf(s.c.kind[site], s.players[owner].era);
+        s.c.health[site] = Math.min(max, s.c.health[site] + (max * SIM_DT) / def.buildTime);
+        s.c.construction[site] = done;
+        if (done >= 1) {
+          delete s.c.construction[site];
+          s.c.health[site] = max;
+          setIdle(w);
+        }
+      } else {
+        const sp = s.c.position[site];
+        pathTo(s, id, sp.x, sp.y, KINDS[s.c.kind[site]].size, w);
+        if (w.stuck > GIVE_UP_TICKS) setIdle(w);
+      }
+      continue;
+    }
+
+    // Gathering.
+    if (w.phase === 'toDrop') {
+      const drop = nearestDropSite(s, owner, p.x, p.y);
+      if (drop === null) {
+        setIdle(w);
+        continue;
+      }
+      if (distToEntity(s, p.x, p.y, drop) <= REACH) {
+        delete s.c.mover[id];
+        if (w.carryKind) s.players[owner].resources[w.carryKind] += w.carry;
+        w.carry = 0;
+        w.stuck = 0;
+        w.phase = 'toRes';
+      } else {
+        const dp = s.c.position[drop];
+        pathTo(s, id, dp.x, dp.y, KINDS[s.c.kind[drop]].size, w);
+        if (w.stuck > GIVE_UP_TICKS) setIdle(w);
+      }
+      continue;
+    }
+
+    const i = idx(s.map, w.resX, w.resY);
+    const kind = s.map.resource[i] as ResourceKind;
+    if (kind === ResourceKind.None || s.map.amount[i] === 0) {
+      // Depleted: look for more of the same nearby.
+      const next = nearestResource(s, w.resKind as ResourceKind, w.resX + 0.5, w.resY + 0.5, RESEEK_RADIUS);
+      if (next) {
+        w.resX = next[0];
+        w.resY = next[1];
+        w.phase = 'toRes';
+      } else if (w.carry > 0) w.phase = 'toDrop';
+      else setIdle(w);
+      continue;
+    }
+    const name = RESOURCE_NAME[kind]!;
+    if (distToRect(p.x, p.y, w.resX, w.resY, 1, 1) <= REACH) {
+      delete s.c.mover[id];
+      w.phase = 'work';
+      w.stuck = 0;
+      if (w.carryKind !== name) {
+        w.carryKind = name;
+        w.carry = 0;
+      }
+      w.work += GATHER_RATE[name] * SIM_DT;
+      while (w.work >= 1 && s.map.amount[i] > 0) {
+        w.work -= 1;
+        w.carry += 1;
+        s.map.amount[i] -= 1;
+      }
+      if (s.map.amount[i] === 0) {
+        s.map.resource[i] = ResourceKind.None;
+        // Keep carryKind so the re-seek finds the same resource type.
+      }
+      if (w.carry >= CARRY_CAP) w.phase = 'toDrop';
+    } else {
+      w.phase = 'toRes';
+      pathTo(s, id, w.resX, w.resY, 1, w);
+      if (w.stuck > GIVE_UP_TICKS) {
+        // Can't reach this tile (crowded or walled off): try another nearby.
+        const next = nearestResource(s, kind, p.x, p.y, RESEEK_RADIUS);
+        if (next && (next[0] !== w.resX || next[1] !== w.resY)) {
+          w.resX = next[0];
+          w.resY = next[1];
+          w.stuck = 0;
+        } else setIdle(w);
+      }
+    }
+  }
+}

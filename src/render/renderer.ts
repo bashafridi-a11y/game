@@ -2,8 +2,9 @@ import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
-import { ERAS } from '../entities/eras';
-import { KINDS } from '../entities/types';
+import { eraStyle } from '../entities/eras';
+import { KINDS, maxHpOf, type EntityKind } from '../entities/types';
+import { buildingSprite, unitSprite } from './buildings';
 import { MIN_ZOOM, type Camera } from './camera';
 import {
   berrySprite,
@@ -11,9 +12,9 @@ import {
   grassTile,
   hearthCampSprite,
   keepSprite,
-  laborerSprite,
   shoreTile,
   stoneSprite,
+  tileFill,
   tileOutline,
   treeSprite,
   waterTile,
@@ -21,7 +22,6 @@ import {
 } from './sprites';
 
 const VARIANTS = 4;
-const ERA_MEDIEVAL = ERAS.findIndex((e) => e.id === 'medieval');
 const WATER_FRAMES = 8;
 
 interface Drawable {
@@ -34,6 +34,14 @@ interface Drawable {
   ringX?: number;
   ringY?: number;
   ringR?: number;
+  /** Fraction of the sprite visible from the bottom (construction). */
+  clip?: number;
+  /** Health ratio to draw a bar for. */
+  hp?: number;
+  barY?: number;
+  /** Colour of a carried resource bundle. */
+  carry?: string;
+  alpha?: number;
 }
 
 /**
@@ -52,9 +60,9 @@ export class Renderer {
   private berries: Sprite[] = [];
   private golds: Sprite[] = [];
   private stones: Sprite[] = [];
-  private keeps = new Map<string, Sprite>();
-  private camps = new Map<string, Sprite>();
-  private laborers = new Map<string, Sprite>();
+  private sprites = new Map<string, Sprite>();
+  private okTile = tileFill('rgba(90,220,90,0.35)');
+  private badTile = tileFill('rgba(230,60,50,0.4)');
   private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
   private time = 0;
 
@@ -85,13 +93,13 @@ export class Renderer {
     this.back.height = Math.ceil(h / MIN_ZOOM) + 2;
   }
 
-  private spriteFor(cache: Map<string, Sprite>, color: string, make: (c: string) => Sprite): Sprite {
-    let s = cache.get(color);
-    if (!s) {
-      s = make(color);
-      cache.set(color, s);
+  private cached(key: string, make: () => Sprite): Sprite {
+    let sp = this.sprites.get(key);
+    if (!sp) {
+      sp = make();
+      this.sprites.set(key, sp);
     }
-    return s;
+    return sp;
   }
 
   render(
@@ -101,7 +109,11 @@ export class Renderer {
     hover: { x: number; y: number } | null,
     selected: Set<EntityId>,
     interp: { prev: Map<EntityId, { x: number; y: number }>; alpha: number },
-    overlay: { box: { x0: number; y0: number; x1: number; y1: number } | null; marker: { x: number; y: number; age: number } | null },
+    overlay: {
+      box: { x0: number; y0: number; x1: number; y1: number } | null;
+      marker: { x: number; y: number; age: number } | null;
+      ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
+    },
   ): void {
     this.time += dtMs;
     const bw = Math.ceil(cam.viewW / cam.zoom) + 2;
@@ -153,26 +165,58 @@ export class Renderer {
     }
 
     // Entities.
+    const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
     for (const id of s.entities) {
       const kind = s.c.kind[id];
       const pos = s.c.position[id];
       const owner = s.players[s.c.owner[id]];
       const def = KINDS[kind];
+      const style = eraStyle(owner.era);
+      const maxHp = maxHpOf(kind, owner.era);
+      const hpRatio = s.c.health[id] / maxHp;
       if (def.isBuilding) {
-        // Capital art follows the owner's era: camp until the Medieval Era.
-        const medieval = owner.era >= ERA_MEDIEVAL;
-        const sp = this.spriteFor(medieval ? this.keeps : this.camps, owner.color, medieval ? keepSprite : hearthCampSprite);
+        let sp: Sprite;
+        if (kind === 'capital' && style === 0) sp = this.cached(`camp|${owner.color}`, () => hearthCampSprite(owner.color));
+        else if (kind === 'capital' && style === 1) sp = this.cached(`keep|${owner.color}`, () => keepSprite(owner.color));
+        else sp = this.cached(`${kind}|${style}|${owner.color}`, () => buildingSprite(kind as 'house', style, owner.color, def.size));
         const c = worldToScreen(pos.x, pos.y);
         const mid = worldToScreen(pos.x + def.size / 2, pos.y + def.size / 2);
-        drawables.push({ depth: pos.x + pos.y + def.size, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id), ringX: mid.x, ringY: mid.y, ringR: def.size * HALF_W * 0.95 });
+        const cons = s.c.construction[id];
+        drawables.push({
+          depth: pos.x + pos.y + def.size, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id),
+          ringX: mid.x, ringY: mid.y, ringR: def.size * HALF_W * 0.95,
+          clip: cons !== undefined ? 0.25 + 0.75 * cons : undefined,
+          hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
+          barY: c.y - 14,
+        });
       } else {
-        const sp = this.spriteFor(this.laborers, owner.color, laborerSprite);
+        const role = kind === 'worker' ? 0 : kind === 'melee' ? 1 : 2;
+        const sp = this.cached(`u|${role}|${style}|${owner.color}`, () => unitSprite(owner.color, style, role));
         const pr = interp.prev.get(id);
         const ix = pr ? pr.x + (pos.x - pr.x) * interp.alpha : pos.x;
         const iy = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
         const c = worldToScreen(ix, iy);
-        drawables.push({ depth: ix + iy, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id) });
+        const w = s.c.worker[id];
+        // Working units bob gently.
+        const bob = w && w.phase === 'work' && w.task !== 'idle' ? (Math.floor(this.time / 180 + id) % 2) : 0;
+        drawables.push({
+          depth: ix + iy, sprite: sp, sx: c.x, sy: c.y + bob, selected: selected.has(id),
+          hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
+          carry: w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined,
+          barY: c.y - 30,
+        });
       }
+    }
+
+    // Placement ghost.
+    if (overlay.ghost) {
+      const g = overlay.ghost;
+      const def = KINDS[g.kind];
+      const owner = s.players[g.player];
+      const style = eraStyle(owner.era);
+      const sp = this.cached(`${g.kind}|${style}|${owner.color}`, () => buildingSprite(g.kind as 'house', style, owner.color, def.size));
+      const c = worldToScreen(g.x, g.y);
+      drawables.push({ depth: 1e9, sprite: sp, sx: c.x, sy: c.y, alpha: 0.45 });
     }
 
     // Move-order marker: shrinking diamond on the ground.
@@ -210,7 +254,42 @@ export class Renderer {
         b.ellipse(Math.round((d.ringX ?? d.sx) - left) + 0.5, Math.round((d.ringY ?? d.sy) - top) + 0.5, rx, rx / 2, 0, 0, Math.PI * 2);
         b.stroke();
       }
-      b.drawImage(d.sprite.canvas, x, y);
+      if (d.alpha !== undefined) b.globalAlpha = d.alpha;
+      if (d.clip !== undefined) {
+        // Under construction: the building rises from its footprint.
+        const h = d.sprite.canvas.height;
+        const visible = Math.round(h * d.clip);
+        b.drawImage(d.sprite.canvas, 0, h - visible, d.sprite.canvas.width, visible, x, y + h - visible, d.sprite.canvas.width, visible);
+// (the footprint ground shows the site)
+      } else b.drawImage(d.sprite.canvas, x, y);
+      b.globalAlpha = 1;
+      if (d.carry) {
+        b.fillStyle = '#1a1410';
+        b.fillRect(Math.round(d.sx - left) + 2, Math.round(d.sy - top) - 17, 5, 5);
+        b.fillStyle = d.carry;
+        b.fillRect(Math.round(d.sx - left) + 3, Math.round(d.sy - top) - 16, 3, 3);
+      }
+      if (d.hp !== undefined) {
+        const w = d.ringR ? Math.min(60, d.ringR) : 16;
+        const bx = Math.round((d.ringX ?? d.sx) - left - w / 2);
+        const by = Math.round((d.barY ?? d.sy - 30) - top);
+        b.fillStyle = '#1a0806';
+        b.fillRect(bx - 1, by - 1, w + 2, 4);
+        b.fillStyle = d.hp > 0.5 ? '#5ad040' : d.hp > 0.25 ? '#e0c030' : '#e04030';
+        b.fillRect(bx, by, Math.max(1, Math.round(w * d.hp)), 2);
+      }
+    }
+
+    // Placement ghost footprint, drawn over everything so it is always readable.
+    if (overlay.ghost) {
+      const g = overlay.ghost;
+      const size = KINDS[g.kind].size;
+      for (let ty = g.y; ty < g.y + size; ty++) {
+        for (let tx = g.x; tx < g.x + size; tx++) {
+          const p = worldToScreen(tx, ty);
+          b.drawImage(g.valid ? this.okTile : this.badTile, p.x - HALF_W - left, p.y - top);
+        }
+      }
     }
 
     // Blit back buffer to the screen, scaled, sub-pixel offset preserved.

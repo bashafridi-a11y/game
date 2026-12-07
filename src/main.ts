@@ -9,6 +9,8 @@ import { Hud } from './ui/hud';
 import { CameraInput } from './ui/input';
 import { Minimap } from './ui/minimap';
 import { SelectionController } from './ui/selection';
+import { Placement } from './ui/placement';
+import { installOrders } from './ui/orders';
 import { installTextures } from './ui/textures';
 
 const LOCAL_PLAYER = 0;
@@ -23,10 +25,12 @@ const hudRoot = document.getElementById('hud')!;
 const cam = new Camera(state.map.width, state.map.height);
 const renderer = new Renderer(canvas);
 const minimap = new Minimap(state, cam);
-const hud = new Hud(hudRoot, LOCAL_PLAYER, minimap);
 const input = new CameraInput(cam, canvas);
-
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);
+const placement = new Placement(state, cam, selection, commands, LOCAL_PLAYER);
+installOrders(state, selection, commands, LOCAL_PLAYER);
+const hud = new Hud(hudRoot, LOCAL_PLAYER, minimap, commands, placement);
+
 const selected = selection.selected;
 let hover: { x: number; y: number } | null = null;
 // Positions at the previous tick, for render interpolation.
@@ -49,6 +53,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 let minimapTimer = 0;
+let bakeTimer = 0;
 startLoop({
   tick() {
     prev.clear();
@@ -68,10 +73,15 @@ startLoop({
       const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };
     }
-    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker });
+    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null });
     minimapTimer += dt;
     if (minimapTimer > 100) {
       minimapTimer = 0;
+      bakeTimer += 100;
+      if (bakeTimer >= 2000) {
+        bakeTimer = 0;
+        minimap.bake(); // resources get used up
+      }
       minimap.draw();
       hud.update(state, [...selected], hover);
     }
@@ -79,4 +89,4 @@ startLoop({
 });
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement };

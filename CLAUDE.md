@@ -67,6 +67,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   screen with smoothing off (crisp pixels, no seams between tiles).
 - Minimap uses the same projection scaled by `a = size / (2 * mapWidth)`.
 
+## Gameplay data (Step 4)
+- Kinds and stats: `entities/types.ts` (`KINDS`). Unit HP/damage scale by era (`eraScale`).
+- Per-era display names and art style buckets: `entities/eras.ts` (`eraStyle`: 0 primitive, 1 classic, 2 modern).
+- Gather rates and carry cap: `engine/resources.ts`. World queries (placement, drop sites, nearest resource): `engine/world.ts`.
+- Commands: move, stop, gather, build, help, train, cancel, rally (`engine/commands.ts`, applied in `systems/index.ts`).
+- HUD hotkeys avoid WASD: Q/E/R for the first three actions, X cancel, H stop, Esc cancels placement / clears selection.
+
 ## Coding conventions
 - TypeScript strict mode, ES modules, no default exports.
 - `const enum` for compact sim enums (`Terrain`, `ResourceKind`).
@@ -78,5 +85,5 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
 2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
 3. ✅ Selection box, right-click move, A* pathfinding (`engine/pathfinding.ts`), soft unit separation (`systems/movement.ts`)
-4. Economy: gather/return state machine, training, building placement ghost grid, era advancement
+4. ✅ Economy (`systems/economy.ts`): gather → carry → drop-off loop, training queues + era advancement (`systems/production.ts`), placement ghost (`ui/placement.ts`), era-styled art (`render/buildings.ts`)
 5. Combat, enemy AI, 3-state fog of war, Tauri macOS packaging
