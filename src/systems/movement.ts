@@ -1,6 +1,6 @@
 import { idx, inBounds, isPassable } from '../engine/map';
 import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
-import { SIM_DT, type EntityId, type GameState } from '../engine/state';
+import { SIM_DT, defOf, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 
 const ARRIVE_EPS = 0.06;
@@ -17,6 +17,15 @@ export function passableFn(s: GameState) {
  */
 export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: number, finalY?: number): boolean {
   const p = s.c.position[id];
+  if (KINDS[s.c.kind[id]].flying) {
+    // Aircraft fly straight to the goal centre (or exact point).
+    const gx = finalX ?? (goal.x0 + goal.x1) / 2;
+    const gy = finalY ?? (goal.y0 + goal.y1) / 2;
+    const tx = Math.max(0.5, Math.min(s.map.width - 0.5, gx));
+    const ty = Math.max(0.5, Math.min(s.map.height - 0.5, gy));
+    s.c.mover[id] = { path: [tx, ty], goalX: tx, goalY: ty, stuckTicks: 0 };
+    return true;
+  }
   const pass = passableFn(s);
   const sx = Math.floor(p.x);
   const sy = Math.floor(p.y);
@@ -48,7 +57,8 @@ export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: numbe
 export function groupMove(s: GameState, ids: EntityId[], x: number, y: number): void {
   const units = ids.filter((id) => KINDS[s.c.kind[id]].speed > 0);
   if (!units.length) return;
-  const pass = passableFn(s);
+  const flying = units.every((id) => KINDS[s.c.kind[id]].flying);
+  const pass = flying ? (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < s.map.width && ty < s.map.height : passableFn(s);
   const spots = nearestFreeTiles(s.map, x, y, units.length, pass);
   if (!spots.length) return;
   // Assign closest units to closest spots for a tidy formation (deterministic order).
@@ -71,7 +81,8 @@ export function movementSystem(s: GameState): void {
     const mv = s.c.mover[id];
     if (!mv) continue;
     const p = s.c.position[id];
-    let budget = KINDS[s.c.kind[id]].speed * SIM_DT;
+    let budget = defOf(s, id).speed * SIM_DT;
+    const flies = !!KINDS[s.c.kind[id]].flying;
     while (budget > 0 && mv.path.length) {
       const tx = mv.path[0];
       const ty = mv.path[1];
@@ -86,7 +97,7 @@ export function movementSystem(s: GameState): void {
       } else {
         const nx = p.x + (dx / d) * budget;
         const ny = p.y + (dy / d) * budget;
-        if (!pass(Math.floor(nx), Math.floor(ny)) && pass(Math.floor(p.x), Math.floor(p.y))) {
+        if (!flies && !pass(Math.floor(nx), Math.floor(ny)) && pass(Math.floor(p.x), Math.floor(p.y))) {
           // Path was blocked (e.g. a building appeared): repath.
           mv.stuckTicks++;
           break;
@@ -113,7 +124,7 @@ function separate(s: GameState): void {
   const buckets = new Map<number, EntityId[]>();
   const units: EntityId[] = [];
   for (const id of s.entities) {
-    if (KINDS[s.c.kind[id]].speed <= 0) continue;
+    if (KINDS[s.c.kind[id]].speed <= 0 || KINDS[s.c.kind[id]].flying) continue;
     const p = s.c.position[id];
     const k = idx(m, Math.floor(p.x), Math.floor(p.y));
     let b = buckets.get(k);

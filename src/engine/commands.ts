@@ -16,7 +16,8 @@ export type Command =
   | { type: 'cancel'; player: number; ids: EntityId[] }
   | { type: 'rally'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'attack'; player: number; ids: EntityId[]; target: EntityId }
-  | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number };
+  | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number }
+  | { type: 'strike'; player: number; ids: EntityId[]; x: number; y: number };
 
 export class CommandQueue {
   private pending: Command[] = [];

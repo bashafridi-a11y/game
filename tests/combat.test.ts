@@ -73,7 +73,7 @@ describe('computer opponent', () => {
   it('builds an economy and an army, deterministically', () => {
     const play = () => {
       const s = createGame(1337, 64, { ai: [true, true] });
-      run(s, 20 * 60 * 8);
+      run(s, 20 * 60 * 6);
       return s;
     };
     const a = play();
@@ -83,7 +83,7 @@ describe('computer opponent', () => {
       expect(count('worker')).toBeGreaterThanOrEqual(10);
       expect(count('house')).toBeGreaterThanOrEqual(1);
       expect(count('barracks')).toBeGreaterThanOrEqual(1);
-      expect(count('melee') + count('ranged')).toBeGreaterThanOrEqual(3);
+      expect(['melee', 'ranged', 'cavalry', 'siege', 'unique', 'hero', 'healer'].reduce((n, k) => n + count(k), 0)).toBeGreaterThanOrEqual(3);
     }
     expect(serialize(a)).toBe(serialize(play()));
   }, 60000);

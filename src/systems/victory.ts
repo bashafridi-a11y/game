@@ -1,5 +1,7 @@
 import type { GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
+import { factionOf } from '../entities/factions';
+import { say } from '../engine/state';
 
 /** A player with no buildings left is defeated; the last one standing wins. */
 export function victorySystem(s: GameState): void {
@@ -10,5 +12,8 @@ export function victorySystem(s: GameState): void {
     if (!hasBuilding) p.defeated = true;
   }
   const alive = s.players.filter((p) => !p.defeated);
-  if (alive.length === 1) s.winner = alive[0].id;
+  if (alive.length === 1) {
+    s.winner = alive[0].id;
+    for (const p of s.players) if (p.ai) say(s, p.id, -1, p.id === s.winner ? factionOf(p.faction).taunts.win : factionOf(p.faction).taunts.lose);
+  }
 }

@@ -14,7 +14,7 @@ Desktop: Tauri (planned for Step 5, macOS Apple Silicon / Universal).
 - `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
 - `npm test` — Vitest unit tests (sim + math; no DOM)
 - `npm run build` — typecheck + production bundle in `dist/`
-- URL params: `?seed=123` map seed, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
+- URL params: `?seed=123` map seed, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
 
 ## Folder structure
 ```
@@ -71,8 +71,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Kinds and stats: `entities/types.ts` (`KINDS`). Unit HP/damage scale by era (`eraScale`).
 - Per-era display names and art style buckets: `entities/eras.ts` (`eraStyle`: 0 primitive, 1 classic, 2 modern).
 - Gather rates and carry cap: `engine/resources.ts`. World queries (placement, drop sites, nearest resource): `engine/world.ts`.
-- Commands: move, stop, gather, build, help, train, cancel, rally, attack, attackMove (`engine/commands.ts`, applied in `systems/index.ts`).
-- HUD hotkeys avoid WASD: Q/E/R for the first three actions, F attack-move, X cancel, H stop, Esc cancels placement / clears selection.
+- Commands: move, stop, gather, build, help, train, cancel, rally, attack, attackMove, strike (`engine/commands.ts`, applied in `systems/commands.ts`).
+- HUD hotkeys avoid WASD: buttons use Q E R T G Z C V by position, F attack-move, L launch strike, X cancel, H stop, Esc cancels placement / clears selection.
+- **Unlocks:** `KindDef.minEra`; check with `unlocked(kind, era)`; `blockReason()` in `systems/production.ts` is the single source of truth for whether an item can be queued (the HUD shows its text).
+- **Factions** (`entities/factions.ts`): economic multipliers plus per-kind stat patches (unique unit, hero). Always read stats through `kindDef(kind, faction)` / `defOf(s, id)`, costs through `costOf`/`itemCost`, names through `displayName(kind, era, faction)`. Never index `KINDS` for a player-owned entity's stats.
+- **Counters:** `COUNTERS[attackerRole][targetRole]` multiplier in `entities/types.ts`; `vsBuildings`, `antiAir`, `flying`, `heal`, `regen`, `maxOne` flags on `KindDef`.
+- **Strikes:** silos queue `'strike'` to charge `production.ready`; the `strike` command spends one and adds a pending `Strike` that lands after `STRIKE.warnTicks` (`strikeSystem` in `systems/combat.ts`).
+- **Commander chatter:** `say(s, from, to, text)` appends to `s.messages` (to = -1 means everyone). AI taunts live in the faction data; keep them campy and original.
 - Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
 - AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
 
@@ -91,3 +96,6 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 5. ✅ Combat (`systems/combat.ts`), computer opponent (`systems/ai.ts`, issues normal Commands),
    3-state fog (`systems/fog.ts`, drawn via `ui/visibility.ts`), victory when a side has no buildings.
    Tauri macOS packaging: config in `src-tauri/`, build on a Mac (see README).
+6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
+   Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
+   unit sprites (`render/units.ts`). Not yet: navy, walls/towers, sound, save/load, difficulty levels.

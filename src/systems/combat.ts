@@ -1,6 +1,8 @@
-import { alive, removeEntity, type EntityId, type GameState } from '../engine/state';
+import { SIM_DT, alive, defOf, removeEntity, say, type EntityId, type GameState } from '../engine/state';
 import { distToEntity, distToRect } from '../engine/world';
-import { KINDS, damageOf } from '../entities/types';
+import { COUNTERS, KINDS, STRIKE, damageOf, maxHpOf } from '../entities/types';
+import { eraName } from '../entities/eras';
+import { factionOf } from '../entities/factions';
 import { orderPath } from './movement';
 
 /** Units are discs of this radius when measuring melee reach. */
@@ -50,12 +52,31 @@ function isEnemy(s: GameState, a: EntityId, b: EntityId): boolean {
   return s.c.owner[a] !== s.c.owner[b];
 }
 
+/** Can `a` hit `b` at all? Only anti-air attackers reach aircraft; healers don't fight. */
+export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
+  const da = defOf(s, a);
+  if (da.heal) return false;
+  if (KINDS[s.c.kind[b]].flying && !da.antiAir) return false;
+  return true;
+}
+
+/** Damage `a` deals to `b` per hit, with era scaling, counters and building bonuses. */
+export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
+  const pa = s.players[s.c.owner[a]];
+  const da = defOf(s, a);
+  const db = defOf(s, b);
+  let dmg = damageOf(s.c.kind[a], pa.era, pa.faction);
+  if (db.isBuilding) dmg *= da.vsBuildings ?? (da.role === 'archer' ? 0.5 : 1);
+  else if (da.role && db.role) dmg *= COUNTERS[da.role]?.[db.role] ?? 1;
+  return dmg;
+}
+
 /** Closest enemy within `radius` (edge distance). Units are preferred over buildings. */
 function scan(s: GameState, id: EntityId, radius: number): EntityId {
   let best = 0;
   let bestScore = Infinity;
   for (const other of s.entities) {
-    if (!isEnemy(s, id, other)) continue;
+    if (!isEnemy(s, id, other) || !canHit(s, id, other)) continue;
     const d = gap(s, id, other);
     if (d > radius) continue;
     const def = KINDS[s.c.kind[other]];
@@ -80,12 +101,26 @@ function chase(s: GameState, id: EntityId, target: EntityId): void {
   }
 }
 
-function damage(s: GameState, attacker: EntityId, target: EntityId, amount: number): void {
+/** Remove a dead entity; AI commanders complain about lost buildings. */
+export function kill(s: GameState, target: EntityId): void {
+  const owner = s.players[s.c.owner[target]];
+  const kind = s.c.kind[target];
+  const ai = owner ? s.ai[owner.id] : undefined;
+  if (ai && KINDS[kind].isBuilding && s.c.construction[target] === undefined && s.tick - ai.lastGrumble > 20 * 20) {
+    ai.lastGrumble = s.tick;
+    const name = eraName(kind, owner.era, KINDS[kind].name);
+    say(s, owner.id, -1, factionOf(owner.faction).taunts.lostBuilding.replaceAll('{building}', name));
+  }
+  removeEntity(s, target);
+}
+
+export function damage(s: GameState, attacker: EntityId, target: EntityId, amount: number): void {
   s.c.health[target] -= amount;
   if (s.c.health[target] <= 0) {
-    removeEntity(s, target);
+    kill(s, target);
     return;
   }
+  if (!attacker) return;
   // Retaliate if idle (and not a worker busy with a job).
   const cb = s.c.combat[target];
   const w = s.c.worker[target];
@@ -110,15 +145,24 @@ export function combatSystem(s: GameState): void {
   for (const id of [...s.entities]) {
     if (!alive(s, id)) continue;
     const cb = s.c.combat[id];
+    const def = defOf(s, id);
+    // Regeneration (heroes, berserkers).
+    if (def.regen && s.c.construction[id] === undefined) {
+      const owner = s.players[s.c.owner[id]];
+      s.c.health[id] = Math.min(maxHpOf(s.c.kind[id], owner.era, owner.faction), s.c.health[id] + def.regen * SIM_DT);
+    }
     if (!cb) continue;
-    const def = KINDS[s.c.kind[id]];
+    if (def.heal) {
+      healer(s, id, def.heal, def.attack!.range, def.sight);
+      continue;
+    }
     const atk = def.attack!;
     const mobile = def.speed > 0;
     if (cb.cooldown > 0) cb.cooldown--;
     if (s.c.construction[id] !== undefined) continue;
     if (cb.passive && !s.c.mover[id]) cb.passive = false;
 
-    if (cb.target && !alive(s, cb.target)) {
+    if (cb.target && (!alive(s, cb.target) || !canHit(s, id, cb.target))) {
       cb.target = 0;
       cb.forced = false;
     }
@@ -154,8 +198,7 @@ export function combatSystem(s: GameState): void {
         cb.lastShot = s.tick;
         cb.shotX = tp.x + (td.isBuilding ? td.size / 2 : 0);
         cb.shotY = tp.y + (td.isBuilding ? td.size / 2 : 0);
-        const dmg = damageOf(s.c.kind[id], s.players[s.c.owner[id]].era);
-        damage(s, id, target, dmg);
+        damage(s, id, target, hitDamage(s, id, target));
         if (!alive(s, target)) cb.target = 0;
       }
       continue;
@@ -174,6 +217,65 @@ export function combatSystem(s: GameState): void {
     if (--cb.repath <= 0 || !s.c.mover[id]) {
       cb.repath = CHASE_REPATH;
       chase(s, id, target);
+    }
+  }
+}
+
+/** Healers walk to the most hurt ally nearby and mend them. */
+function healer(s: GameState, id: EntityId, rate: number, range: number, sight: number): void {
+  const p = s.c.position[id];
+  const owner = s.players[s.c.owner[id]];
+  let best = 0;
+  let bestNeed = 0;
+  for (const other of s.entities) {
+    if (other === id || s.c.owner[other] !== owner.id || KINDS[s.c.kind[other]].isBuilding) continue;
+    const need = maxHpOf(s.c.kind[other], owner.era, owner.faction) - s.c.health[other];
+    if (need <= 0.5) continue;
+    const o = s.c.position[other];
+    const d = Math.hypot(o.x - p.x, o.y - p.y);
+    if (d > sight) continue;
+    const score = need - d * 2;
+    if (!best || score > bestNeed) {
+      best = other;
+      bestNeed = score;
+    }
+  }
+  if (!best) return;
+  const o = s.c.position[best];
+  if (Math.hypot(o.x - p.x, o.y - p.y) <= range) {
+    if (!s.c.combat[id].passive) delete s.c.mover[id];
+    const max = maxHpOf(s.c.kind[best], owner.era, owner.faction);
+    s.c.health[best] = Math.min(max, s.c.health[best] + rate * SIM_DT);
+    const cb = s.c.combat[id];
+    if (s.tick - cb.lastShot > 20) {
+      cb.lastShot = s.tick;
+      cb.shotX = o.x;
+      cb.shotY = o.y;
+    }
+  } else if (!s.c.mover[id]) {
+    orderPath(s, id, { x0: Math.floor(o.x), y0: Math.floor(o.y), x1: Math.floor(o.x) + 1, y1: Math.floor(o.y) + 1, adjacent: true });
+  }
+}
+
+/** Superweapon impacts: heavy damage in a radius, friend and foe alike. */
+export function strikeSystem(s: GameState): void {
+  s.blasts = s.blasts.filter((b) => s.tick - b.impact < 60);
+  if (!s.strikes.length) return;
+  const due = s.strikes.filter((k) => k.impact <= s.tick);
+  if (!due.length) return;
+  s.strikes = s.strikes.filter((k) => k.impact > s.tick);
+  for (const k of due) {
+    s.blasts.push(k);
+    for (const id of [...s.entities]) {
+      if (!alive(s, id)) continue;
+      const def = KINDS[s.c.kind[id]];
+      const p = s.c.position[id];
+      const cx = def.isBuilding ? p.x + def.size / 2 : p.x;
+      const cy = def.isBuilding ? p.y + def.size / 2 : p.y;
+      const d = Math.hypot(cx - k.x, cy - k.y) - (def.isBuilding ? def.size / 2 : 0);
+      if (d > STRIKE.radius) continue;
+      const falloff = 1 - Math.max(0, d) / (STRIKE.radius * 1.5);
+      damage(s, 0, id, (def.isBuilding ? STRIKE.buildingDamage : STRIKE.unitDamage) * falloff);
     }
   }
 }

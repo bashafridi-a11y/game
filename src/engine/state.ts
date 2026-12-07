@@ -1,5 +1,6 @@
 import type { EntityKind, ProductionItem } from '../entities/types';
-import { KINDS, maxHpOf } from '../entities/types';
+import { KINDS, kindDef, maxHpOf } from '../entities/types';
+import { FACTIONS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
 import { generateMap, idx, inBounds, type StartSpot, type TileMap } from './map';
 
@@ -33,6 +34,26 @@ export interface Player {
   /** Controlled by the computer. */
   ai: boolean;
   defeated: boolean;
+  /** FactionDef id. */
+  faction: string;
+}
+
+/** A pending or recent superweapon strike. */
+export interface Strike {
+  player: number;
+  x: number;
+  y: number;
+  /** Tick of impact. */
+  impact: number;
+}
+
+export interface Message {
+  tick: number;
+  /** Speaking player (-1 = system). */
+  from: number;
+  /** Audience: a player id, or -1 for everyone. */
+  to: number;
+  text: string;
 }
 
 /** Movement order in progress: flat list of world waypoints [x0, y0, x1, y1, ...]. */
@@ -68,6 +89,8 @@ export interface Production {
   queue: ProductionItem[];
   /** Seconds spent on queue[0]. */
   progress: number;
+  /** Charged strikes waiting to be launched (silos). */
+  ready: number;
   rallyX: number;
   rallyY: number;
 }
@@ -97,6 +120,10 @@ export interface AiState {
   nextAttack: number;
   /** Gather split tweak per think, for variety. */
   thinkCount: number;
+  /** Tick of the last complaint about a lost building. */
+  lastGrumble: number;
+  /** Has the commander introduced themselves. */
+  greeted: boolean;
 }
 
 export interface Components {
@@ -126,6 +153,25 @@ export interface GameState {
   ai: Record<number, AiState>;
   /** Winning player id, -1 while the game is running. */
   winner: number;
+  strikes: Strike[];
+  /** Impacts in the last few seconds, for effects. */
+  blasts: Strike[];
+  messages: Message[];
+}
+
+/** Post a chat/announcement line (kept short; UI shows recent ones). */
+export function say(s: GameState, from: number, to: number, text: string): void {
+  s.messages.push({ tick: s.tick, from, to, text });
+  if (s.messages.length > 30) s.messages.shift();
+}
+
+export function factionIdOf(s: GameState, id: EntityId): string {
+  return s.players[s.c.owner[id]]?.faction ?? '';
+}
+
+/** Stats of an entity, including its owner's faction patches. */
+export function defOf(s: GameState, id: EntityId) {
+  return kindDef(s.c.kind[id], factionIdOf(s, id));
 }
 
 export const SIM_HZ = 20;
@@ -143,9 +189,9 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
   s.c.owner[id] = owner;
   s.c.position[id] = { x, y };
   const def = KINDS[kind];
-  s.c.health[id] = maxHpOf(kind, s.players[owner]?.era ?? 0);
+  s.c.health[id] = maxHpOf(kind, s.players[owner]?.era ?? 0, s.players[owner]?.faction ?? '');
   if (def.isBuilding) setOccupancy(s, id, id);
-  if (def.trains) s.c.production[id] = { queue: [], progress: 0, rallyX: -1, rallyY: -1 };
+  if (def.trains) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   if (def.attack) s.c.combat[id] = { target: 0, cooldown: 0, amX: -1, amY: -1, passive: false, forced: false, lastShot: -999, shotX: 0, shotY: 0, repath: 0 };
   if (kind === 'worker') s.c.worker[id] = { task: 'idle', phase: 'toRes', resX: -1, resY: -1, resKind: 0, carryKind: null, carry: 0, work: 0, buildId: 0, stuck: 0 };
   return id;
@@ -177,7 +223,7 @@ export function populationWithQueued(s: GameState, player: number): number {
   for (const id of s.entities) {
     if (s.c.owner[id] !== player) continue;
     const pr = s.c.production[id];
-    if (pr) for (const q of pr.queue) if (q !== 'advance') n += KINDS[q].pop;
+    if (pr) for (const q of pr.queue) if (q !== 'advance' && q !== 'strike') n += KINDS[q].pop;
   }
   return n;
 }
@@ -197,10 +243,15 @@ export function populationOf(s: GameState, player: number): { current: number; m
 export interface GameOptions {
   /** Which players the computer controls (default: player 1). */
   ai?: boolean[];
+  /** Faction ids per player (default: picked from the seed). */
+  factions?: string[];
 }
 
 export function createGame(seed: number, size = 64, opts: GameOptions = {}): GameState {
   const ai = opts.ai ?? [false, true];
+  const f0 = FACTIONS[seed % FACTIONS.length].id;
+  const f1 = FACTIONS[(seed + 1 + (seed >> 3)) % FACTIONS.length].id;
+  const factions = opts.factions ?? [f0, f1 === f0 ? FACTIONS[(FACTIONS.findIndex((f) => f.id === f0) + 1) % FACTIONS.length].id : f1];
   const starts: StartSpot[] = [
     { x: 14, y: 14 },
     { x: size - 15, y: size - 15 },
@@ -211,8 +262,8 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     rng: createRng(seed),
     map: generateMap(size, size, seed, starts),
     players: [
-      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false },
-      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false },
+      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0] },
+      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1] },
     ],
     nextId: 1,
     entities: [],
@@ -220,9 +271,12 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
+    strikes: [],
+    blasts: [],
+    messages: [],
   };
   s.players.forEach((p) => {
-    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: 20 * 60 * 6, thinkCount: 0 };
+    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: 20 * 60 * 6, thinkCount: 0, lastGrumble: -1e9, greeted: false };
   });
   starts.forEach((st, p) => {
     spawn(s, 'capital', p, st.x - 1, st.y - 1);
@@ -260,7 +314,7 @@ export function revealAll(s: GameState): void {
   for (const id of s.entities) {
     const f = s.fog[s.c.owner[id]];
     if (!f) continue;
-    const def = KINDS[s.c.kind[id]];
+    const def = defOf(s, id);
     const p = s.c.position[id];
     const cx = p.x + (def.isBuilding ? def.size / 2 : 0);
     const cy = p.y + (def.isBuilding ? def.size / 2 : 0);

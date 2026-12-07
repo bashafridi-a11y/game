@@ -3,6 +3,7 @@ import { ResourceKind, idx } from '../src/engine/map';
 import { createGame, populationOf, serialize, type GameState } from '../src/engine/state';
 import { canPlace, nearestResource } from '../src/engine/world';
 import { step } from '../src/systems';
+import { costOf } from '../src/systems/production';
 
 const run = (s: GameState, ticks: number) => {
   for (let i = 0; i < ticks; i++) step(s, []);
@@ -63,7 +64,7 @@ describe('training and housing', () => {
     for (let d = 4; d < 10 && !spot; d++) if (canPlace(s, 'house', cap.x + d, cap.y)) spot = [cap.x + d, cap.y];
     expect(spot).not.toBeNull();
     step(s, [{ type: 'build', player: 0, ids: workersOf(s, 0), kind: 'house', x: spot![0], y: spot![1] }]);
-    expect(s.players[0].resources.wood).toBe(170);
+    expect(s.players[0].resources.wood).toBe(200 - costOf('house', s.players[0].faction).wood!);
     expect(populationOf(s, 0).max).toBe(5);
     run(s, 20 * 20);
     expect(populationOf(s, 0).max).toBe(10);

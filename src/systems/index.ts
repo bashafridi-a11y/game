@@ -1,7 +1,7 @@
 import type { Command } from '../engine/commands';
 import type { GameState } from '../engine/state';
 import { aiSystem } from './ai';
-import { combatSystem } from './combat';
+import { combatSystem, strikeSystem } from './combat';
 import { commandSystem } from './commands';
 import { economySystem } from './economy';
 import { fogSystem } from './fog';
@@ -24,6 +24,7 @@ export const SYSTEMS: System[] = [
   (s) => economySystem(s),
   (s) => productionSystem(s),
   (s) => combatSystem(s),
+  (s) => strikeSystem(s),
   (s) => movementSystem(s),
   (s) => fogSystem(s),
   (s) => victorySystem(s),

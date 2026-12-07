@@ -1,20 +1,21 @@
 import type { Command } from '../engine/commands';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
-import { spawn, type EntityId, type GameState } from '../engine/state';
+import { say, spawn, type EntityId, type GameState } from '../engine/state';
 import { canAfford, canPlace, pay } from '../engine/world';
-import { KINDS } from '../entities/types';
+import { KINDS, STRIKE, unlocked } from '../entities/types';
+import { factionOf } from '../entities/factions';
 import { orderAttack, orderAttackMove, setPassive } from './combat';
 import { orderBuild, orderGather, setIdle } from './economy';
 import { groupMove, passableFn } from './movement';
-import { cancelLast, enqueue } from './production';
+import { cancelLast, costOf, enqueue } from './production';
 
 /** Push units standing on a new building's footprint out to free tiles. */
 function evictUnits(s: GameState, building: EntityId): void {
   const p = s.c.position[building];
   const size = KINDS[s.c.kind[building]].size;
   for (const id of s.entities) {
-    if (KINDS[s.c.kind[id]].isBuilding) continue;
+    if (KINDS[s.c.kind[id]].isBuilding || KINDS[s.c.kind[id]].flying) continue;
     const u = s.c.position[id];
     if (u.x >= p.x && u.y >= p.y && u.x < p.x + size && u.y < p.y + size) {
       const spot = nearestFreeTiles(s.map, u.x, u.y, 1, passableFn(s))[0];
@@ -57,6 +58,15 @@ export function applyCommand(s: GameState, cmd: Command): void {
         orderAttack(s, id, cmd.target);
       }
       break;
+    case 'strike': {
+      const silo = owned.find((id) => s.c.kind[id] === 'silo' && (s.c.production[id]?.ready ?? 0) > 0);
+      if (silo === undefined || !inBounds(s.map, Math.floor(cmd.x), Math.floor(cmd.y))) break;
+      s.c.production[silo].ready--;
+      s.strikes.push({ player: cmd.player, x: cmd.x, y: cmd.y, impact: s.tick + STRIKE.warnTicks });
+      if (player.ai) say(s, cmd.player, -1, factionOf(player.faction).taunts.strike);
+      for (const other of s.players) if (other.id !== cmd.player) say(s, -1, other.id, 'WARNING: enemy strike launched! Impact in 3 seconds.');
+      break;
+    }
     case 'attackMove': {
       const army = owned.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
       for (const id of army) clearOrders(s, id);
@@ -77,8 +87,9 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'build': {
       const def = KINDS[cmd.kind];
       const workers = owned.filter((id) => s.c.worker[id]);
-      if (!def.buildable || !workers.length || !canPlace(s, cmd.kind, cmd.x, cmd.y) || !canAfford(player.resources, def.cost)) break;
-      pay(player.resources, def.cost);
+      const cost = costOf(cmd.kind, player.faction);
+      if (!def.buildable || !unlocked(cmd.kind, player.era) || !workers.length || !canPlace(s, cmd.kind, cmd.x, cmd.y) || !canAfford(player.resources, cost)) break;
+      pay(player.resources, cost);
       const site = spawn(s, cmd.kind, cmd.player, cmd.x, cmd.y);
       s.c.construction[site] = 0;
       s.c.health[site] = 1;

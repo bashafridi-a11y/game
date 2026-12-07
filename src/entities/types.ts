@@ -5,8 +5,10 @@ import type { Resources } from '../engine/state';
  * Display names change per era (see eras.ts); `name` is the fallback.
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
-export type EntityKind = 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'worker' | 'melee' | 'ranged';
-export type ProductionItem = EntityKind | 'advance';
+export type EntityKind =
+  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo'
+  | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero';
+export type ProductionItem = EntityKind | 'advance' | 'strike';
 
 export interface AttackDef {
   damage: number;
@@ -40,18 +42,68 @@ export interface KindDef {
   attack?: AttackDef;
   /** Workers can construct it. */
   buildable?: boolean;
+  /** First era (index into ERAS) in which it can be built or trained. */
+  minEra?: number;
+  /** Flies: ignores terrain and buildings; only anti-air attackers can hit it. */
+  flying?: boolean;
+  /** Can attack flying units. */
+  antiAir?: boolean;
+  /** Damage multiplier against buildings. */
+  vsBuildings?: number;
+  /** Hit points regenerated per second. */
+  regen?: number;
+  /** Heals allies: hit points per second within `range` of attack (healers). */
+  heal?: number;
+  /** Only one may exist per player at a time (heroes). */
+  maxOne?: boolean;
+  /** Counter class used by the bonus-damage table. */
+  role?: UnitRole;
 }
 
+/** Unit classes for counters: spear beats horse, horse beats bow, bow beats foot. */
+export type UnitRole = 'infantry' | 'archer' | 'cavalry' | 'siege' | 'vehicle' | 'air' | 'support' | 'civilian';
+
+/** Attacker role -> target role -> damage multiplier. Missing = 1. Buildings use vsBuildings. */
+export const COUNTERS: Partial<Record<UnitRole, Partial<Record<UnitRole, number>>>> = {
+  infantry: { cavalry: 1.75, siege: 2 },
+  archer: { infantry: 1.3, support: 1.5, air: 1.2 },
+  cavalry: { archer: 1.6, siege: 2, civilian: 1.5 },
+  vehicle: { infantry: 1.5, archer: 1.5, cavalry: 1.3 },
+  air: { vehicle: 1.75, siege: 1.75 },
+  siege: { infantry: 1.25, archer: 1.25 },
+};
+
 export const KINDS: Record<EntityKind, KindDef> = {
-  capital: { name: 'Capital', size: 3, maxHp: 2400, isBuilding: true, popCap: 5, pop: 0, sight: 8, speed: 0, cost: { wood: 300, stone: 100 }, buildTime: 120, trains: ['worker', 'advance'], dropSite: true, attack: { damage: 4, range: 6, cooldown: 2 } },
+  capital: { name: 'Capital', size: 3, maxHp: 2400, isBuilding: true, popCap: 5, pop: 0, sight: 8, speed: 0, cost: { wood: 300, stone: 100 }, buildTime: 120, trains: ['worker', 'healer', 'hero', 'advance'], dropSite: true, attack: { damage: 4, range: 6, cooldown: 2 }, antiAir: true },
   house: { name: 'House', size: 2, maxHp: 550, isBuilding: true, popCap: 5, pop: 0, sight: 3, speed: 0, cost: { wood: 30 }, buildTime: 15, buildable: true },
   storehouse: { name: 'Storehouse', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 100 }, buildTime: 25, dropSite: true, buildable: true },
-  barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged'], buildable: true },
+  barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged', 'cavalry', 'unique', 'siege'], buildable: true },
+  factory: { name: 'Factory', size: 3, maxHp: 1600, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 250, stone: 150 }, buildTime: 45, trains: ['tank'], buildable: true, minEra: 5 },
+  airfield: { name: 'Airfield', size: 3, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 6, speed: 0, cost: { wood: 250, gold: 150, stone: 100 }, buildTime: 50, trains: ['aircraft'], buildable: true, minEra: 6 },
+  silo: { name: 'Strike Silo', size: 2, maxHp: 2000, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 300, gold: 500, stone: 400 }, buildTime: 60, trains: ['strike'], buildable: true, minEra: 7 },
   farm: { name: 'Farm', size: 2, maxHp: 200, isBuilding: true, popCap: 0, pop: 0, sight: 1, speed: 0, cost: { wood: 60 }, buildTime: 10, buildable: true },
-  worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.6, cost: { food: 50 }, buildTime: 12, attack: { damage: 3, range: 0.6, cooldown: 1.5 } },
-  melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 } },
-  ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 4, range: 5, cooldown: 2 } },
+  // Placeholders: per-faction stats for these live in factions.ts.
+  unique: { name: 'Unique Unit', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 1.4, cost: { food: 60, gold: 40 }, buildTime: 18, attack: { damage: 8, range: 0.7, cooldown: 1.5 }, minEra: 3, role: 'infantry' },
+  hero: { name: 'Hero', size: 1, maxHp: 260, isBuilding: false, popCap: 0, pop: 1, sight: 8, speed: 1.6, cost: { food: 300, gold: 300 }, buildTime: 40, attack: { damage: 16, range: 0.8, cooldown: 1.4 }, minEra: 2, regen: 1.5, maxOne: true, antiAir: true, role: 'infantry' },
+  cavalry: { name: 'Cavalry', size: 1, maxHp: 70, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2.3, cost: { food: 60, gold: 50 }, buildTime: 20, attack: { damage: 7, range: 0.7, cooldown: 1.6 }, minEra: 1, role: 'cavalry' },
+  healer: { name: 'Healer', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.3, cost: { food: 40, gold: 60 }, buildTime: 18, heal: 2, attack: { damage: 0, range: 4, cooldown: 1 }, minEra: 1, role: 'support' },
+  worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.6, cost: { food: 50 }, buildTime: 12, attack: { damage: 3, range: 0.6, cooldown: 1.5 }, role: 'civilian' },
+  melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 }, role: 'infantry' },
+  ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 4, range: 5, cooldown: 2 }, antiAir: true, role: 'archer' },
+  siege: { name: 'Siege Engine', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 0.9, cost: { wood: 120, gold: 60 }, buildTime: 25, attack: { damage: 16, range: 6, cooldown: 4 }, vsBuildings: 3, minEra: 2, role: 'siege' },
+  tank: { name: 'Tank', size: 1, maxHp: 120, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 1.3, cost: { wood: 100, gold: 150, stone: 50 }, buildTime: 30, attack: { damage: 16, range: 4, cooldown: 2.5 }, vsBuildings: 1.5, minEra: 5, role: 'vehicle' },
+  aircraft: { name: 'Aircraft', size: 1, maxHp: 80, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, minEra: 6, role: 'air' },
 };
+
+/** Strike: cost and charge time of one silo launch, and its blast. */
+export const STRIKE = { cost: { food: 200, gold: 400 }, time: 90, radius: 3.5, warnTicks: 60, unitDamage: 500, buildingDamage: 1600 };
+
+export function unlocked(kind: EntityKind, era: number): boolean {
+  return era >= (KINDS[kind].minEra ?? 0);
+}
+
+/** Military kinds (for AI and HUD grouping). */
+export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'tank', 'aircraft'];
 
 /** Time to advance to the next era, in seconds. */
 export const ADVANCE_TIME = 30;
@@ -61,11 +113,31 @@ export function eraScale(era: number): number {
   return 1 + 0.3 * era;
 }
 
-export function maxHpOf(kind: EntityKind, era: number): number {
-  const d = KINDS[kind];
+/** Overrides a faction applies to a kind (unique units, heroes, bonuses). */
+export type KindPatch = Partial<Omit<KindDef, 'attack'>> & { attack?: Partial<AttackDef> };
+
+/** Faction-specific stat patches, registered by factions.ts (avoids an import cycle). */
+export const FACTION_PATCHES: Record<string, Partial<Record<EntityKind, KindPatch>>> = {};
+const merged = new Map<string, KindDef>();
+
+/** Full stats of a kind for a faction ('' = base). */
+export function kindDef(kind: EntityKind, faction = ''): KindDef {
+  const key = `${faction}|${kind}`;
+  let d = merged.get(key);
+  if (!d) {
+    const base = KINDS[kind];
+    const patch = FACTION_PATCHES[faction]?.[kind];
+    d = patch ? { ...base, ...patch, attack: base.attack || patch.attack ? ({ ...base.attack, ...patch.attack } as AttackDef) : undefined } : base;
+    merged.set(key, d);
+  }
+  return d;
+}
+
+export function maxHpOf(kind: EntityKind, era: number, faction = ''): number {
+  const d = kindDef(kind, faction);
   return Math.round(d.isBuilding ? d.maxHp * (1 + 0.15 * era) : d.maxHp * eraScale(era));
 }
 
-export function damageOf(kind: EntityKind, era: number): number {
-  return (KINDS[kind].attack?.damage ?? 0) * eraScale(era);
+export function damageOf(kind: EntityKind, era: number, faction = ''): number {
+  return (kindDef(kind, faction).attack?.damage ?? 0) * eraScale(era);
 }

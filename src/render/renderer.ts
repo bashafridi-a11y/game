@@ -3,8 +3,9 @@ import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
-import { KINDS, maxHpOf, type EntityKind } from '../entities/types';
-import { buildingSprite, unitSprite } from './buildings';
+import { KINDS, STRIKE, maxHpOf, type EntityKind } from '../entities/types';
+import { buildingSprite, type BuildingArt } from './buildings';
+import { ALTITUDE, unitSpriteFor, unitSpriteKey } from './units';
 import { MIN_ZOOM, type Camera } from './camera';
 import {
   berrySprite,
@@ -191,13 +192,13 @@ export class Renderer {
       const owner = s.players[s.c.owner[id]];
       const def = KINDS[kind];
       const style = eraStyle(owner.era);
-      const maxHp = maxHpOf(kind, owner.era);
+      const maxHp = maxHpOf(kind, owner.era, owner.faction);
       const hpRatio = s.c.health[id] / maxHp;
       if (def.isBuilding) {
         let sp: Sprite;
         if (kind === 'capital' && style === 0) sp = this.cached(`camp|${owner.color}`, () => hearthCampSprite(owner.color));
         else if (kind === 'capital' && style === 1) sp = this.cached(`keep|${owner.color}`, () => keepSprite(owner.color));
-        else sp = this.cached(`${kind}|${style}|${owner.color}`, () => buildingSprite(kind as 'house', style, owner.color, def.size));
+        else sp = this.cached(`${kind}|${style}|${owner.color}`, () => buildingSprite(kind as BuildingArt, style, owner.color, def.size));
         const c = worldToScreen(pos.x, pos.y);
         const mid = worldToScreen(pos.x + def.size / 2, pos.y + def.size / 2);
         const cons = s.c.construction[id];
@@ -209,8 +210,8 @@ export class Renderer {
           barY: c.y - 14,
         });
       } else {
-        const role = kind === 'worker' ? 0 : kind === 'melee' ? 1 : 2;
-        const sp = this.cached(`u|${role}|${style}|${owner.color}`, () => unitSprite(owner.color, style, role));
+        const sp = this.cached(`u|${unitSpriteKey(kind, style, owner.era, owner.faction)}|${owner.color}`, () => unitSpriteFor(kind, owner.color, style, owner.era, owner.faction));
+        const fly = def.flying ? ALTITUDE : 0;
         const pr = interp.prev.get(id);
         const ix = pr ? pr.x + (pos.x - pr.x) * interp.alpha : pos.x;
         const iy = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
@@ -219,10 +220,10 @@ export class Renderer {
         // Working units bob gently.
         const bob = w && w.phase === 'work' && w.task !== 'idle' ? (Math.floor(this.time / 180 + id) % 2) : 0;
         drawables.push({
-          depth: ix + iy, sprite: sp, sx: c.x, sy: c.y + bob, selected: selected.has(id),
+          depth: fly ? 1e6 + ix + iy : ix + iy, sprite: sp, sx: c.x, sy: c.y + bob, selected: selected.has(id),
           hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
           carry: w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined,
-          barY: c.y - 30,
+          barY: c.y - 30 - fly - (sp.ay > 28 ? 6 : 0),
         });
       }
     }
@@ -233,7 +234,7 @@ export class Renderer {
       const def = KINDS[g.kind];
       const owner = s.players[g.player];
       const style = eraStyle(owner.era);
-      const sp = this.cached(`${g.kind}|${style}|${owner.color}`, () => buildingSprite(g.kind as 'house', style, owner.color, def.size));
+      const sp = this.cached(`${g.kind}|${style}|${owner.color}`, () => buildingSprite(g.kind as BuildingArt, style, owner.color, def.size));
       const c = worldToScreen(g.x, g.y);
       drawables.push({ depth: 1e9, sprite: sp, sx: c.x, sy: c.y, alpha: 0.45 });
     }
@@ -325,6 +326,46 @@ export class Renderer {
           b.drawImage(f === 1 ? this.shroud : this.black, p.x - HALF_W - left, p.y - top);
         }
       }
+    }
+
+    // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.
+    const R = STRIKE.radius;
+    for (const k of s.strikes) {
+      const c = worldToScreen(k.x, k.y);
+      const pulse = 0.5 + 0.5 * Math.sin(this.time / 90);
+      b.strokeStyle = `rgba(255,60,40,${0.5 + 0.5 * pulse})`;
+      b.lineWidth = 1;
+      b.beginPath();
+      b.ellipse(Math.round(c.x - left) + 0.5, Math.round(c.y - top) + 0.5, R * HALF_W, (R * HALF_W) / 2, 0, 0, Math.PI * 2);
+      b.stroke();
+      b.beginPath();
+      b.moveTo(c.x - left - 6, c.y - top);
+      b.lineTo(c.x - left + 6, c.y - top);
+      b.moveTo(c.x - left, c.y - top - 3);
+      b.lineTo(c.x - left, c.y - top + 3);
+      b.stroke();
+    }
+    for (const k of s.blasts) {
+      const t = Math.min(1, (s.tick - k.impact + interp.alpha) / 60);
+      const c = worldToScreen(k.x, k.y);
+      const cx = c.x - left;
+      const cy = c.y - top;
+      const rr = R * HALF_W * (0.3 + 1.2 * t);
+      b.fillStyle = `rgba(255,${Math.round(220 - 160 * t)},60,${0.85 * (1 - t)})`;
+      b.beginPath();
+      b.ellipse(cx, cy, rr, rr / 2, 0, 0, Math.PI * 2);
+      b.fill();
+      // Mushroom column.
+      const h = 70 * Math.min(1, t * 3);
+      b.fillStyle = `rgba(90,80,70,${0.8 * (1 - t)})`;
+      b.fillRect(Math.round(cx - 6), Math.round(cy - h), 12, Math.round(h));
+      b.beginPath();
+      b.ellipse(cx, cy - h, 22 * (0.5 + t), 12 * (0.5 + t), 0, 0, Math.PI * 2);
+      b.fill();
+      b.fillStyle = `rgba(255,240,180,${1 - t})`;
+      b.beginPath();
+      b.ellipse(cx, cy - 4, 10 * (1 - t) + 2, 5 * (1 - t) + 1, 0, 0, Math.PI * 2);
+      b.fill();
     }
 
     // Placement ghost footprint, drawn over everything so it is always readable.

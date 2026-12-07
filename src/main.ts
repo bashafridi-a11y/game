@@ -14,17 +14,24 @@ import { installOrders } from './ui/orders';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
 
+import { FACTIONS } from './entities/factions';
+import { showFactionMenu } from './ui/menu';
+
 const LOCAL_PLAYER = 0;
-const seed = Number(new URLSearchParams(location.search).get('seed')) || 1337;
-
-
 const params = new URLSearchParams(location.search);
+const seed = Number(params.get('seed')) || 1337;
 // ?spectate: watch two computer players with the map revealed. ?speed=N: fast-forward.
+// ?faction=ashen|tide|sun|iron skips the start menu.
 const spectate = params.has('spectate');
-const state: GameState = createGame(seed, 64, { ai: [spectate, true] });
+const preset = params.get('faction');
+installTextures(); // the menu uses the HUD textures too
+const chosen = spectate ? null : FACTIONS.some((f) => f.id === preset) ? preset : await showFactionMenu(document.body);
+// The opponent gets a different faction, picked from the seed.
+const others = FACTIONS.filter((f) => f.id !== chosen);
+const factions: [string, string] | undefined = chosen ? [chosen, others[seed % others.length].id] : undefined;
+const state: GameState = createGame(seed, 64, { ai: [spectate, true], factions });
 const commands = new CommandQueue();
 
-installTextures();
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud')!;
 const cam = new Camera(state.map.width, state.map.height);
@@ -54,6 +61,22 @@ hud.onAttackMove = () => {
     },
   };
   canvas.style.cursor = 'cell';
+};
+hud.onStrike = () => {
+  selection.override = {
+    click: (wx, wy) => {
+      const silos = selection.ownSelected().filter((id) => state.c.kind[id] === 'silo');
+      commands.push({ type: 'strike', player: LOCAL_PLAYER, ids: silos, x: wx, y: wy });
+      selection.marker = { x: wx, y: wy, age: 0 };
+      selection.override = null;
+      canvas.style.cursor = '';
+    },
+    cancel: () => {
+      selection.override = null;
+      canvas.style.cursor = '';
+    },
+  };
+  canvas.style.cursor = 'crosshair';
 };
 let announced = false;
 

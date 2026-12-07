@@ -3,6 +3,7 @@ import { CARRY_CAP, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
 import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type WorkerJob } from '../engine/state';
 import { distToEntity, distToRect, nearestDropSite, nearestResource } from '../engine/world';
 import { KINDS, maxHpOf } from '../entities/types';
+import { factionOf } from '../entities/factions';
 import { orderPath } from './movement';
 
 /** Within this distance (tiles) of a target's edge counts as "next to it". */
@@ -19,13 +20,14 @@ export function setIdle(w: WorkerJob): void {
 function plantFarm(s: GameState, site: EntityId): void {
   const p = s.c.position[site];
   const size = KINDS.farm.size;
+  const owner = s.c.owner[site];
   const builders = s.entities.filter((id) => s.c.worker[id]?.task === 'build' && s.c.worker[id].buildId === site);
   removeEntity(s, site);
   for (let y = p.y; y < p.y + size; y++) {
     for (let x = p.x; x < p.x + size; x++) {
       const i = idx(s.map, x, y);
       s.map.resource[i] = ResourceKind.Crop;
-      s.map.amount[i] = RESOURCE_AMOUNT[ResourceKind.Crop];
+      s.map.amount[i] = Math.round(RESOURCE_AMOUNT[ResourceKind.Crop] * factionOf(s.players[owner].faction).cropYield);
     }
   }
   builders.forEach((id, k) => orderGather(s, id, p.x + (k % size), p.y + ((k >> 1) % size)));
@@ -87,7 +89,7 @@ export function economySystem(s: GameState): void {
         w.stuck = 0;
         const def = KINDS[s.c.kind[site]];
         const done = Math.min(1, s.c.construction[site] + SIM_DT / def.buildTime);
-        const max = maxHpOf(s.c.kind[site], s.players[owner].era);
+        const max = maxHpOf(s.c.kind[site], s.players[owner].era, s.players[owner].faction);
         s.c.health[site] = Math.min(max, s.c.health[site] + (max * SIM_DT) / def.buildTime);
         s.c.construction[site] = done;
         if (done >= 1) {
@@ -147,7 +149,7 @@ export function economySystem(s: GameState): void {
         w.carryKind = name;
         w.carry = 0;
       }
-      w.work += GATHER_RATE[name] * SIM_DT;
+      w.work += GATHER_RATE[name] * (factionOf(s.players[owner].faction).gather[name] ?? 1) * SIM_DT;
       while (w.work >= 1 && s.map.amount[i] > 0) {
         w.work -= 1;
         w.carry += 1;

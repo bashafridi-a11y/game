@@ -143,7 +143,9 @@ const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'ca
 };
 
 /** Building sprite for a kind/era style/owner colour. Anchor = footprint top corner. */
-export function buildingSprite(kind: 'house' | 'storehouse' | 'barracks' | 'capital', style: number, color: string, size: number): Sprite {
+export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo';
+
+export function buildingSprite(kind: BuildingArt, style: number, color: string, size: number): Sprite {
   const fw = size * TILE_W;
   const fh = size * TILE_H;
   const extra = 110;
@@ -152,6 +154,63 @@ export function buildingSprite(kind: 'house' | 'storehouse' | 'barracks' | 'capi
   const oy = extra;
   const midY = oy + fh / 2;
   const front = oy + fh;
+  if (kind === 'farm') {
+    // Tilled field with furrows and corner stakes (crops appear once finished).
+    ground(ctx, ox, oy, size, '#6e5232');
+    for (let k = 1; k < 8; k++) {
+      const t = k / 8;
+      ctx.strokeStyle = '#4e3820';
+      ctx.beginPath();
+      ctx.moveTo(ox - fw / 2 + t * fw / 2, midY - t * fh / 2 + 0.5);
+      ctx.lineTo(ox + t * fw / 2, midY + fh / 2 - t * fh / 2 + 0.5);
+      ctx.stroke();
+    }
+    for (const [dx, dy] of [[0, 0], [fw / 2, fh / 2], [0, fh], [-fw / 2, fh / 2]]) px(ctx, ox + dx - 1, oy + dy - 8, '#8a6234', 2, 8);
+    flag(ctx, ox + fw / 2 - 4, midY - 2, color, 12);
+    return { canvas: c, ax: ox, ay: oy };
+  }
+  if (kind === 'factory' || kind === 'airfield' || kind === 'silo') {
+    ground(ctx, ox, oy, size, '#5e5e58');
+    const inset = 10;
+    if (kind === 'factory') {
+      const st: BoxStyle = { wall: ['#8a5a44', '#7a4e3a', '#5e3a2a', '#3a2418'], top: '#5a5a5a', pattern: 'brick', roof: 'flat', windows: '#e0c070' };
+      isoBox(ctx, ox, front - inset, fw / 2 - inset * 2, fh / 2 - inset, 30, st);
+      const topY = front - inset - 30;
+      for (const [dx, h] of [[-14, 34], [0, 42], [14, 30]]) {
+        px(ctx, ox + dx - 3, topY - h + 6, '#4a4a4a', 6, h);
+        px(ctx, ox + dx - 3, topY - h + 6, '#c8312b', 6, 2);
+        px(ctx, ox + dx - 4, topY - h, '#9a9a9a', 8, 3); // smoke puff
+      }
+      flag(ctx, ox + 24, topY + 8, color, 18);
+    } else if (kind === 'airfield') {
+      // Runway stripe across the pad, small control tower, windsock.
+      ctx.fillStyle = '#3a3a3a';
+      ctx.beginPath();
+      ctx.moveTo(ox - fw / 2 + 14, midY + 2);
+      ctx.lineTo(ox - fw / 2 + 30, midY - 6);
+      ctx.lineTo(ox + fw / 2 - 14, midY - 2);
+      ctx.lineTo(ox + fw / 2 - 30, midY + 6);
+      ctx.closePath();
+      ctx.fill();
+      for (let k = 0; k < 6; k++) px(ctx, ox - 30 + k * 12, midY - 1 + (k % 2), '#e8e8e0', 5, 1);
+      const st: BoxStyle = { wall: ['#c8c8c0', '#b8b8b0', '#8e8e88', '#6a6a66'], top: '#9a9a94', pattern: 'panel', roof: 'flat', windows: '#2a3a52' };
+      isoBox(ctx, ox + 20, front - 12, 8, 4, 34, st);
+      px(ctx, ox + 14, front - 54, '#6ab0d8', 12, 5); // tower cab
+      px(ctx, ox - 26, front - 44, '#3a3a3a', 1, 18);
+      px(ctx, ox - 25, front - 44, '#ff8a20', 6, 3);
+      flag(ctx, ox + 30, front - 46, color, 14);
+    } else {
+      // Silo: concrete pad, hazard ring, sliding hatch with the warhead visible.
+      blob(ctx, ox, midY, fw / 2 - 12, fh / 2 - 6, (dx, dy) => ((Math.floor((Math.atan2(dy, dx) + 4) * 4) & 1) ? '#e0c030' : '#2a2a2a'));
+      blob(ctx, ox, midY, fw / 2 - 18, fh / 2 - 10, (dx) => (dx < 0 ? '#a8a8a0' : '#8a8a84'));
+      blob(ctx, ox, midY - 2, 10, 5, () => '#1e1e1e');
+      px(ctx, ox - 3, midY - 22, '#d8d8d8', 6, 18);
+      px(ctx, ox - 2, midY - 26, '#c8312b', 4, 4);
+      px(ctx, ox + 3, midY - 20, '#a8a8a8', 1, 16);
+      flag(ctx, ox + fw / 2 - 12, midY, color, 18);
+    }
+    return { canvas: c, ax: ox, ay: oy };
+  }
   if (style === 0) {
     ground(ctx, ox, oy, size, '#7d6a48');
     if (kind === 'house') {
