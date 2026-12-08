@@ -1,3 +1,5 @@
+import { Biome } from './maptypes';
+
 /**
  * The story campaign as data: "The Long Road", a chronicle of the river
  * village of Hollowmere from the Stone Age to the Nuclear Era, told by the
@@ -61,6 +63,13 @@ export interface ChapterDef {
   place: string;
   /** Land type (entities/maptypes.ts) and map seed. */
   map: string;
+  /**
+   * Each people on its own kind of land: a climate painted round Hollowmere's
+   * start ('home') or the opponent's ('enemy'), out to `reach` (1 = the midline).
+   */
+  lands: Array<{ side: 'home' | 'enemy'; biome: Biome; reach: number }>;
+  /** One line on the briefing screen about the land. */
+  landNote: string;
   seed: number;
   /** Opponent faction. */
   enemy: string;
@@ -81,8 +90,10 @@ export const CHAPTERS: ChapterDef[] = [
     number: 'Chapter I',
     title: 'The Flood Year',
     era: 0,
-    place: 'The high meadows above the drowned valley',
-    map: 'greenvale',
+    place: 'The river meadows above the drowned valley',
+    map: 'riverlands',
+    lands: [{ side: 'enemy', biome: Biome.Snow, reach: 0.75 }],
+    landNote: 'Green river meadows; the raiders come down from the cold eastern hills.',
     seed: 4101,
     enemy: 'ashen',
     hero: 'ama',
@@ -110,6 +121,8 @@ export const CHAPTERS: ChapterDef[] = [
     era: 1,
     place: 'The salt road on the Hollow River',
     map: 'riverlands',
+    lands: [{ side: 'enemy', biome: Biome.Snow, reach: 1 }],
+    landNote: 'The Hollow River: Hollowmere’s green salt marshes on one bank, the Ashen Clans’ frozen hills on the other.',
     seed: 5203,
     enemy: 'ashen',
     hero: 'tamsin',
@@ -136,6 +149,8 @@ export const CHAPTERS: ChapterDef[] = [
     era: 2,
     place: 'Greyford, the only crossing of the Hollow River',
     map: 'riverlands',
+    lands: [{ side: 'enemy', biome: Biome.Desert, reach: 1 }],
+    landNote: 'The river is the border: green Hollowmere country behind you, the Sunspire’s sun-baked plains across the water.',
     seed: 6307,
     enemy: 'sun',
     hero: 'oren',
@@ -160,6 +175,8 @@ export const CHAPTERS: ChapterDef[] = [
     era: 3,
     place: 'The Ashen highlands',
     map: 'highlands',
+    lands: [{ side: 'enemy', biome: Biome.Snow, reach: 1.7 }],
+    landNote: 'Deep in the Ashen highlands: snow, cliffs and high ground. Only the Admiral’s camp sits on green land.',
     seed: 7411,
     enemy: 'ashen',
     hero: 'vane',
@@ -184,7 +201,9 @@ export const CHAPTERS: ChapterDef[] = [
     title: 'The River Runs Black',
     era: 5,
     place: 'The frozen headwaters of the Hollow River',
-    map: 'frostmark',
+    map: 'riverlands',
+    lands: [{ side: 'enemy', biome: Biome.Snow, reach: 1.25 }],
+    landNote: 'Upriver, Ironmarch’s smelters sit in the frozen headwaters. Hollowmere’s green valley lies downstream.',
     seed: 8513,
     enemy: 'iron',
     hero: 'pell',
@@ -210,6 +229,8 @@ export const CHAPTERS: ChapterDef[] = [
     era: 7,
     place: 'The glass desert, where the sea used to be',
     map: 'dunesea',
+    lands: [{ side: 'home', biome: Biome.Temperate, reach: 0.55 }],
+    landNote: 'The glass desert. Hollowmere’s forward base keeps a little green round it; the rest belongs to Ironmarch.',
     seed: 9619,
     enemy: 'iron',
     hero: 'ilse',

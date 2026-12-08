@@ -473,3 +473,5 @@ body:has(.mission-panel) .feed { left: 360px; }
 .debrief-text { font-size: 15.5px; line-height: 1.65; color: #e9e1cc; text-align: left; margin: 0 0 12px; }
 .debrief-text.epilogue { border-top: 1px solid var(--edge-dim); padding-top: 12px; font-style: italic; }
 .debrief-btns { display: flex; justify-content: center; gap: 10px; margin-top: 6px; }
+.camp-b-land { font-size: 13px; color: #c9c0aa; margin: -4px 0 14px; }
+.camp-b-land-name { display: inline-block; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #1a1408; background: #e9d18c; border-radius: 999px; padding: 1px 9px; margin-right: 8px; }
