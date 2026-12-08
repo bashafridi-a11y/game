@@ -2,11 +2,13 @@ import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import type { SelectionController } from './selection';
+import { KINDS } from '../entities/types';
+import { needsRepair } from '../systems/economy';
 
 /**
- * Context-sensitive right-click: workers gather resources and help build
- * their own construction sites; everyone else moves. (Attack orders join in
- * Step 5.) Returns true when the click was handled.
+ * Context-sensitive right-click (classic RTS rules): on an enemy, attack; on
+ * a resource, workers gather; on an own building, workers build, repair or
+ * drop off what they carry; anywhere else, move. Returns true when handled.
  */
 export function installOrders(s: GameState, sel: SelectionController, cmds: CommandQueue, player: number): void {
   sel.rightClickHandler = (wx, wy, target) => {
@@ -15,7 +17,9 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
     const others = own.filter((id) => !s.c.worker[id] && s.c.kind[id] !== 'house' && s.c.kind[id] !== 'storehouse' && s.c.kind[id] !== 'barracks');
     const moveOthers = () => others.length && cmds.push({ type: 'move', player, ids: others, x: wx, y: wy });
 
-    if (target !== null && workers.length && s.c.owner[target] === player && s.c.construction[target] !== undefined) {
+    const ownBuilding = target !== null && s.c.owner[target] === player && KINDS[s.c.kind[target]].isBuilding;
+    const canHelp = ownBuilding && (s.c.construction[target!] !== undefined || needsRepair(s, target!) || (!!KINDS[s.c.kind[target!]].dropSite && workers.some((id) => s.c.worker[id].carry > 0)));
+    if (target !== null && workers.length && canHelp) {
       cmds.push({ type: 'help', player, ids: workers, target });
       moveOthers();
       return true;

@@ -51,6 +51,7 @@ const input = new CameraInput(cam, canvas);
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);
 const placement = new Placement(state, cam, selection, commands, LOCAL_PLAYER);
 installOrders(state, selection, commands, LOCAL_PLAYER);
+minimap.onOrder = (wx, wy) => selection.orderAt(wx, wy, null);
 const hud = new Hud(hudRoot, LOCAL_PLAYER, minimap, commands, placement);
 const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
