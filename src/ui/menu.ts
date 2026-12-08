@@ -3,9 +3,11 @@ import { kindDef } from '../entities/types';
 
 /**
  * Start screen: pick a faction. Resolves with the chosen faction id.
- * Pure DOM; the game is created only after a choice is made.
+ * Pure DOM; the game is created only after a choice is made. With `onLoad`, a
+ * Load Game button opens the save list; if a save is picked the menu closes and
+ * resolves with null (the caller already has the loaded game).
  */
-export function showFactionMenu(root: HTMLElement): Promise<string> {
+export function showFactionMenu(root: HTMLElement, opts: { onLoad?: () => Promise<boolean> } = {}): Promise<string | null> {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'menu';
@@ -46,13 +48,29 @@ export function showFactionMenu(root: HTMLElement): Promise<string> {
       const n = Number(e.key);
       if (n >= 1 && n <= FACTIONS.length) pick(FACTIONS[n - 1].id);
     };
-    const pick = (id: string) => {
+    const pick = (id: string | null) => {
       window.removeEventListener('keydown', onKey);
       wrap.remove();
       resolve(id);
     };
     window.addEventListener('keydown', onKey);
     wrap.append(title, sub, cards);
+    if (opts.onLoad) {
+      const load = document.createElement('button');
+      load.className = 'menu-load';
+      load.textContent = 'Load Game';
+      let open = false;
+      load.addEventListener('click', async () => {
+        if (open) return;
+        open = true;
+        window.removeEventListener('keydown', onKey);
+        const ok = await opts.onLoad!();
+        open = false;
+        if (ok) pick(null);
+        else window.addEventListener('keydown', onKey);
+      });
+      wrap.append(load);
+    }
     root.append(wrap);
   });
 }

@@ -92,6 +92,19 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
 - AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
 
+## Save / load (`src/save`)
+- `format.ts` (pure, tested): a save is `{ magic, version, meta, state: serialize(state), extras }`. Bump
+  `SAVE_VERSION` and add a `MIGRATIONS` step when the layout changes. `normalizeState` fills anything an
+  old save lacks from a fresh `createGame` template, so new plain-data sim state (top-level keys,
+  component tables, player/AI fields, per-entity record fields) is saved and back-filled automatically.
+- UI state that should survive a save (camera, control groups) registers with `registerSaveExtra(key, { save, load })`
+  in `extras.ts`; `load` must accept `undefined` for older saves.
+- `manager.ts`: F5 / Cmd+S quick save, F9 quick load, F10 or the Menu button open the Save/Load screen
+  (pauses the sim), autosave every 3 game minutes into 3 rotating slots. Loading swaps the state into the
+  existing `GameState` object in place (`replaceState`) and calls `onLoaded` so main resets UI memory.
+- `storage.ts`: Tauri app writes `<slot>.sav` + `<slot>.meta.json` under the app data dir via the Rust
+  commands in `src-tauri/src/lib.rs`; the browser uses IndexedDB.
+
 ## Coding conventions
 - TypeScript strict mode, ES modules, no default exports.
 - `const enum` for compact sim enums (`Terrain`, `ResourceKind`).
