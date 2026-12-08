@@ -72,3 +72,32 @@ describe('right-click orders on own buildings', () => {
     expect(s.c.worker[fresh].resX).toBe(20);
   });
 });
+
+describe('context cursors', () => {
+  it('pick the tool that matches the right-click order', async () => {
+    const { contextTool } = await import('../src/ui/cursors');
+    const s = arena();
+    const w = spawn(s, 'worker', 0, 30.5, 30.5);
+    const sol = spawn(s, 'melee', 0, 31.5, 30.5);
+    const foe = spawn(s, 'melee', 1, 40.5, 40.5);
+    const set = (x: number, y: number, r: ResourceKind) => (s.map.resource[idx(s.map, x, y)] = r);
+    set(20, 20, ResourceKind.Tree);
+    set(21, 20, ResourceKind.Gold);
+    set(22, 20, ResourceKind.Stone);
+    set(23, 20, ResourceKind.Berries);
+    set(24, 20, ResourceKind.Crop);
+    const at = (x: number, own = [w]) => contextTool(s, own, 0, null, x + 0.5, 20.5, true);
+    expect([20, 21, 22, 23, 24, 25].map((x) => at(x))).toEqual(['axe', 'pick', 'pick', 'basket', 'sickle', null]);
+    expect(at(20, [sol])).toBeNull(); // soldiers don't gather
+    expect(contextTool(s, [w], 0, null, 20.5, 20.5, false)).toBeNull(); // unexplored
+    expect(contextTool(s, [sol], 0, foe, 0, 0, true)).toBe('sword');
+    const b = spawn(s, 'house', 0, 10, 40);
+    expect(contextTool(s, [w], 0, b, 0, 0, true)).toBeNull();
+    s.c.health[b] = 10;
+    expect(contextTool(s, [w], 0, b, 0, 0, true)).toBe('hammer');
+    const cap = s.entities.find((id) => s.c.owner[id] === 0 && s.c.kind[id] === 'capital')!;
+    expect(contextTool(s, [w], 0, cap, 0, 0, true)).toBeNull();
+    s.c.worker[w].carry = 5;
+    expect(contextTool(s, [w], 0, cap, 0, 0, true)).toBe('sack');
+  });
+});

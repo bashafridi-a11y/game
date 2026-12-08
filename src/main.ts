@@ -1,3 +1,4 @@
+import { contextTool, cursorCss } from './ui/cursors';
 import './style.css';
 import { CommandQueue } from './engine/commands';
 import { startLoop } from './engine/loop';
@@ -112,6 +113,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+let lastCursor = '';
 let minimapTimer = 0;
 let bakeTimer = 0;
 startLoop({
@@ -134,6 +136,19 @@ startLoop({
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };
       if (hover.x < 0 || hover.y < 0 || hover.x >= state.map.width || hover.y >= state.map.height || vis.tile(hover.x, hover.y) === 0) hover = null;
     }
+    // Tool cursor for what a right-click would do here (only outside placement/targeting).
+    if (!selection.override) {
+      let cur = '';
+      if (input.mouse.inside) {
+        const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
+        const tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, selection.pick(w.x, w.y), w.x, w.y, hover !== null);
+        if (tool) cur = cursorCss(tool);
+      }
+      if (cur !== lastCursor) {
+        lastCursor = cur;
+        canvas.style.cursor = cur;
+      }
+    } else lastCursor = '?';
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     minimapTimer += dt;
     if (minimapTimer > 100) {
