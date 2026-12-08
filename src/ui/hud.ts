@@ -4,8 +4,8 @@ import { populationOf, type EntityId, type GameState, type Resources } from '../
 import { canAfford } from '../engine/world';
 import { ERAS } from '../entities/eras';
 import { KINDS, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
-import { MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
-import { armourFor, damageFor, maxHpFor, rangeFor, techLevel, unitEra } from '../engine/stats';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
+import { abilityOf, armourFor, damageFor, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
@@ -168,7 +168,7 @@ export class Hud {
       this.renderActions(actions);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -379,6 +379,7 @@ export class Hud {
       else if (def.attack) bits.push(`Attack ${damageFor(s, id).toFixed(1).replace(/\.0$/, '')}`, `Range ${rangeFor(s, id)}`);
       const arm = armourFor(s, id);
       if (arm > 0) bits.push(`Armour ${Math.round(arm * 100)}%`);
+      if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
       bits.push(`Sight ${def.sight}`);
       if (def.popCap) bits.push(`Housing +${def.popCap}`);
@@ -386,10 +387,17 @@ export class Hud {
       if (vet && s.c.owner[id] === this.player) {
         const next = RANKS[vet.rank + 1];
         const rb = RANKS[vet.rank];
-        const perks = vet.rank ? `+${Math.round(rb.damage * 100)}% attack, +${Math.round(rb.hp * 100)}% HP${rb.armour ? `, ${Math.round(rb.armour * 100)}% armour` : ''}${rb.regen ? ', regenerates' : ''}` : 'no rank bonus yet';
+        const perks = vet.rank ? `+${Math.round(rb.damage * 100)}% attack, +${Math.round(rb.hp * 100)}% HP, +${Math.round(rb.speed * 100)}% speed, ${Math.round(rb.armour * 100)}% armour${rb.regen ? ', regenerates' : ''}` : 'no rank bonus yet';
         this.status.append(next
           ? this.progress(`${RANKS[vet.rank].name} → ${next.name} (${perks})`, (vet.xp - rb.xp) / (next.xp - rb.xp))
           : el('div', 'status-stats', `${RANKS[MAX_RANK].name}: ${perks}`));
+        const ab = abilityOf(s, id);
+        const role = def.role ? ABILITY_BY_ROLE[def.role] : undefined;
+        if (ab) {
+          const a = ABILITIES[ab];
+          const state = vet.active > 0 ? 'ACTIVE' : vet.cd > 0 ? `ready in ${Math.ceil(vet.cd / 20)}s` : 'ready';
+          this.status.append(el('div', 'status-stats', `Move: ${a.name} (${state}) · ${a.blurb}`));
+        } else if (role) this.status.append(el('div', 'status-coords', `Learns ${ABILITIES[role].name} at ${RANKS[ABILITY_RANK].name} rank`));
       }
       const cons = s.c.construction[id];
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));

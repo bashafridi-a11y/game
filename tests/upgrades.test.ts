@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ResourceKind, Terrain } from '../src/engine/map';
 import { createGame, deserialize, serialize, spawn, type GameState } from '../src/engine/state';
-import { armourFor, damageFor, maxHpFor, rangeFor, unitEra } from '../src/engine/stats';
+import { abilityOf, armourFor, cooldownTicks, damageFor, maxHpFor, rangeFor, speedFor, unitEra } from '../src/engine/stats';
 import { RANKS, rankForXp, researchAt } from '../src/entities/upgrades';
 import { step } from '../src/systems';
 import { damage, gainXp } from '../src/systems/combat';
@@ -72,6 +72,61 @@ describe('veterancy', () => {
     const w = spawn(s, 'worker', 0, 30.5, 30.5);
     expect(s.c.vet[w]).toBeUndefined();
     expect(s.c.vet[barracks(s)]).toBeUndefined();
+  });
+});
+
+describe('battle moves', () => {
+  it('ranks raise speed and attack rate', () => {
+    const s = arena();
+    const a = spawn(s, 'cavalry', 0, 30.5, 30.5);
+    const sp = speedFor(s, a);
+    const cd = cooldownTicks(s, a);
+    gainXp(s, a, 1.5);
+    expect(speedFor(s, a)).toBeCloseTo(sp * (1 + RANKS[1].speed));
+    expect(cooldownTicks(s, a)).toBeLessThan(cd);
+  });
+
+  it('each role learns its move at Hardened rank', () => {
+    const s = arena();
+    const kinds = ['melee', 'ranged', 'cavalry', 'siege', 'tank', 'aircraft', 'healer'] as const;
+    const ids = kinds.map((k, i) => spawn(s, k, 0, 20.5 + i, 40.5));
+    expect(abilityOf(s, ids[0])).toBeUndefined();
+    for (const id of ids) gainXp(s, id, 4);
+    expect(ids.map((id) => abilityOf(s, id))).toEqual(['shieldWall', 'volley', 'charge', 'bombard', 'overdrive', 'rapidFire', 'triage']);
+  });
+
+  it('charge doubles a hit, then recharges', () => {
+    const s = arena();
+    const a = spawn(s, 'cavalry', 0, 30.5, 30.5);
+    gainXp(s, a, 4);
+    const foe = spawn(s, 'siege', 1, 31.2, 30.5);
+    s.c.health[foe] = 1e5;
+    step(s, [{ type: 'attack', player: 0, ids: [a], target: foe }]);
+    run(s, 40);
+    expect(s.c.vet[a].cd).toBeGreaterThan(0);
+    expect(1e5 - s.c.health[foe]).toBeGreaterThanOrEqual(2 * 0.99 * damageFor(s, a));
+  });
+
+  it('shield wall cuts damage when badly hurt', () => {
+    const s = arena();
+    const a = spawn(s, 'melee', 0, 30.5, 30.5);
+    const foe = spawn(s, 'melee', 1, 40.5, 40.5);
+    gainXp(s, a, 4);
+    const before = armourFor(s, a);
+    damage(s, foe, a, maxHpFor(s, a) * 0.5);
+    expect(s.c.vet[a].active).toBeGreaterThan(0);
+    expect(armourFor(s, a)).toBeCloseTo(before + 0.4);
+  });
+
+  it('a volley hits enemies beside the target', () => {
+    const s = arena();
+    const a = spawn(s, 'ranged', 0, 30.5, 30.5);
+    gainXp(s, a, 4);
+    const foes = [spawn(s, 'siege', 1, 34.5, 30.5), spawn(s, 'siege', 1, 34.5, 31.3), spawn(s, 'siege', 1, 35.3, 30.5)];
+    for (const f of foes) s.c.health[f] = 1000;
+    step(s, [{ type: 'attack', player: 0, ids: [a], target: foes[0] }]);
+    run(s, 10);
+    expect(foes.every((f) => s.c.health[f] < 1000)).toBe(true);
   });
 });
 

@@ -1,5 +1,5 @@
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
-import { RANKS, STATS, lineOf, type LineId, type TechStat } from '../entities/upgrades';
+import { ABILITY_BY_ROLE, ABILITY_RANK, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
 import type { EntityId, GameState, Player } from './state';
 
 /**
@@ -56,11 +56,40 @@ export function rangeFor(s: GameState, id: EntityId): number {
   return base >= 2 ? base + techBonus(pl, s.c.kind[id], 'range') : base;
 }
 
-/** Fraction of incoming damage ignored (capped at one half). */
+/** The battle move a unit has learned (from ABILITY_RANK on), if any. */
+export function abilityOf(s: GameState, id: EntityId): AbilityId | undefined {
+  if (rankOf(s, id) < ABILITY_RANK) return undefined;
+  const role = kindDef(s.c.kind[id], owner(s, id).faction).role;
+  return role ? ABILITY_BY_ROLE[role] : undefined;
+}
+
+/** Is a lasting move (shield wall, overdrive, rapid fire) running right now? */
+export function moveActive(s: GameState, id: EntityId, ab: AbilityId): boolean {
+  return (s.c.vet[id]?.active ?? 0) > 0 && abilityOf(s, id) === ab;
+}
+
+/** Fraction of incoming damage ignored (capped at one half, more while a defensive move runs). */
 export function armourFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   if (KINDS[kind].isBuilding) return 0;
-  return Math.min(0.5, techBonus(owner(s, id), kind, 'armour') + RANKS[rankOf(s, id)].armour);
+  const base = Math.min(0.5, techBonus(owner(s, id), kind, 'armour') + RANKS[rankOf(s, id)].armour);
+  if (moveActive(s, id, 'shieldWall')) return Math.min(0.75, base + 0.4);
+  if (moveActive(s, id, 'overdrive')) return Math.min(0.7, base + 0.2);
+  return base;
+}
+
+/** Movement speed in tiles per second (rank and overdrive). */
+export function speedFor(s: GameState, id: EntityId): number {
+  const base = kindDef(s.c.kind[id], owner(s, id).faction).speed;
+  if (KINDS[s.c.kind[id]].isBuilding) return base;
+  return base * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1);
+}
+
+/** Ticks between attacks (rank and rapid fire). */
+export function cooldownTicks(s: GameState, id: EntityId): number {
+  const base = (kindDef(s.c.kind[id], owner(s, id).faction).attack?.cooldown ?? 1) * 20;
+  if (KINDS[s.c.kind[id]].isBuilding) return Math.round(base);
+  return Math.max(1, Math.round((base / (1 + RANKS[rankOf(s, id)].rate)) * (moveActive(s, id, 'rapidFire') ? 0.5 : 1)));
 }
 
 /**

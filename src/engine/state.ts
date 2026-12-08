@@ -126,6 +126,12 @@ export interface Veteran {
   xp: number;
   /** Index into RANKS; only ever goes up. */
   rank: number;
+  /** Ticks until the unit's battle move is ready again. */
+  cd: number;
+  /** Ticks left on a lasting move (shield wall, overdrive, rapid fire). */
+  active: number;
+  /** Tick the move was last used (for effects). */
+  used: number;
 }
 
 export interface AiState {
@@ -203,7 +209,7 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
   s.c.owner[id] = owner;
   s.c.position[id] = { x, y };
   const def = KINDS[kind];
-  if (!def.isBuilding && earnsXp(kind)) s.c.vet[id] = { xp: 0, rank: 0 };
+  if (!def.isBuilding && earnsXp(kind)) s.c.vet[id] = { xp: 0, rank: 0, cd: 0, active: 0, used: -999 };
   s.c.health[id] = maxHpFor(s, id);
   if (def.isBuilding) setOccupancy(s, id, id);
   if (def.trains) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };

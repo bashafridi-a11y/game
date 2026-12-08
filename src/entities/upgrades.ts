@@ -1,6 +1,6 @@
 import type { Resources } from '../engine/state';
 import { ERAS } from './eras';
-import type { EntityKind } from './types';
+import type { EntityKind, UnitRole } from './types';
 
 /**
  * Soldier upgrades, two ways:
@@ -23,14 +23,56 @@ export interface RankDef {
   armour: number;
   /** Fraction of max HP regenerated per second. */
   regen: number;
+  /** Faster movement, as a fraction. */
+  speed: number;
+  /** Faster attacks (shorter cooldown), as a fraction. */
+  rate: number;
 }
 
 export const RANKS: RankDef[] = [
-  { name: 'Recruit', xp: 0, damage: 0, hp: 0, armour: 0, regen: 0 },
-  { name: 'Blooded', xp: 1.5, damage: 0.1, hp: 0.1, armour: 0, regen: 0 },
-  { name: 'Hardened', xp: 4, damage: 0.2, hp: 0.2, armour: 0.05, regen: 0 },
-  { name: 'Storied', xp: 8, damage: 0.3, hp: 0.35, armour: 0.1, regen: 0.01 },
+  { name: 'Recruit', xp: 0, damage: 0, hp: 0, armour: 0, regen: 0, speed: 0, rate: 0 },
+  { name: 'Blooded', xp: 1.5, damage: 0.1, hp: 0.1, armour: 0.03, regen: 0, speed: 0.05, rate: 0.05 },
+  { name: 'Hardened', xp: 4, damage: 0.2, hp: 0.2, armour: 0.06, regen: 0, speed: 0.1, rate: 0.1 },
+  { name: 'Storied', xp: 8, damage: 0.3, hp: 0.35, armour: 0.1, regen: 0.01, speed: 0.15, rate: 0.15 },
 ];
+
+/**
+ * Battle moves. A unit learns its role's move at ABILITY_RANK and uses it on
+ * its own when the moment is right; at the top rank it recharges faster.
+ */
+export type AbilityId = 'shieldWall' | 'volley' | 'charge' | 'bombard' | 'overdrive' | 'rapidFire' | 'triage';
+
+export interface AbilityDef {
+  name: string;
+  blurb: string;
+  /** Seconds to recharge. */
+  cooldown: number;
+  /** Seconds the effect lasts (0 = instant). */
+  duration: number;
+}
+
+export const ABILITIES: Record<AbilityId, AbilityDef> = {
+  shieldWall: { name: 'Shield Wall', blurb: 'when badly hurt, takes 40% less damage for 5s', cooldown: 25, duration: 5 },
+  volley: { name: 'Volley', blurb: 'every 15s a shot also strikes two enemies beside the target', cooldown: 15, duration: 0 },
+  charge: { name: 'Charge', blurb: 'every 12s a hit lands for double damage', cooldown: 12, duration: 0 },
+  bombard: { name: 'Bombard', blurb: 'every 15s a shot splashes every enemy within a tile', cooldown: 15, duration: 0 },
+  overdrive: { name: 'Overdrive', blurb: 'when badly hurt, 50% faster and 20% tougher for 6s', cooldown: 30, duration: 6 },
+  rapidFire: { name: 'Rapid Fire', blurb: 'every 20s fires twice as fast for 4s', cooldown: 20, duration: 4 },
+  triage: { name: 'Triage', blurb: 'every 20s heals every nearby ally by a quarter of their health', cooldown: 20, duration: 0 },
+};
+
+export const ABILITY_BY_ROLE: Partial<Record<UnitRole, AbilityId>> = {
+  infantry: 'shieldWall',
+  archer: 'volley',
+  cavalry: 'charge',
+  siege: 'bombard',
+  vehicle: 'overdrive',
+  air: 'rapidFire',
+  support: 'triage',
+};
+export const ABILITY_RANK = 2;
+/** Top-rank units recharge their move this much faster. */
+export const TOP_RANK_RECHARGE = 0.6;
 export const MAX_RANK = RANKS.length - 1;
 
 /**

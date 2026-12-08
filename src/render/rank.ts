@@ -7,8 +7,15 @@ export const RANK_COLORS = ['', '#d8b25a', '#e8e0c8', '#ffd84a'];
  * Veterancy badge: one to three stacked chevrons, centred on (x, y) in canvas
  * pixels. Rank 3 also gets a small star so it reads at a glance.
  */
-export function drawRankBadge(ctx: CanvasRenderingContext2D, x: number, y: number, rank: number, scale = 1): void {
+export function drawRankBadge(ctx: CanvasRenderingContext2D, x: number, y: number, rank: number, scale = 1, flare = false): void {
   if (rank <= 0) return;
+  if (flare) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 9 * scale);
+    g.addColorStop(0, 'rgba(255,220,90,0.85)');
+    g.addColorStop(1, 'rgba(255,160,40,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 9 * scale, y - 9 * scale, 18 * scale, 18 * scale);
+  }
   const w = 4 * scale;
   const h = 2 * scale;
   const gap = 2.2 * scale;
