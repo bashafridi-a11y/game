@@ -98,6 +98,26 @@ def tidy(seg, lead_ms=30, tail_ms=80, peak=0.89):
     return seg * (peak / m) if m > 0 else seg
 
 
+# Longest playable length per effect (seconds); the tail fades out.
+CAPS = {
+    "rocket": 3.0, "tank_move": 4.5, "heli": 5.0, "jet": 4.6, "collapse": 5.0, "cannon": 4.0,
+    "expl_large": 5.0, "expl_small": 2.5, "gallop": 3.5, "hammer": 2.5, "harvest": 2.0,
+    "siren": 6.0, "horse_whinny": 3.0, "boulder": 3.0, "railgun": 2.5, "sling": 1.5,
+    "musket": 2.0, "rifle": 2.0, "catapult": 2.3, "bow": 1.4, "arrow_hit": 1.0, "club_hit": 1.2,
+    "chop": 1.5, "mine": 1.5,
+}
+
+
+def cap(seg, seconds):
+    n = int(seconds * RATE)
+    if len(seg) <= n:
+        return seg
+    seg = seg[:n].copy()
+    f = int(n * 0.3)
+    seg[-f:] *= np.linspace(1, 0, f) ** 2
+    return seg
+
+
 def main():
     prompts_path, takes, public = sys.argv[1:4]
     prompts = json.load(open(prompts_path))
@@ -115,8 +135,10 @@ def main():
         if name.startswith("sfx_") and name.endswith(".mp3"):
             sid = name[4:-4]
             x = decode(os.path.join(takes, name))
-            encode(tidy(x, lead_ms=5, tail_ms=250, peak=0.95), os.path.join(public, "audio", "sfx", sid + ".mp3"), "128k")
+            x = tidy(x, lead_ms=5, tail_ms=250, peak=0.95)
+            encode(cap(x, CAPS.get(sid, 99)), os.path.join(public, "audio", "sfx", sid + ".mp3"), "128k")
             print("sfx", sid)
+
 
 
 if __name__ == "__main__":
