@@ -239,6 +239,15 @@ export class Renderer3D {
     cam.viewH = h;
   }
 
+  /** Rebuild the scene from the state on the next frame (after loading a save). */
+  reset(): void {
+    this.seed = -1;
+    for (const d of this.dying) this.scene.remove(d.obj);
+    this.dying = [];
+    this.impacts.clear();
+    this.blastsSeen.clear();
+  }
+
   private clearWorld(): void {
     for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root]) if (o) this.scene.remove(o);
     this.groundMesh = null;

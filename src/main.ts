@@ -17,6 +17,8 @@ import { installTextures } from './ui/textures';
 
 import { FACTIONS } from './entities/factions';
 import { showFactionMenu } from './ui/menu';
+import { SaveManager, pickSaveFromMenu, applyMenuExtras, type Loaded } from './save/manager';
+import { registerSaveExtra } from './save/extras';
 
 const LOCAL_PLAYER = 0;
 const params = new URLSearchParams(location.search);
@@ -26,18 +28,21 @@ const seed = Number(params.get('seed')) || 1337;
 const spectate = params.has('spectate');
 const preset = params.get('faction');
 installTextures(); // the menu uses the HUD textures too
-const chosen = spectate ? null : FACTIONS.some((f) => f.id === preset) ? preset : await showFactionMenu(document.body);
+// The start menu can also load a saved game instead of starting a new one.
+let loaded = null as Loaded | null;
+const chosen = spectate ? null : FACTIONS.some((f) => f.id === preset) ? preset : await showFactionMenu(document.body, { onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
 // The opponent gets a different faction, picked from the seed.
 const others = FACTIONS.filter((f) => f.id !== chosen);
 const factions: [string, string] | undefined = chosen ? [chosen, others[seed % others.length].id] : undefined;
-const state: GameState = createGame(seed, 64, { ai: [spectate, true], factions });
+const state: GameState = loaded ? loaded.state : createGame(seed, 64, { ai: [spectate, true], factions });
 const commands = new CommandQueue();
 
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud')!;
 const cam = new Camera(state.map.width, state.map.height);
 // Real-time 3D by default; ?renderer=2d keeps the pixel-art renderer.
-let renderer: Pick<Renderer, 'render' | 'resize'>;
+let renderer: Pick<Renderer, 'render' | 'resize'> & { reset?(): void };
+const views: HTMLCanvasElement[] = [];
 if (params.get('renderer') === '2d') renderer = new Renderer(canvas);
 else {
   const gl = document.createElement('canvas');
@@ -45,7 +50,9 @@ else {
   document.body.insertBefore(gl, canvas);
   canvas.classList.add('overlay');
   renderer = new Renderer3D(gl, canvas, { fx: params.get('fx') === 'low' ? 'low' : 'high' });
+  views.push(gl);
 }
+views.push(canvas);
 const minimap = new Minimap(state, cam);
 const input = new CameraInput(cam, canvas);
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);
@@ -96,9 +103,37 @@ let hover: { x: number; y: number } | null = null;
 const prev = new Map<EntityId, { x: number; y: number }>();
 let lastAlpha = 0;
 
-const home = state.entities.find((id) => state.c.owner[id] === LOCAL_PLAYER && state.c.kind[id] === 'capital')!;
-const homePos = state.c.position[home];
-cam.centerOnTile(homePos.x + 2.5, homePos.y + 2.5);
+const centerOnHome = () => {
+  const home = state.entities.find((id) => state.c.owner[id] === LOCAL_PLAYER && state.c.kind[id] === 'capital') ?? state.entities.find((id) => state.c.owner[id] === LOCAL_PLAYER);
+  const p = home !== undefined ? state.c.position[home] : { x: state.map.width / 2, y: state.map.height / 2 };
+  cam.centerOnTile(p.x + 2.5, p.y + 2.5);
+};
+centerOnHome();
+
+// Save / load (F5 quick save, F9 quick load, F10 menu, autosave).
+const saves = new SaveManager(state, LOCAL_PLAYER);
+saves.views = views;
+registerSaveExtra('camera', {
+  save: () => ({ x: cam.x, y: cam.y, zoom: cam.targetZoom }),
+  load: (v) => {
+    const c = v as { x: number; y: number; zoom: number } | undefined;
+    if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return centerOnHome();
+    cam.x = c.x;
+    cam.y = c.y;
+    if (Number.isFinite(c.zoom)) cam.zoom = cam.targetZoom = c.zoom;
+  },
+});
+saves.onLoaded = () => {
+  prev.clear();
+  selected.clear();
+  selection.override?.cancel();
+  vis.reset();
+  renderer.reset?.();
+  minimap.bake();
+  announced = false; // a won or lost save shows its banner again on the next frame
+  document.querySelector('#hud .banner')?.classList.remove('show');
+};
+if (loaded) applyMenuExtras(loaded);
 
 const resize = () => renderer.resize(cam);
 window.addEventListener('resize', resize);
@@ -120,7 +155,12 @@ startLoop({
       const p = state.c.position[id];
       prev.set(id, { x: p.x, y: p.y });
     }
+    if (saves.paused) {
+      commands.drain(); // the game menu is open: time stands still
+      return;
+    }
     step(state, commands.drain());
+    saves.afterTick();
     selection.prune();
   },
   render(alpha, dt) {
@@ -134,6 +174,7 @@ startLoop({
       if (hover.x < 0 || hover.y < 0 || hover.x >= state.map.width || hover.y >= state.map.height || vis.tile(hover.x, hover.y) === 0) hover = null;
     }
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
+    saves.afterRender();
     minimapTimer += dt;
     if (minimapTimer > 100) {
       minimapTimer = 0;
@@ -153,4 +194,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves };
