@@ -123,6 +123,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   ambientCG atlases, wind sway in the vertex shader), grass clumps and wheat.
 - `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
   shrubs, ferns) as InstancedMeshes.
+- `gear.ts`: procedural war gear. `dressHorse` adds tack per `UnitSpec.tack` (blanket, saddle, barded with caparison/chanfron/crinet/peytral, shabraque) on the `mount_*` bones; `dressSoldier` adds `Outfit.kit` (cloak, plume, quiver, scabbard, pauldrons, pack). Lance and sabre props.
 - `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
 - `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
   pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
