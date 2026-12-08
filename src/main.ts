@@ -6,6 +6,8 @@ import { step } from './systems';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
 import { Renderer3D } from './render3d/world3d';
+import { groundY } from './render3d/height';
+import { HEIGHT_PX } from './render3d/camera3d';
 import { Hud } from './ui/hud';
 import { CameraInput } from './ui/input';
 import { Minimap } from './ui/minimap';
@@ -28,13 +30,23 @@ const seed = Number(params.get('seed')) || 1337;
 const spectate = params.has('spectate');
 const preset = params.get('faction');
 installTextures(); // the menu uses the HUD textures too
+// ?map=<id> picks the land (see entities/maptypes.ts); otherwise the menu does.
 // The start menu can also load a saved game instead of starting a new one.
+let mapType = params.get('map') ?? undefined;
 let loaded = null as Loaded | null;
-const chosen = spectate ? null : FACTIONS.some((f) => f.id === preset) ? preset : await showFactionMenu(document.body, { onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
+let chosen: string | null = null;
+if (!spectate && FACTIONS.some((f) => f.id === preset)) chosen = preset;
+else if (!spectate) {
+  const pick = await showFactionMenu(document.body, { initialMap: mapType, onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
+  if (pick) {
+    chosen = pick.faction;
+    mapType = pick.map;
+  }
+}
 // The opponent gets a different faction, picked from the seed.
 const others = FACTIONS.filter((f) => f.id !== chosen);
 const factions: [string, string] | undefined = chosen ? [chosen, others[seed % others.length].id] : undefined;
-const state: GameState = loaded ? loaded.state : createGame(seed, 64, { ai: [spectate, true], factions });
+const state: GameState = loaded ? (loaded as Loaded).state : createGame(seed, 64, { ai: [spectate, true], factions, mapType });
 const commands = new CommandQueue();
 
 const canvas = document.getElementById('world') as HTMLCanvasElement;
@@ -53,6 +65,7 @@ else {
   views.push(gl);
 }
 views.push(canvas);
+if (!(renderer instanceof Renderer)) cam.liftAt = (x, y) => groundY(state.map, x, y) * HEIGHT_PX;
 const minimap = new Minimap(state, cam);
 const input = new CameraInput(cam, canvas);
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);
@@ -145,6 +158,19 @@ window.addEventListener('keydown', (e) => {
     else selected.clear();
   }
 });
+
+// Dev builds only: a handle for headless screenshots and debugging (camera, state, fast-forward).
+if (import.meta.env.DEV) {
+  (window as unknown as { __epochs: unknown }).__epochs = {
+    state,
+    cam,
+    commands,
+    renderer,
+    forward: (ticks: number) => {
+      for (let i = 0; i < ticks; i++) step(state, commands.drain());
+    },
+  };
+}
 
 let minimapTimer = 0;
 let bakeTimer = 0;

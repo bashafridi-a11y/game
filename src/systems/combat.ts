@@ -1,5 +1,6 @@
-import { SIM_DT, alive, defOf, removeEntity, say, type EntityId, type GameState } from '../engine/state';
-import { distToEntity, distToRect } from '../engine/world';
+import { SIM_DT, alive, defOf, garrisonOf, removeEntity, say, type EntityId, type GameState } from '../engine/state';
+import { levelAt } from '../engine/map';
+import { distToEntity, distToRect, canReach } from '../engine/world';
 import { COUNTERS, KINDS, STRIKE } from '../entities/types';
 import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, keepHealthRatio, maxHpFor, rangeFor, unitEra } from '../engine/stats';
@@ -58,6 +59,7 @@ function isEnemy(s: GameState, a: EntityId, b: EntityId): boolean {
 
 /** Can `a` hit `b` at all? Only anti-air attackers reach aircraft; healers don't fight. */
 export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
+  if (s.c.inside[b] !== undefined) return false; // sheltering: hit the building instead
   const da = defOf(s, a);
   if (da.heal) return false;
   if (KINDS[s.c.kind[b]].flying && !da.antiAir) return false;
@@ -74,7 +76,26 @@ export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
   let dmg = damageFor(s, a);
   if (db.isBuilding) dmg *= da.vsBuildings ?? (da.role === 'archer' ? 0.5 : 1);
   else if (da.role && db.role) dmg *= COUNTERS[da.role]?.[db.role] ?? 1;
+  if (da.isBuilding && da.garrison) dmg *= garrisonBoost(s, a);
+  if (!da.flying && !db.flying && heightOf(s, a) > heightOf(s, b)) dmg *= HIGH_GROUND;
   return dmg * (1 - armourFor(s, b));
+}
+
+/** Damage multiplier for shooting down from higher ground. */
+export const HIGH_GROUND = 1.25;
+
+/** Ground level under an entity (building centre). */
+function heightOf(s: GameState, id: EntityId): number {
+  const p = s.c.position[id];
+  const d = KINDS[s.c.kind[id]];
+  return levelAt(s.map, d.isBuilding ? p.x + d.size / 2 : p.x, d.isBuilding ? p.y + d.size / 2 : p.y);
+}
+
+/** A sheltering garrison shoots from the walls: each soldier adds 40% firepower, each worker 20%. */
+export function garrisonBoost(s: GameState, building: EntityId): number {
+  let k = 1;
+  for (const u of garrisonOf(s, building)) k += s.c.worker[u] ? 0.2 : 0.4;
+  return k;
 }
 
 /** Add experience; promotes (keeping the health ratio) when a threshold is crossed. */
@@ -148,7 +169,7 @@ function scan(s: GameState, id: EntityId, radius: number): EntityId {
     if (d > radius) continue;
     const def = KINDS[s.c.kind[other]];
     // Prefer fighters, then workers, then buildings.
-    const score = d + (def.isBuilding ? 30 : def.attack && s.c.kind[other] !== 'worker' ? 0 : 6);
+    const score = d + (def.fortification ? 40 : def.isBuilding ? 30 : def.attack && s.c.kind[other] !== 'worker' ? 0 : 6);
     if (score < bestScore) {
       bestScore = score;
       best = other;
@@ -157,15 +178,24 @@ function scan(s: GameState, id: EntityId, radius: number): EntityId {
   return best;
 }
 
-function chase(s: GameState, id: EntityId, target: EntityId): void {
+/** Path toward a target; returns false (without searching) when walls, cliffs or water cut it off. */
+function chase(s: GameState, id: EntityId, target: EntityId): boolean {
   const tp = s.c.position[target];
   const td = KINDS[s.c.kind[target]];
+  const p = s.c.position[id];
+  if (!KINDS[s.c.kind[id]].flying) {
+    const x0 = td.isBuilding ? tp.x : Math.floor(tp.x);
+    const y0 = td.isBuilding ? tp.y : Math.floor(tp.y);
+    const size = td.isBuilding ? td.size : 1;
+    if (!canReach(s, s.c.owner[id], p.x, p.y, x0, y0, x0 + size, y0 + size)) return false;
+  }
   if (td.isBuilding) orderPath(s, id, { x0: tp.x, y0: tp.y, x1: tp.x + td.size, y1: tp.y + td.size, adjacent: true });
   else {
     const tx = Math.floor(tp.x);
     const ty = Math.floor(tp.y);
     orderPath(s, id, { x0: tx, y0: ty, x1: tx + 1, y1: ty + 1, adjacent: false }, tp.x, tp.y);
   }
+  return true;
 }
 
 /** Remove a dead entity; AI commanders complain about lost buildings. */
@@ -217,7 +247,7 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
     const tp = s.c.position[target];
     for (const ally of s.entities) {
       const ac = s.c.combat[ally];
-      if (!ac || ac.target || ac.passive || s.c.owner[ally] !== s.c.owner[target] || s.c.worker[ally] || KINDS[s.c.kind[ally]].speed <= 0) continue;
+      if (!ac || ac.target || ac.passive || s.c.inside[ally] !== undefined || s.c.owner[ally] !== s.c.owner[target] || s.c.worker[ally] || KINDS[s.c.kind[ally]].speed <= 0) continue;
       const ap = s.c.position[ally];
       if (Math.hypot(ap.x - tp.x, ap.y - tp.y) <= KINDS[s.c.kind[ally]].sight) ac.target = attacker;
     }
@@ -227,7 +257,7 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
 /** Target acquisition, chasing, attacking and deaths. */
 export function combatSystem(s: GameState): void {
   for (const id of [...s.entities]) {
-    if (!alive(s, id)) continue;
+    if (!alive(s, id) || s.c.inside[id] !== undefined) continue;
     const cb = s.c.combat[id];
     const def = defOf(s, id);
     // Regeneration (heroes, berserkers, Storied veterans).
@@ -307,7 +337,13 @@ export function combatSystem(s: GameState): void {
     }
     if (--cb.repath <= 0 || !s.c.mover[id]) {
       cb.repath = CHASE_REPATH;
-      chase(s, id, target);
+      if (!chase(s, id, target)) {
+        // Out of reach on foot: drop it and look for something else.
+        cb.target = 0;
+        cb.forced = false;
+        delete s.c.mover[id];
+        continue;
+      }
     }
   }
 }
@@ -319,7 +355,7 @@ function healer(s: GameState, id: EntityId, rate: number, range: number, sight: 
   let best = 0;
   let bestNeed = 0;
   for (const other of s.entities) {
-    if (other === id || s.c.owner[other] !== owner.id || KINDS[s.c.kind[other]].isBuilding) continue;
+    if (other === id || s.c.owner[other] !== owner.id || KINDS[s.c.kind[other]].isBuilding || s.c.inside[other] !== undefined) continue;
     const need = maxHpFor(s, other) - s.c.health[other];
     if (need <= 0.5) continue;
     const o = s.c.position[other];
@@ -374,7 +410,7 @@ export function strikeSystem(s: GameState): void {
   for (const k of due) {
     s.blasts.push(k);
     for (const id of [...s.entities]) {
-      if (!alive(s, id)) continue;
+      if (!alive(s, id) || s.c.inside[id] !== undefined) continue;
       const def = KINDS[s.c.kind[id]];
       const p = s.c.position[id];
       const cx = def.isBuilding ? p.x + def.size / 2 : p.x;

@@ -18,7 +18,12 @@ import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { Assets } from './assets';
 import { BERRIES, DECOR, GOLD, GRASS, STONE, TREES_BROAD, TREES_PINE, WHEAT } from './catalog';
-import { broadleafTree, grassClump, pineTree, treeMaterials, vegetationMaterials } from './trees';
+
+const PALMS = ['proc/palm/0', 'proc/palm/1', 'proc/palm/2'];
+const CACTI = ['proc/cactus/0', 'proc/cactus/1'];
+import { broadleafTree, cactus, climateMaterials, grassClump, palmTree, pineTree, treeMaterials, vegetationMaterials } from './trees';
+import { Biome } from '../entities/maptypes';
+import { groundY } from './height';
 
 /**
  * Trees, mines, berry bushes, crops, grass and ground clutter, drawn as
@@ -124,15 +129,28 @@ export class Scatter {
     if (base.startsWith('proc/')) {
       const [, kind, n] = base.split('/');
       const i = Number(n);
-      if (kind === 'broad' || kind === 'pine') {
-        const t = kind === 'broad' ? broadleafTree(i + 1) : pineTree(i + 1);
+      if (kind === 'broad' || kind === 'pine' || kind === 'snowpine' || kind === 'snowbroad') {
+        const broad = kind === 'broad' || kind === 'snowbroad';
+        const t = broad ? broadleafTree(i + 1) : pineTree(i + 1);
         const tm = treeMaterials();
+        const cm = climateMaterials();
+        const snowy = kind.startsWith('snow');
         p = {
           parts: [
-            { geo: t.trunk, mat: kind === 'broad' ? tm.bark : tm.barkPine, shadow: true },
-            { geo: t.leaves, mat: kind === 'broad' ? tm.leaves : tm.needles, shadow: true },
+            { geo: t.trunk, mat: broad ? tm.bark : tm.barkPine, shadow: true },
+            { geo: t.leaves, mat: snowy ? (broad ? cm.snowLeaves : cm.snowNeedles) : broad ? tm.leaves : tm.needles, shadow: true },
           ],
         };
+      } else if (kind === 'palm') {
+        const t = palmTree(i + 1);
+        p = {
+          parts: [
+            { geo: t.trunk, mat: treeMaterials().barkPine, shadow: true },
+            { geo: t.leaves, mat: climateMaterials().frond, shadow: true },
+          ],
+        };
+      } else if (kind === 'cactus') {
+        p = { parts: [{ geo: cactus(i + 1), mat: climateMaterials().cactus, shadow: true }] };
       } else if (kind === 'grass') {
         p = { parts: [{ geo: grassClump(i + 1, 3), mat: vegetationMaterials().grass, shadow: false }] };
       } else {
@@ -177,7 +195,11 @@ export class Scatter {
     return p;
   }
 
-  private treeKind(x: number, y: number): 'pine' | 'broad' {
+  private treeKind(x: number, y: number): 'pine' | 'broad' | 'palm' | 'snowpine' | 'snowbroad' {
+    const b = this.m.biome[idx(this.m, x, y)] as Biome;
+    if (b === Biome.Desert) return 'palm';
+    if (b === Biome.Snow) return hash2(x, y, 6) > 0.12 ? 'snowpine' : 'snowbroad';
+    if (b === Biome.Jungle) return hash2(x, y, 6) > 0.72 ? 'palm' : 'broad';
     const region = hash2(Math.floor(x / 7), Math.floor(y / 7), this.seed + 3) > 0.45;
     return (region ? hash2(x, y, 6) > 0.2 : hash2(x, y, 6) > 0.85) ? 'pine' : 'broad';
   }
@@ -209,7 +231,7 @@ export class Scatter {
     const q = new Quaternion();
     const place = (model: string, x: number, z: number, h: number, yaw: number, tint = 1, sx = 1) => {
       q.setFromAxisAngle(UP, yaw);
-      out.push({ model, m: new Matrix4().compose(new Vector3(x, 0, z), q, new Vector3(h * sx, h, h * sx)), tint });
+      out.push({ model, m: new Matrix4().compose(new Vector3(x, groundY(m, x, z) - 0.02, z), q, new Vector3(h * sx, h, h * sx)), tint });
     };
     const near = (x: number, y: number, kind: ResourceKind) =>
       [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
@@ -228,11 +250,16 @@ export class Scatter {
         const jx = (h1 - 0.5) * 0.35;
         const jz = (h2 - 0.5) * 0.35;
         const tint = 0.85 + hash2(x, y, 15) * 0.3;
+        const biome = m.biome[i] as Biome;
         if (r === ResourceKind.Tree) {
-          const pine = this.treeKind(x, y) === 'pine';
-          const list = pine ? TREES_PINE : TREES_BROAD;
-          const model = list[Math.floor(h3 * list.length)];
-          place(model, x + 0.5 + jx, y + 0.5 + jz, (pine ? 2.3 : 1.9) + hash2(x, y, 14) * 0.7, h3 * 6.283, tint);
+          const tk = this.treeKind(x, y);
+          const list = tk === 'pine' || tk === 'snowpine' ? TREES_PINE : tk === 'palm' ? PALMS : TREES_BROAD;
+          const model = list[Math.floor(h3 * list.length)].replace('proc/pine', `proc/${tk === 'snowpine' ? 'snowpine' : 'pine'}`).replace('proc/broad', `proc/${tk === 'snowbroad' ? 'snowbroad' : 'broad'}`);
+          const tall = tk === 'palm' ? 2.1 : tk === 'pine' || tk === 'snowpine' ? 2.3 : biome === Biome.Jungle ? 2.4 : 1.9;
+          place(model, x + 0.5 + jx, y + 0.5 + jz, tall + hash2(x, y, 14) * 0.7, h3 * 6.283, tint);
+          // Jungle: a second, smaller tree and undergrowth crowd each tile.
+          if (biome === Biome.Jungle && h1 > 0.4) place(TREES_BROAD[Math.floor(h2 * TREES_BROAD.length)], x + 0.2 + h2 * 0.6, y + 0.2 + h1 * 0.6, 1.2 + h3 * 0.5, h1 * 6.283, tint * 0.95);
+          if (biome === Biome.Jungle) place('ph/fern_02', x + 0.5 - jx, y + 0.5 - jz, 0.3 + h2 * 0.15, h2 * 6.283, tint);
         } else if (r === ResourceKind.Gold) {
           place(GOLD[Math.floor(h3 * GOLD.length)], x + 0.5, y + 0.5, 0.32 + h1 * 0.1, h2 * 6.283, 1, 1.6);
         } else if (r === ResourceKind.Stone) {
@@ -246,6 +273,15 @@ export class Scatter {
             const oz = Math.floor(k / 2) * 0.5 + 0.25;
             place(WHEAT[lv], x + ox, y + oz, 0.12 + lv * 0.06, hash2(x * 2 + k, y, 7) * 6.283, tint, 3.2 / (1 + lv * 0.5));
           }
+        } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i) && (biome === Biome.Desert || biome === Biome.Snow)) {
+          // Dry or frozen ground: no meadow, just the odd cactus, shrub, rock or dead trunk.
+          const roll = hash2(x, y, 31);
+          if (biome === Biome.Desert) {
+            if (roll < 0.035) place(CACTI[Math.floor(h3 * CACTI.length)], x + 0.5 + jx, y + 0.5 + jz, 0.45 + h1 * 0.35, h2 * 6.283, tint);
+            else if (roll < 0.09) place('ph/shrub_04', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.18 + h3 * 0.1, h3 * 6.283, 0.75);
+            else if (roll < 0.13) place('ph/rock_07', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.1 + h3 * 0.1, h3 * 6.283, 1);
+            else if (roll < 0.15) place('ph/dead_tree_trunk', x + 0.5, y + 0.5, 0.18, h3 * 6.283, 0.9);
+          } else if (roll < 0.06) place(roll < 0.03 ? 'ph/rock_moss_set_02' : 'ph/tree_stump_01', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.14 + h3 * 0.08, h3 * 6.283, 1.1);
         } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i)) {
           const forest = near(x, y, ResourceKind.Tree);
           // Dense swaying grass over the whole meadow.

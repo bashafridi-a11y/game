@@ -170,7 +170,13 @@ const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'ca
 };
 
 /** Building sprite for a kind/era style/owner colour. Anchor = footprint top corner. */
-export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo';
+export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower';
+
+const FORT_BOX: Record<number, BoxStyle> = {
+  0: { wall: ['#8a6234', '#7a5428', '#5e4020', '#3a2814'], top: '#9a7040', pattern: 'plank', roof: 'none' },
+  1: { wall: PAL.wall as [string, string, string, string], top: '#8a8070', pattern: 'brick', roof: 'none' },
+  2: { wall: ['#c8c4b8', '#b8b4a8', '#8e8a80', '#6a6660'], top: '#a8a49a', pattern: 'panel', roof: 'none' },
+};
 
 export function buildingSprite(kind: BuildingArt, style: number, color: string, size: number): Sprite {
   const fw = size * TILE_W;
@@ -181,6 +187,16 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
   const oy = extra;
   const midY = oy + fh / 2;
   const front = oy + fh;
+  if (kind === 'wall' || kind === 'gate' || kind === 'tower') {
+    // Fortifications: a block of palisade, masonry or concrete; towers carry a banner.
+    const st = FORT_BOX[style];
+    const inset = kind === 'tower' ? 8 : 6;
+    const height = kind === 'tower' ? 48 : kind === 'gate' ? 24 : 18;
+    isoBox(ctx, ox, front - inset, fw / 2 - inset * 2 + 2, fh / 2 - inset + 2, height, st);
+    if (kind === 'gate') px(ctx, ox - 4, front - inset - 14, '#2a1a0e', 8, 14);
+    if (kind === 'tower') flag(ctx, ox, front - inset - height - fh / 2 + inset, color, 20);
+    return { canvas: c, ax: ox, ay: oy };
+  }
   if (kind === 'farm') {
     // Tilled field with furrows and corner stakes (crops appear once finished).
     ground(ctx, ox, oy, size, '#6e5232');

@@ -1,7 +1,9 @@
 import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
-import { populationOf, type EntityId, type GameState, type Resources } from '../engine/state';
-import { canAfford } from '../engine/world';
+import { garrisonOf, populationOf, type EntityId, type GameState, type Resources } from '../engine/state';
+import { canAfford, distToEntity } from '../engine/world';
+import { canShelter } from '../systems/commands';
+import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
 import { KINDS, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
@@ -18,6 +20,9 @@ const TERRAIN_NAME: Record<number, string> = {
   [Terrain.Grass]: 'Grassland',
   [Terrain.Water]: 'Water (impassable)',
   [Terrain.Shore]: 'Shoreline',
+  [Terrain.Ford]: 'Ford (slow crossing)',
+  [Terrain.Bridge]: 'Bridge',
+  [Terrain.Cliff]: 'Cliff (impassable)',
 };
 /** Train/queue hotkeys by button position (avoids the WASD camera keys and F/H/X/L). */
 const TRAIN_KEYS = ['q', 'e', 'r', 't', 'g', 'z', 'c', 'v'];
@@ -29,6 +34,9 @@ const BUILDS: [EntityKind, string, string][] = [
   ['factory', 'g', 'builds armoured vehicles'],
   ['airfield', 'z', 'builds aircraft'],
   ['silo', 'c', 'charges and launches area strikes'],
+  ['tower', 'v', 'shoots raiders; shelter up to 5 inside for more arrows'],
+  ['wall', 'n', 'click the start, then the end of a line; blocks enemies'],
+  ['gate', 'm', 'a door in your wall: lets your own units through'],
 ];
 const RES_NAME: Record<number, [string, string]> = {
   [ResourceKind.Tree]: ['Forest', 'Wood'],
@@ -280,6 +288,26 @@ export class Hud {
         });
       }
     }
+    // Shelter: let everyone out of a building, or send units into the nearest one with room.
+    const holding = own.filter((id) => KINDS[s.c.kind[id]].garrison && garrisonOf(s, id).length);
+    if (holding.length)
+      out.push({ key: 'u', label: `Let out (${holding.reduce((n, id) => n + garrisonOf(s, id).length, 0)})`, hint: 'Everyone sheltering inside comes out', enabled: true, run: () => this.cmds.push({ type: 'ungarrison', player: this.player, ids: holding }) });
+    const shelterers = own.filter((id) => canShelter(s, id));
+    if (shelterers.length && !KINDS[kind].isBuilding) {
+      const spots = s.entities.filter((b) => s.c.owner[b] === this.player && (KINDS[s.c.kind[b]].garrison ?? 0) > 0 && s.c.construction[b] === undefined);
+      out.push({
+        key: 'u',
+        label: 'Shelter',
+        hint: 'Go inside the nearest tower or capital with room (right-click one to pick). Sheltering units mend and add firepower.',
+        enabled: spots.length > 0,
+        run: () => {
+          const p0 = s.c.position[shelterers[0]];
+          const free = spots.filter((b) => garrisonOf(s, b).length < (KINDS[s.c.kind[b]].garrison ?? 0));
+          const b = free.sort((a, c) => distToEntity(s, p0.x, p0.y, a) - distToEntity(s, p0.x, p0.y, c))[0];
+          if (b !== undefined) this.cmds.push({ type: 'garrison', player: this.player, ids: shelterers, target: b });
+        },
+      });
+    }
     if (own.some((id) => s.c.combat[id] && kindDef(s.c.kind[id], pl.faction).speed > 0 && !s.c.worker[id]))
       out.push({ key: 'f', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
     if (own.some((id) => KINDS[s.c.kind[id]].speed > 0))
@@ -409,6 +437,11 @@ export class Hud {
       if (w) {
         const what = w.task === 'idle' ? 'Idle' : w.task === 'build' ? 'Building' : `Gathering ${s.map.resource[idx(s.map, w.resX, w.resY)] ? RES_NAME[s.map.resource[idx(s.map, w.resX, w.resY)]][1].toLowerCase() : w.carryKind ?? ''}`;
         this.status.append(el('div', 'status-stats', `${what}${w.carry ? `   ·   Carrying ${w.carry} ${w.carryKind}` : ''}`));
+      }
+      const cap = def.garrison ?? 0;
+      if (cap && s.c.construction[id] === undefined) {
+        const n = garrisonOf(s, id).length;
+        this.status.append(el('div', 'status-stats', `Sheltering ${n} / ${cap}${n ? ` · firepower ×${garrisonBoost(s, id).toFixed(1)}` : ''}`));
       }
       const pr = s.c.production[id];
       if (kind === 'silo' && pr) this.status.append(el('div', 'status-stats', `Strikes ready: ${pr.ready}`));
