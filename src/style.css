@@ -473,3 +473,13 @@ body:has(.mission-panel) .feed { left: 360px; }
 .debrief-text { font-size: 15.5px; line-height: 1.65; color: #e9e1cc; text-align: left; margin: 0 0 12px; }
 .debrief-text.epilogue { border-top: 1px solid var(--edge-dim); padding-top: 12px; font-style: italic; }
 .debrief-btns { display: flex; justify-content: center; gap: 10px; margin-top: 6px; }
+
+/* ---------- Quit ---------- */
+.quit-window { width: 420px; padding: 22px 24px 20px; }
+.quit-title { font-family: var(--hud-font); font-size: 24px; letter-spacing: 3px; color: #f1dea8; }
+.quit-text { font-size: 14px; color: #cfc6b0; margin: 10px 0 16px; }
+.quit-btns { display: flex; flex-direction: column; gap: 8px; }
+.menu-btn.danger { border-color: rgba(208, 96, 62, 0.7); color: #ffc7b3; }
+.menu-btn.danger:hover { background: rgba(208, 96, 62, 0.18); border-color: #d0603e; }
+.menu-btn.quit { color: #d9cfb8; }
+.quit-bye { position: fixed; inset: 0; display: grid; place-items: center; font-family: var(--hud-font); font-size: 22px; color: #f1dea8; background: #0d0b08; }

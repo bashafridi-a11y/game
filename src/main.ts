@@ -24,6 +24,7 @@ import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './u
 import { modalOpen } from './ui/modal';
 import { openManual, toggleManual } from './ui/manual';
 import { openControls } from './ui/controls';
+import { confirmQuit } from './ui/quit';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
 import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
@@ -200,6 +201,12 @@ saves.addMenuAction('Skip training', () => {
 }, () => tutorial !== null);
 saves.addMenuAction('Restart chapter', () => navigate({ mission: state.mission!.id, difficulty: state.mission!.vars.level ?? DEFAULT_DIFFICULTY }), () => !!state.mission);
 saves.addMenuAction('Campaign', () => navigate('campaign'), () => !!state.mission);
+saves.addMenuAction('Quit', () =>
+  confirmQuit({
+    save: () => saves.save(saves.suggestedName(), 'manual'),
+    toMenu: () => navigate('menu'),
+  }),
+);
 registerSaveExtra('controlGroups', {
   save: () => [...groups.groups].map(([n, g]) => [n, [...g]]),
   load: (v) => {
