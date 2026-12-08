@@ -1,5 +1,7 @@
 import {
-  ACESFilmicToneMapping,
+  AgXToneMapping,
+  EquirectangularReflectionMapping,
+  PMREMGenerator,
   CanvasTexture,
   Color,
   DirectionalLight,
@@ -14,7 +16,6 @@ import {
   PCFShadowMap,
   PlaneGeometry,
   RingGeometry,
-  CircleGeometry,
   SRGBColorSpace,
   Scene,
   Vector2,
@@ -28,6 +29,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { treeMaterials } from './trees';
 import { HALF_W, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
@@ -35,10 +38,11 @@ import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, maxHpOf, type EntityKind } from '../entities/types';
 import type { Camera } from '../render/camera';
-import { drawFire, drawRemains, drawShots, drawVignette, type Remains, type Shot, type ShotStyle } from '../render/effects';
+import type { ShotStyle } from '../render/effects';
+import { Effects3D } from './effects3d';
 import { SoftFog } from '../render/fog';
 import { bakeGround, type Ground } from '../render/ground';
-import { makeCanvas, tileFill, tileOutline, type Sprite } from '../render/sprites';
+import { tileFill, tileOutline } from '../render/sprites';
 import { Assets } from './assets';
 import { buildingGeometry } from './buildings3d';
 import { aimCamera, makeCamera, project } from './camera3d';
@@ -82,29 +86,38 @@ interface Dying {
 }
 
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
-const DISC_GEO = new CircleGeometry(1, 28).rotateX(-Math.PI / 2);
+/** Thin team-colour ring under each unit (subtle; the selection ring is brighter). */
+const TEAM_RING_GEO = new RingGeometry(0.78, 1, 36).rotateX(-Math.PI / 2);
 const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, opacity: 0.95, depthWrite: false });
 const GHOST_MAT = new MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.5, depthWrite: false });
-const EMPTY: Sprite = { canvas: makeCanvas(1, 1)[0], ax: 0, ay: 0 };
 const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
 const discMats = new Map<string, MeshBasicMaterial>();
 const discMat = (color: string) => {
   let m = discMats.get(color);
-  if (!m) discMats.set(color, (m = new MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false })));
+  if (!m) discMats.set(color, (m = new MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false })));
   return m;
 };
 
-/** Gentle colour grade: a touch of contrast and saturation, warm highlights, cool shadows. */
+/**
+ * Filmic finishing pass: aerial perspective (distant ground, toward the top of
+ * the screen, fades into a cool haze), a gentle S-curve, warm highlights and
+ * cool shadows, and a soft lens vignette.
+ */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null } },
+  uniforms: { tDiffuse: { value: null }, uHaze: { value: new Color('#9fb1c2') }, uHazeAmt: { value: 0.1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 uHaze; uniform float uHazeAmt; varying vec2 vUv;
 void main(){
   vec4 c = texture2D(tDiffuse, vUv);
+  float haze = smoothstep(0.35, 1.0, vUv.y) * uHazeAmt;
+  c.rgb = mix(c.rgb, uHaze, haze);
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-  c.rgb = mix(vec3(l), c.rgb, 1.12);
-  c.rgb = (c.rgb - 0.18) * 1.06 + 0.18;
-  c.rgb *= mix(vec3(0.92, 0.97, 1.06), vec3(1.05, 1.0, 0.93), smoothstep(0.05, 0.6, l));
+  c.rgb = mix(vec3(l), c.rgb, 1.04);
+  vec3 s = c.rgb;
+  c.rgb = s * s * (3.0 - 2.0 * s) * 0.35 + s * 0.65;
+  c.rgb *= mix(vec3(0.95, 0.98, 1.04), vec3(1.04, 1.0, 0.95), smoothstep(0.1, 0.7, l));
+  vec2 d = vUv - 0.5;
+  c.rgb *= 1.0 - dot(d, d) * 0.55;
   gl_FragColor = vec4(max(c.rgb, 0.0), c.a);
 }`,
 };
@@ -144,7 +157,10 @@ export class Renderer3D {
   private seed = -1;
   private ents = new Map<EntityId, Ent>();
   private dying: Dying[] = [];
-  private rubble: Remains[] = [];
+  private fx3 = new Effects3D();
+  /** Shots whose impact effect has played (shooter id : shot tick). */
+  private impacts = new Set<string>();
+  private blastsSeen = new Set<string>();
   private ghost: { key: string; obj: Object3D } | null = null;
   private fog = new SoftFog();
   private time = 0;
@@ -155,8 +171,8 @@ export class Renderer3D {
   constructor(glCanvas: HTMLCanvasElement, private overlay: HTMLCanvasElement, opts: { fx?: 'low' | 'high' } = {}) {
     this.gl = new WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
     this.gl.outputColorSpace = SRGBColorSpace;
-    this.gl.toneMapping = ACESFilmicToneMapping;
-    this.gl.toneMappingExposure = 1.0;
+    this.gl.toneMapping = AgXToneMapping;
+    this.gl.toneMappingExposure = 1.25;
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = PCFShadowMap;
     this.gl.setClearColor('#0d0b08');
@@ -165,6 +181,15 @@ export class Renderer3D {
     this.scene.background = new Color('#0d0b08');
     this.scene.environment = skyEnvironment(this.gl);
     this.scene.environmentIntensity = 0.45;
+    // Image-based light from a real sky (Poly Haven HDRI, CC0).
+    new HDRLoader().load('./textures/sky/day.hdr', (hdr) => {
+      hdr.mapping = EquirectangularReflectionMapping;
+      const pm = new PMREMGenerator(this.gl);
+      this.scene.environment = pm.fromEquirectangular(hdr).texture;
+      pm.dispose();
+      hdr.dispose();
+      this.scene.environmentIntensity = 0.55;
+    });
     this.scene.add(this.hemi);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
@@ -183,13 +208,14 @@ export class Renderer3D {
       this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
       this.composer.addPass(this.gtao);
     }
-    this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.22, 0.45, 0.92);
+    this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.14, 0.5, 0.95);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new ShaderPass(GradeShader));
     this.composer.addPass(new OutputPass());
     this.smaa = new SMAAPass();
     this.composer.addPass(this.smaa);
 
+    this.scene.add(this.fx3.root);
     void this.assets.load(allModels());
   }
 
@@ -230,8 +256,9 @@ export class Renderer3D {
       this.scene.add(this.terrain.ground, this.terrain.water);
       this.scatter = new Scatter(m, s.seed, this.assets);
       this.scene.add(this.scatter.root);
-      this.sun.intensity = 2.9;
-      this.hemi.intensity = 0.7;
+      this.sun.intensity = 3.4;
+      this.sun.color.set('#ffe7c4');
+      this.hemi.intensity = 0.25;
       return;
     }
     this.mode = 'basic';
@@ -259,8 +286,8 @@ export class Renderer3D {
     obj.add(ring);
     if (color) {
       // Team colour shown as a soft disc under every unit.
-      const disc = new Mesh(DISC_GEO, discMat(color));
-      disc.scale.setScalar(ringR * 0.8);
+      const disc = new Mesh(TEAM_RING_GEO, discMat(color));
+      disc.scale.setScalar(ringR * 0.75);
       disc.position.y = 0.02;
       disc.renderOrder = 1;
       obj.add(disc);
@@ -296,9 +323,10 @@ export class Renderer3D {
     }
     if (this.scatter) this.scatter.update(this.blocked);
     this.terrain?.tick(t);
+    treeMaterials().wind.value = t;
 
-    const shots: Shot[] = [];
-    const fires: Array<[number, number, number, number, number]> = [];
+    const dt = Math.min(0.1, dtMs / 1000);
+    const shots3: Parameters<Effects3D['projectiles']>[0] = [];
     const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string }> = [];
     const alive = new Set<EntityId>();
 
@@ -328,8 +356,26 @@ export class Renderer3D {
             : kind === 'ranged' && era === 0 ? 'stone'
             : kind === 'ranged' && era === 6 ? 'rocket'
             : era >= 4 && kind !== 'capital' ? (era >= 7 ? 'beam' : 'bullet') : 'arrow';
-          const alt = def.flying ? AIR_ALT * 39 : def.isBuilding ? 30 : 14;
-          shots.push({ x0: sx, y0: sy, x1: cb.shotX, y1: cb.shotY, t: age / dur, style, alt });
+          const h0 = def.flying ? AIR_ALT : def.isBuilding ? 1.1 : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45;
+          const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
+          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: 0.3, t: age / dur, arc, style });
+          // Muzzle flash as a gun fires; impact effects once, when the shot lands.
+          const key = `${id}:${cb.lastShot}`;
+          if (age < 1 && (style === 'bullet' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
+            this.impacts.add(key + 'm');
+            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * 0.08, h0, sy + (cb.shotY - sy) * 0.08, 1, style === 'bullet' ? 0.6 : 1.3);
+            if (style !== 'bullet') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
+          }
+          if (age >= dur - 1 && !this.impacts.has(key)) {
+            this.impacts.add(key);
+            if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' ? 0.8 : 0.55);
+            else if (style === 'stone') {
+              this.fx3.emit('dust', cb.shotX, 0, cb.shotY, 8, 1.2);
+              this.fx3.emit('debris', cb.shotX, 0.1, cb.shotY, 8, 0.6);
+            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, 0.3, cb.shotY, 2, 0.4);
+            else if (style === 'heal') this.fx3.emit('heal', cb.shotX, 0.2, cb.shotY, 6);
+            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, 0.3, cb.shotY, 5, 0.6);
+          }
         }
       }
 
@@ -368,10 +414,28 @@ export class Renderer3D {
           if (e.mb.scaffold) e.mb.scaffold.visible = cons !== undefined && cons < 0.95;
         } else e.obj.children[0].scale.y = cons !== undefined ? 0.12 + 0.88 * cons : 1;
         e.ring.visible = sel;
-        if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') fires.push([pos.x, pos.y, def.size, hpRatio, id]);
+        const top = e.height * k;
+        if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') {
+          // Burning: flames licking over the roof, a column of black smoke, a flickering glow.
+          const heat = 1 - hpRatio / 0.6;
+          for (let f = 0; f < 3; f++) {
+            if (Math.random() > dt * (10 + 30 * heat)) continue;
+            const u = hash2(id, f, 21) - 0.5;
+            const v = hash2(id, f, 22) - 0.5;
+            this.fx3.emit('fire', cx + u * def.size * 0.6, top * (0.55 + hash2(id, f, 23) * 0.4), cz + v * def.size * 0.6, 1, 0.8 + heat);
+          }
+          if (Math.random() < dt * (2 + 4 * heat)) this.fx3.emit('blacksmoke', cx, top * 0.9, cz, 1, 0.6 + heat * 0.8);
+          if (Math.random() < dt * 2) this.fx3.light(cx, top + 0.3, cz, 0.6, 6 + 10 * heat);
+        } else if (cons === undefined && eraStyle(era) <= 1 && (kind === 'house' || kind === 'capital') && Math.random() < dt * 1.5) {
+          // Chimney smoke from lived-in houses.
+          this.fx3.emit('smoke', cx + def.size * 0.18, top * 0.95, cz - def.size * 0.18, 1, 0.5 + def.size * 0.1);
+        } else if (cons === undefined && eraStyle(era) === 2 && kind === 'factory' && Math.random() < dt * 2) {
+          this.fx3.emit('smoke', cx - def.size * 0.2, top * 1.0, cz - def.size * 0.25, 1, 0.8);
+        }
+        if (cons !== undefined && Math.random() < dt * 1.2) this.fx3.emit('dust', cx + (Math.random() - 0.5) * def.size, 0, cz + (Math.random() - 0.5) * def.size, 1, 0.6);
         if (sel || hpRatio < 1) {
-          const top = project(cx, Math.max(0.3, e.height * k), cz);
-          bars.push({ x: top.x, y: top.y - 8, w: Math.min(60, def.size * 16), hp: hpRatio });
+          const tp = project(cx, Math.max(0.3, e.height * k), cz);
+          bars.push({ x: tp.x, y: tp.y - 8, w: Math.min(60, def.size * 16), hp: hpRatio });
         }
         continue;
       }
@@ -436,6 +500,10 @@ export class Renderer3D {
           e.yaw += d * Math.min(1, dtMs / 90);
         }
       }
+      if (moving) {
+        const heavy = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
+        if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, 0, iz, 1, heavy ? 0.6 : 0.3);
+      }
       let tool: Tool3 = 'none';
       if (w) {
         if (w.task === 'build') tool = 'hammer';
@@ -446,7 +514,7 @@ export class Renderer3D {
       }
       if (e.mu) {
         e.mu.body.rotation.y = e.yaw;
-        e.mu.update(anim, dtMs, tool);
+        e.mu.update(anim, dtMs, tool, !!w && w.carry > 0 && w.phase === 'toDrop');
       } else {
         e.rig!.body.rotation.y = e.yaw;
         // Each unit gets its own phase so a crowd does not move in lockstep.
@@ -472,12 +540,16 @@ export class Renderer3D {
       }
       e.ring.visible = false;
       e.obj.children.forEach((c) => {
-        if ((c as Mesh).geometry === DISC_GEO) c.visible = false;
+        if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
       });
       this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu });
       e.mu?.die();
+      if (!e.building) this.fx3.emit('dust', e.x, 0, e.z, 3, 0.4);
       if (e.building) {
-        this.rubble.push({ x: e.x - e.size / 2, y: e.z - e.size / 2, t0: this.time, building: true, size: e.size, sprite: EMPTY });
+        // Collapse: a burst of dust and debris, then smoke over the ruin.
+        this.fx3.emit('dust', e.x, 0, e.z, 14 + 8 * e.size, 0.6 + e.size * 0.45);
+        this.fx3.emit('debris', e.x, 0.4, e.z, 12 + 6 * e.size, 0.5 + e.size * 0.2);
+        this.fx3.emit('blacksmoke', e.x, 0.5, e.z, 6, 0.6 + e.size * 0.25);
         const rb = models ? makeRubble(this.assets, e.size) : null;
         if (rb) {
           rb.position.set(e.x, 0, e.z);
@@ -555,6 +627,21 @@ export class Renderer3D {
       this.ghost.obj.visible = true;
     } else if (this.ghost) this.ghost.obj.visible = false;
 
+    // Strike blasts: one huge explosion, then a rising column of smoke.
+    for (const k of s.blasts) {
+      const key = `${k.x},${k.y},${k.impact}`;
+      const tt = (s.tick - k.impact) / 20;
+      if (!this.blastsSeen.has(key)) {
+        this.blastsSeen.add(key);
+        this.fx3.explode(k.x, k.y, 3);
+        for (let i = 0; i < 6; i++) this.fx3.explode(k.x + (Math.random() - 0.5) * STRIKE.radius, k.y + (Math.random() - 0.5) * STRIKE.radius, 1.2);
+      }
+      if (tt < 2.5 && Math.random() < dt * 20) this.fx3.emit('blacksmoke', k.x, 0.5 + tt * 1.5, k.y, 1, 2.2);
+    }
+    if (this.impacts.size > 4000) this.impacts.clear();
+    this.fx3.projectiles(shots3);
+    this.fx3.update(dt);
+
     // Camera and the sun's shadow frustum follow the view.
     const target = aimCamera(this.camera, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH);
     const reach = (Math.max(cam.viewW, cam.viewH) / (cam.zoom * 45)) * 0.75 + 4;
@@ -574,7 +661,7 @@ export class Renderer3D {
     this.sun.target.updateMatrixWorld();
     this.composer.render(dtMs / 1000);
 
-    this.drawOverlay(s, cam, hover, overlay, vis, shots, fires, bars, interp.alpha);
+    this.drawOverlay(s, cam, hover, overlay, vis, bars);
   }
 
   /** Screen-space layer: fog, glints, markers, bars, projectiles, fires, strikes, drag box. */
@@ -584,10 +671,7 @@ export class Renderer3D {
     hover: { x: number; y: number } | null,
     overlay: OverlayState,
     vis: Vis,
-    shots: Shot[],
-    fires: Array<[number, number, number, number, number]>,
     bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string }>,
-    alpha: number,
   ): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = this.ctx;
@@ -624,9 +708,6 @@ export class Renderer3D {
       b.globalAlpha = 1;
     }
 
-    this.rubble = drawRemains(b, this.rubble, this.time, left, top);
-    for (const [fx, fy, fs, fhp, fid] of fires) drawFire(b, fx, fy, fs, fhp, fid, this.time, left, top);
-    drawShots(b, shots, left, top);
 
     if (vis.fog) {
       this.fog.update(m, vis.fog, this.time);
@@ -666,28 +747,6 @@ export class Renderer3D {
       b.lineTo(c.x - left, c.y - top + 3);
       b.stroke();
     }
-    for (const k of s.blasts) {
-      const tt = Math.min(1, (s.tick - k.impact + alpha) / 60);
-      const c = worldToScreen(k.x, k.y);
-      const cx = c.x - left;
-      const cy = c.y - top;
-      const rr = R * HALF_W * (0.3 + 1.2 * tt);
-      b.fillStyle = `rgba(255,${Math.round(220 - 160 * tt)},60,${0.85 * (1 - tt)})`;
-      b.beginPath();
-      b.ellipse(cx, cy, rr, rr / 2, 0, 0, Math.PI * 2);
-      b.fill();
-      const h = 70 * Math.min(1, tt * 3);
-      b.fillStyle = `rgba(90,80,70,${0.8 * (1 - tt)})`;
-      b.fillRect(cx - 6, cy - h, 12, h);
-      b.beginPath();
-      b.ellipse(cx, cy - h, 22 * (0.5 + tt), 12 * (0.5 + tt), 0, 0, Math.PI * 2);
-      b.fill();
-      b.fillStyle = `rgba(255,240,180,${1 - tt})`;
-      b.beginPath();
-      b.ellipse(cx, cy - 4, 10 * (1 - tt) + 2, 5 * (1 - tt) + 1, 0, 0, Math.PI * 2);
-      b.fill();
-    }
-
     if (overlay.ghost) {
       const g = overlay.ghost;
       const size = KINDS[g.kind].size;
@@ -700,7 +759,6 @@ export class Renderer3D {
     }
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    drawVignette(ctx, this.overlay.width, this.overlay.height);
     if (!this.assets.done) {
       // Models stream in at startup; procedural stand-ins are shown meanwhile.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

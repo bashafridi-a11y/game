@@ -49,6 +49,6 @@ See `CLAUDE.md` for architecture and conventions.
 
 ## Art credits
 
-3D models and ground textures are free CC0 assets by Kay Lousberg (KayKit), Quaternius,
+3D models, textures and sky lighting are free CC0 assets by Kay Lousberg (KayKit), Quaternius,
 Kenney, ambientCG and Poly Haven. Thank you! The full list is in
 [public/models/CREDITS.md](public/models/CREDITS.md).

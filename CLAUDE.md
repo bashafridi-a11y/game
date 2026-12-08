@@ -9,7 +9,7 @@ Empires, Red Alert); use them only as genre inspiration.
 Kenney, ambientCG, Poly Haven), credited in `public/models/CREDITS.md`. Only add
 CC0 assets, credit them there, and never use assets that imitate another game.
 
-Stack: TypeScript, Vite, three.js (real-time 3D, procedural low-poly models), Canvas 2D for overlays and the HUD, Vitest.
+Stack: TypeScript, Vite, three.js (real-time 3D, CC0 models and PBR textures), Canvas 2D for overlays and the HUD, Vitest.
 Desktop: Tauri (macOS Apple Silicon / Universal).
 
 ## Commands
@@ -102,14 +102,28 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Models: `assets.ts` loads every `.glb` at startup (`Assets.fitted()` scales a copy to a footprint,
   height or length). `catalog.ts` is the data table: which model, weapon, mount and animation clip
   each kind/era/faction uses (`buildingSpec`, `unitSpec`, `clipFor`). `models3d.ts` builds animated
-  units (KayKit characters share the Rig_Medium skeleton, so clips in `models/anims` play on all of
-  them; weapons attach to the `handslotr`/`handslotl` bones) and buildings with team banners,
-  scaffolding and rubble. The renderer's forward axis is +X; `rideYaw` turns a model to face it.
-- `scatter.ts`: trees, mines, berries, crops and ground clutter as InstancedMeshes from the packs.
+  units and buildings with team banners, scaffolding and rubble. The renderer's forward axis is +X;
+  `rideYaw` turns a model to face it.
+- Humans (`human.ts`): every soldier and worker is the realistic Quaternius UAL mannequin
+  (`models/human/mannequin.glb`; extra clips in `anims2.glb`, same Unreal-style skeleton). The
+  outfit (skin, face, hair, beard, clothing, armour, tabard in team colour) is painted in the
+  fragment shader from bind-pose coordinates, varied per unit by a seed. Weapons, tools, shields
+  and helmets are procedural meshes attached to the `hand_r`, `hand_l` and `Head` bones. Outfits
+  per era/kind live in `catalog.ts` (`man()`).
+- `pbr.ts`: `realSurface()` re-skins flat-coloured pack models with triplanar photo materials
+  (roof, wood, plaster, stone, metal from `textures/pbr`), classifying each pixel by its pack colour.
+- `trees.ts`: procedural broadleaf and pine trees (tube trunks with bark textures, leaf cards from
+  ambientCG atlases, wind sway in the vertex shader), grass clumps and wheat.
+- `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
+  shrubs, ferns) as InstancedMeshes.
+- `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
+  pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
 - `terrain3d.ts`: textured ground (splat maps baked from the map blend grass, forest floor, sand
-  and gravel), animated water surface, sky environment map.
-- Post-processing (`world3d.ts`): GTAO ambient occlusion, bloom, colour grade, SMAA. `?fx=low`
-  skips ambient occlusion for slower machines. One sun with shadows whose frustum follows the view.
+  and gravel), animated water surface.
+- Lighting: AgX tone mapping, image-based light from `textures/sky/day.hdr` (Poly Haven), one sun
+  with shadows whose frustum follows the view.
+- Post-processing (`world3d.ts`): GTAO ambient occlusion, bloom, colour grade (haze, S-curve,
+  split tone, vignette), SMAA. `?fx=low` skips ambient occlusion for slower machines.
 - Fallback: until `Assets.done`, the procedural stand-ins (`kit.ts`, `buildings3d.ts`, `units3d.ts`,
   `nature.ts`) and the baked ground are shown.
 - Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).
@@ -127,3 +141,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
    unit sprites (`render/units.ts`). Not yet: navy, walls/towers, sound, save/load, difficulty levels.
 7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
 8. ✅ CC0 model packs, textured terrain, water and post-processing.
+9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.

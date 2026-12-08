@@ -195,7 +195,12 @@ vec3 cd = texture2D(uDirt, vWXZ * 0.5).rgb;
 vec3 cs = texture2D(uSand, vWXZ * 0.55).rgb * 1.08;
 vec3 cp = texture2D(uPeb, vWXZ * 0.7).rgb;
 vec3 col = mix(cg, cg2, sp.a * 0.7);
-col = sat(col, 0.95) * vec3(0.92, 0.96, 0.78);
+// Natural, slightly dry meadow tones with large-scale variation so tiling never shows.
+float macro = texture2D(uGrass2, vWXZ * 0.021).g;
+float macro2 = texture2D(uDirt, vWXZ * 0.013 + 0.37).r;
+col = sat(col, 0.78) * vec3(0.8, 0.84, 0.66);
+col *= mix(0.78, 1.12, smoothstep(0.15, 0.65, macro));
+col = mix(col, col * vec3(1.12, 1.0, 0.78), smoothstep(0.35, 0.7, macro2) * 0.6);
 col = mix(col, cd * vec3(1.05, 0.98, 0.9), sp.r * 0.85);
 col = mix(col, cp, sp.b);
 col = mix(col, cs, sp.g);
@@ -221,7 +226,7 @@ diffuseColor.rgb *= col;`,
 
   // Water: transparent, glossy, with animated ripples in the normal.
   const waterUniforms = { uSplat2: { value: uSplat2 }, uMapSize: { value: [w, h] }, uTime: { value: 0 } };
-  const waterMat = new MeshPhysicalMaterial({ color: '#2f7f9a', roughness: 0.12, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 0.5 });
+  const waterMat = new MeshPhysicalMaterial({ color: '#2f7f9a', roughness: 0.06, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.1, specularIntensity: 1, ior: 1.33 });
   waterMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, waterUniforms);
     sh.vertexShader = sh.vertexShader
@@ -233,8 +238,8 @@ diffuseColor.rgb *= col;`,
         '#include <color_fragment>',
         `#include <color_fragment>
 vec4 s2 = texture2D(uSplat2, vWXZ / uMapSize);
-diffuseColor.rgb = mix(vec3(0.06, 0.26, 0.30), vec3(0.015, 0.08, 0.16), s2.g);
-diffuseColor.a = s2.r * mix(0.78, 0.97, s2.g);
+diffuseColor.rgb = mix(vec3(0.05, 0.13, 0.12), vec3(0.008, 0.03, 0.045), s2.g);
+diffuseColor.a = s2.r * mix(0.7, 0.985, s2.g);
 if (diffuseColor.a < 0.01) discard;`,
       )
       .replace(
@@ -245,7 +250,7 @@ if (diffuseColor.a < 0.01) discard;`,
   float t = uTime;
   float dx = cos(p.x * 3.1 + t * 1.3) * 0.5 + cos((p.x + p.y) * 5.3 - t * 1.9) * 0.35 + cos(p.x * 9.7 - p.y * 4.1 + t * 2.7) * 0.15;
   float dz = cos(p.y * 2.7 - t * 1.1) * 0.5 + cos((p.y - p.x) * 4.9 + t * 1.6) * 0.35 + cos(p.y * 11.3 + p.x * 3.3 - t * 3.1) * 0.15;
-  vec3 nW = normalize(vec3(dx * 0.16, 1.0, dz * 0.16));
+  vec3 nW = normalize(vec3(dx * 0.07, 1.0, dz * 0.07));
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 }`,
       );

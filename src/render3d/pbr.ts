@@ -1,0 +1,195 @@
+import {
+  Color,
+  LinearMipmapLinearFilter,
+  MeshStandardMaterial,
+  RepeatWrapping,
+  SRGBColorSpace,
+  TextureLoader,
+  type Material,
+  type Texture,
+} from 'three';
+
+/**
+ * Photo-scanned PBR texture sets (ambientCG, CC0; see public/models/CREDITS.md)
+ * and the "real surface" material that re-skins the stylised pack models:
+ * each fragment's original flat colour is classified (roof, wood, stone,
+ * plaster, metal) and replaced by the matching photo texture, sampled
+ * triplanar in world space so no UVs are needed.
+ */
+const DIR = './textures/pbr/';
+const loader = new TextureLoader();
+const cache = new Map<string, Texture>();
+
+export function pbrTex(name: string, srgb = true, ext = 'jpg'): Texture {
+  const key = `${name}.${ext}`;
+  let t = cache.get(key);
+  if (t) return t;
+  t = loader.load(DIR + key);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = SRGBColorSpace;
+  cache.set(key, t);
+  return t;
+}
+
+export type SurfaceMode = 'building' | 'vehicle';
+
+export interface SurfaceSet {
+  roof: string;
+  wall: string;
+  wood: string;
+  plaster: string;
+}
+
+/** Texture sets per era style: thatch and logs, then tiles and ashlar, then concrete and metal. */
+export function surfaceSet(style: number, team: 'blue' | 'red'): SurfaceSet {
+  if (style === 0) return { roof: 'thatch', wall: 'stone_rubble', wood: 'wood_dark', plaster: 'plaster' };
+  if (style === 1) return { roof: team === 'blue' ? 'roof_slate' : 'roof_clay', wall: 'stone_block', wood: 'wood_dark', plaster: 'plaster' };
+  return { roof: 'metal_painted', wall: 'plaster', wood: 'wood_planks', plaster: 'plaster' };
+}
+
+const VERT_PARS = `varying vec3 vWPos;\nvarying vec3 vWNrm;`;
+const VERT_MAIN = `
+{
+  vec4 wp = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    wp = instanceMatrix * wp;
+  #endif
+  wp = modelMatrix * wp;
+  vWPos = wp.xyz;
+  vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+}`;
+
+const FRAG_PARS = `
+varying vec3 vWPos;
+varying vec3 vWNrm;
+uniform sampler2D tRoof, tRoofN, tWall, tWallN, tWood, tWoodN, tPlas, tPlasN;
+uniform vec3 uTeam;
+uniform float uScale;
+vec3 tri(sampler2D t, vec3 p, vec3 w) {
+  return texture2D(t, p.zy).rgb * w.x + texture2D(t, p.xz).rgb * w.y + texture2D(t, p.xy).rgb * w.z;
+}
+vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w) {
+  // UDN blend of three planar normal maps into a world-space normal.
+  vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0;
+  vec3 ty = texture2D(t, p.xz).xyz * 2.0 - 1.0;
+  vec3 tz = texture2D(t, p.xy).xyz * 2.0 - 1.0;
+  tx = vec3(tx.xy + n.zy, n.x);
+  ty = vec3(ty.xy + n.xz, n.y);
+  tz = vec3(tz.xy + n.xy, n.z);
+  return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+}
+float hue(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b));
+  float mn = min(c.r, min(c.g, c.b));
+  float d = mx - mn + 1e-5;
+  float h = mx == c.r ? mod((c.g - c.b) / d, 6.0) : mx == c.g ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0;
+  return h * 60.0;
+}
+`;
+
+/** Classification + texturing, run after the base colour is known (map_fragment). */
+const FRAG_COLOR = `
+vec3 wN = normalize(vWNrm);
+vec3 bw = pow(abs(wN), vec3(4.0));
+bw /= (bw.x + bw.y + bw.z);
+vec3 P = vWPos * uScale;
+vec3 orig = diffuseColor.rgb;
+float L = dot(orig, vec3(0.2126, 0.7152, 0.0722));
+float mx = max(orig.r, max(orig.g, orig.b));
+float mn = min(orig.r, min(orig.g, orig.b));
+float S = (mx - mn) / (mx + 1e-4);
+float H = hue(orig);
+// Class weights from the flat pack colour.
+float wTeam = smoothstep(0.3, 0.55, S) * (
+  #ifdef TEAM_BLUE
+    smoothstep(25.0, 0.0, abs(H - 220.0) - 20.0)
+  #else
+    max(smoothstep(14.0, 4.0, H), smoothstep(340.0, 352.0, H)) * step(0.12, L)
+  #endif
+);
+float wGreen = smoothstep(0.25, 0.45, S) * smoothstep(40.0, 10.0, abs(H - 115.0) - 30.0);
+float wGold = smoothstep(0.45, 0.65, S) * smoothstep(12.0, 4.0, abs(H - 48.0) - 6.0) * step(0.35, L);
+float wWood = smoothstep(0.18, 0.35, S) * smoothstep(14.0, 4.0, abs(H - 28.0) - 12.0) * (1.0 - wTeam) * (1.0 - wGold);
+float wPlas = smoothstep(0.55, 0.75, L) * smoothstep(0.3, 0.15, S);
+float wDark = smoothstep(0.1, 0.04, L);
+float wWall = clamp(1.0 - wTeam - wGreen - wGold - wWood - wPlas - wDark, 0.0, 1.0);
+vec3 cRoof = tri(tRoof, P * 0.9, bw);
+vec3 cWall = tri(tWall, P * 0.7, bw);
+vec3 cWood = tri(tWood, P * 1.1, bw);
+vec3 cPlas = tri(tPlas, P * 0.6, bw);
+float roofL = dot(cRoof, vec3(0.33));
+#ifdef VEHICLE
+  // Painted steel: team-tinted paint over a worn-metal photo texture.
+  vec3 paint = mix(orig, uTeam, 0.35) * (0.55 + roofL * 0.9);
+  vec3 real = paint * (wTeam + wWall + wPlas + wGreen) + cWood * wWood + orig * (wGold + wDark);
+#else
+  vec3 roof = mix(cRoof, cRoof * uTeam * 2.2, 0.45);
+  vec3 wall = cWall * (0.55 + L * 0.9);
+  vec3 real = roof * wTeam + wall * wWall + cWood * 0.95 * wWood + cPlas * 1.02 * wPlas
+    + orig * (0.75 + 0.5 * cWall.g) * wGreen + orig * wGold + orig * wDark;
+#endif
+diffuseColor.rgb = real;
+float rClass = 0.72 * wTeam + 0.9 * wWall + 0.82 * wWood + 0.94 * wPlas + 0.8 * wGreen + 0.35 * wGold + 0.5 * wDark;
+`;
+
+const FRAG_NORMAL = `
+{
+  vec3 nW = normalize(vWNrm);
+  vec3 nb = triN(tWallN, P * 0.7, nW, bw) * wWall + triN(tWoodN, P * 1.1, nW, bw) * wWood
+    + triN(tRoofN, P * 0.9, nW, bw) * wTeam + triN(tPlasN, P * 0.6, nW, bw) * wPlas;
+  float k = wWall + wWood + wTeam + wPlas;
+  vec3 nn = normalize(mix(nW, nb, clamp(k, 0.0, 1.0) * 0.85));
+  normal = normalize((viewMatrix * vec4(nn, 0.0)).xyz);
+}`;
+
+const surfaceCache = new Map<string, Material>();
+
+/**
+ * A photo-textured copy of a pack material. Shared per (material, set, team),
+ * so instancing and draw-call batching keep working.
+ */
+export function realSurface(m: Material, mode: SurfaceMode, set: SurfaceSet, teamColor: string): Material {
+  const src = m as MeshStandardMaterial;
+  if (!src.isMeshStandardMaterial) return m;
+  const key = `${src.uuid}|${mode}|${set.roof}|${set.wall}|${teamColor}`;
+  const hit = surfaceCache.get(key);
+  if (hit) return hit;
+  const mat = src.clone();
+  mat.roughness = 1;
+  mat.metalness = mode === 'vehicle' ? 0.45 : 0;
+  mat.envMapIntensity = 0.9;
+  const blue = new Color(teamColor).b >= new Color(teamColor).r;
+  const uniforms = {
+    tRoof: { value: pbrTex(set.roof + '_c') },
+    tRoofN: { value: pbrTex(set.roof + '_n', false) },
+    tWall: { value: pbrTex(set.wall + '_c') },
+    tWallN: { value: pbrTex(set.wall + '_n', false) },
+    tWood: { value: pbrTex(set.wood + '_c') },
+    tWoodN: { value: pbrTex(set.wood + '_n', false) },
+    tPlas: { value: pbrTex(set.plaster + '_c') },
+    tPlasN: { value: pbrTex(set.plaster + '_n', false) },
+    uTeam: { value: new Color(teamColor) },
+    uScale: { value: 1.6 },
+  };
+  if (mode === 'vehicle') {
+    uniforms.tRoof.value = pbrTex('metal_worn_c');
+    uniforms.tRoofN.value = pbrTex('metal_worn_n', false);
+  }
+  mat.defines = { ...(mat.defines ?? {}), ...(blue ? { TEAM_BLUE: '' } : {}), ...(mode === 'vehicle' ? { VEHICLE: '' } : {}) };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_MAIN}`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${FRAG_COLOR}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = rClass;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_NORMAL}`);
+  };
+  mat.customProgramCacheKey = () => `real|${mode}|${blue}`;
+  surfaceCache.set(key, mat);
+  return mat;
+}

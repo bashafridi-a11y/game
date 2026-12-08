@@ -9,20 +9,24 @@ from, or made to look like, another game.
 
 | Folder | Pack | Author | Licence |
 | --- | --- | --- | --- |
-| `chars/`, `anims/`, `items/` | KayKit Adventurers 2.0, Character Animations 1.1, Mystery Monthly series 4 to 6, Fantasy Weapons Bits, RPG Tools Bits, Resource Bits | Kay Lousberg ([kaylousberg.com](https://kaylousberg.com)) | CC0 1.0 |
-| `hex/` | KayKit Medieval Hexagon Pack 1.0 | Kay Lousberg | CC0 1.0 |
+| `human/` | Universal Animation Library (mannequin from volume 2, clips from volumes 1 and 2) | Quaternius ([quaternius.com](https://quaternius.com)) | CC0 1.0 |
+| `ph/` | Rocks, shrubs, ferns, grass, stump, dead trunk, cannon, barrels, crate, fire pit | Poly Haven ([polyhaven.com](https://polyhaven.com)) | CC0 1.0 |
+| `hex/` | KayKit Medieval Hexagon Pack 1.0 | Kay Lousberg ([kaylousberg.com](https://kaylousberg.com)) | CC0 1.0 |
 | `city/` | KayKit City Builder Bits 1.0 | Kay Lousberg | CC0 1.0 |
 | `space/` | KayKit Space Base Bits 1.0 | Kay Lousberg | CC0 1.0 |
 | `rts/` | Ultimate Fantasy RTS | Quaternius ([quaternius.com](https://quaternius.com)) | CC0 1.0 |
-| `nature/` | Ultimate Nature Pack, Ultimate Crops Pack | Quaternius | CC0 1.0 |
 | `vehicles/Tank*.glb` | Animated Tanks Pack | Quaternius | CC0 1.0 |
 | `vehicles/Horse*.glb` | Ultimate Animated Animal Pack | Quaternius | CC0 1.0 |
 | `vehicles/Bob.glb`, `vehicles/Spitfire.glb` | Ultimate Spaceships Pack | Quaternius | CC0 1.0 |
 | `vehicles/siege-*.glb` | Castle Kit 2.0 | Kenney ([kenney.nl](https://kenney.nl)) | CC0 1.0 |
 | `vehicles/car.glb` | KayKit Mystery Monthly (Driver) | Kay Lousberg | CC0 1.0 |
 
-Licence texts: `licenses/`. The files were converted to self-contained `.glb` with
+Licence texts: `licenses/`. The pack files were converted to self-contained `.glb` with
 textures capped at 512 px by `tools/assets/stage.sh`, which also lists each source file.
+Poly Haven models were simplified and resized to 512 px with gltf-transform. The human
+mannequin and clips were converted with `tools/assets/ual2.mjs` (see `tools/assets/README.md`).
+Trees, grass and wheat are built in code (`src/render3d/trees.ts`) and textured with the
+ambientCG leaf and bark sets below. Weapons, tools and helmets are procedural (`human.ts`).
 
 ## Ground textures (`public/textures`)
 
@@ -35,3 +39,31 @@ textures capped at 512 px by `tools/assets/stage.sh`, which also lists each sour
 | `pebbles.jpg` | Poly Haven floor_pebbles_01 | CC0 1.0 |
 
 Downscaled to 512 px.
+
+## Surface materials (`public/textures/pbr`)
+
+Colour (`_c`), normal (`_n`) and roughness (`_r`) maps, downscaled to 512 px.
+
+| Files | ambientCG source | Licence |
+| --- | --- | --- |
+| `roof_clay_*` | RoofingTiles006 | CC0 1.0 |
+| `roof_slate_*` | RoofingTiles013A | CC0 1.0 |
+| `thatch_*` | ThatchedRoof001A | CC0 1.0 |
+| `stone_block_*` | Bricks018 | CC0 1.0 |
+| `stone_rubble_*` | Bricks003 | CC0 1.0 |
+| `wood_dark_*` | Planks023A | CC0 1.0 |
+| `wood_planks_*` | Planks012 | CC0 1.0 |
+| `plaster_*` | Plaster005 | CC0 1.0 |
+| `bark_oak_*` | Bark001 | CC0 1.0 |
+| `bark_pine_*` | Bark012 | CC0 1.0 |
+| `metal_painted_*` | Metal032 | CC0 1.0 |
+| `metal_worn_*` | Metal009 | CC0 1.0 |
+| `leaves_broad.*` | LeafSet024 | CC0 1.0 |
+| `leaves_pine.*` | LeafSet019 | CC0 1.0 |
+| `grass_blades.*` | Foliage001 | CC0 1.0 |
+
+## Sky lighting (`public/textures/sky`)
+
+| File | Source | Licence |
+| --- | --- | --- |
+| `day.hdr` | Poly Haven kloofendal_48d_partly_cloudy_puresky (1k) | CC0 1.0 |

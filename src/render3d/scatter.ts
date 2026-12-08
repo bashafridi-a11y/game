@@ -1,17 +1,39 @@
-import { BufferGeometry, Box3, Color, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material } from 'three';
+import {
+  BufferGeometry,
+  Box3,
+  Color,
+  DodecahedronGeometry,
+  IcosahedronGeometry,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  Quaternion,
+  Vector3,
+  type Material,
+} from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { Assets } from './assets';
-import { BERRIES, DECOR, GOLD, STONE, TREES_BROAD, TREES_PINE, WHEAT } from './catalog';
+import { BERRIES, DECOR, GOLD, GRASS, STONE, TREES_BROAD, TREES_PINE, WHEAT } from './catalog';
+import { broadleafTree, grassClump, pineTree, treeMaterials, vegetationMaterials } from './trees';
 
 /**
- * Trees, mines, berry bushes, crops and ground clutter from the model packs,
- * drawn as instanced meshes (one draw call per model part). Rebuilt when the
- * resource layer changes (trees felled, mines emptied, crops growing) or when
- * buildings cover new tiles.
+ * Trees, mines, berry bushes, crops, grass and ground clutter, drawn as
+ * instanced meshes (one draw call per model part). Trees are procedural with
+ * photo bark and leaves; rocks, shrubs and clutter are Poly Haven scans.
+ * Rebuilt when the resource layer changes (trees felled, mines emptied, crops
+ * growing) or when buildings cover new tiles.
  */
+interface Part {
+  geo: BufferGeometry;
+  mat: Material;
+  shadow: boolean;
+}
 interface Proto {
-  parts: Array<{ geo: BufferGeometry; mat: Material }>;
+  parts: Part[];
 }
 
 interface Placement {
@@ -21,6 +43,33 @@ interface Placement {
 }
 
 const UP = new Vector3(0, 1, 0);
+const GOLD_MAT = new MeshStandardMaterial({ color: '#d9a93a', metalness: 1, roughness: 0.32 });
+const BERRY_MAT = new MeshStandardMaterial({ color: '#8e1424', roughness: 0.35, metalness: 0 });
+
+/** Random points on the upper surface of a normalised geometry, for nuggets and berries. */
+function surfacePoints(geo: BufferGeometry, n: number, seed: number, minY: number): Vector3[] {
+  const pos = geo.getAttribute('position');
+  const nrm = geo.getAttribute('normal');
+  const out: Vector3[] = [];
+  for (let k = 0; out.length < n && k < n * 40; k++) {
+    const i = Math.floor(hash2(k, seed, 77) * pos.count);
+    if (nrm && nrm.getY(i) < 0.05) continue;
+    if (pos.getY(i) < minY) continue;
+    out.push(new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+  }
+  return out;
+}
+
+function scatterGems(points: Vector3[], gem: BufferGeometry, size: number, seed: number): BufferGeometry {
+  const list = points.map((p, k) => {
+    const g = gem.clone();
+    const s = size * (0.6 + hash2(k, seed, 3) * 0.8);
+    const axis = new Vector3(hash2(k, 1, seed), 1, hash2(k, 2, seed)).normalize();
+    g.applyMatrix4(new Matrix4().compose(p, new Quaternion().setFromAxisAngle(axis, hash2(k, 3, seed) * 6), new Vector3(s, s * 0.8, s)));
+    return g;
+  });
+  return mergeGeometries(list, false)!;
+}
 
 export class Scatter {
   readonly root = new Object3D();
@@ -36,10 +85,8 @@ export class Scatter {
     this.cropLevel = new Uint8Array(n);
   }
 
-  /** Geometry of a model, normalised to a height (or footprint) and baked into world-free parts. */
-  private proto(name: string): Proto | null {
-    let p = this.protos.get(name);
-    if (p) return p;
+  /** Geometry of a loaded model, normalised to unit height, centred, standing on y = 0. */
+  private loaded(name: string): Proto | null {
     const g = this.assets.gltf(name);
     if (!g) return null;
     const root = g.scene;
@@ -47,26 +94,85 @@ export class Scatter {
     const box = new Box3().setFromObject(root);
     const size = box.getSize(new Vector3());
     const c = box.getCenter(new Vector3());
-    // Unit height, centred, standing on y = 0.
     const k = 1 / Math.max(1e-6, size.y);
     const norm = new Matrix4().makeScale(k, k, k).multiply(new Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
-    const parts: Proto['parts'] = [];
+    const parts: Part[] = [];
+    const shadow = !/grass/.test(name);
     root.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
       const geo = mesh.geometry.clone();
       geo.applyMatrix4(new Matrix4().multiplyMatrices(norm, mesh.matrixWorld));
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      if (mats.length === 1) parts.push({ geo, mat: mats[0] });
-      else for (const gr of geo.groups) {
-        const sub = geo.clone();
-        if (geo.index) sub.setIndex(Array.from(geo.index.array.slice(gr.start, gr.start + gr.count)));
-        else sub.setDrawRange(gr.start, gr.count);
-        sub.clearGroups();
-        parts.push({ geo: sub, mat: mats[gr.materialIndex ?? 0] });
-      }
+      if (mats.length === 1) parts.push({ geo, mat: mats[0], shadow });
+      else
+        for (const gr of geo.groups) {
+          const sub = geo.clone();
+          if (geo.index) sub.setIndex(Array.from(geo.index.array.slice(gr.start, gr.start + gr.count)));
+          else sub.setDrawRange(gr.start, gr.count);
+          sub.clearGroups();
+          parts.push({ geo: sub, mat: mats[gr.materialIndex ?? 0], shadow });
+        }
     });
-    p = { parts };
+    return { parts };
+  }
+
+  private proto(name: string): Proto | null {
+    let p = this.protos.get(name);
+    if (p) return p;
+    const [base, variant] = name.split('#');
+    if (base.startsWith('proc/')) {
+      const [, kind, n] = base.split('/');
+      const i = Number(n);
+      if (kind === 'broad' || kind === 'pine') {
+        const t = kind === 'broad' ? broadleafTree(i + 1) : pineTree(i + 1);
+        const tm = treeMaterials();
+        p = {
+          parts: [
+            { geo: t.trunk, mat: kind === 'broad' ? tm.bark : tm.barkPine, shadow: true },
+            { geo: t.leaves, mat: kind === 'broad' ? tm.leaves : tm.needles, shadow: true },
+          ],
+        };
+      } else if (kind === 'grass') {
+        p = { parts: [{ geo: grassClump(i + 1, 3), mat: vegetationMaterials().grass, shadow: false }] };
+      } else {
+        // Wheat: a dense patch of tall blades, greener while young.
+        const clumps: BufferGeometry[] = [];
+        for (let k = 0; k < 9; k++) {
+          const g = grassClump(i * 17 + k + 3, 2);
+          g.applyMatrix4(new Matrix4().makeTranslation(((k % 3) - 1) * 0.33, 0, (Math.floor(k / 3) - 1) * 0.33));
+          clumps.push(g);
+        }
+        p = { parts: [{ geo: mergeGeometries(clumps)!, mat: vegetationMaterials().wheat[i], shadow: true }] };
+      }
+    } else {
+      const src = this.loaded(base);
+      if (!src) return null;
+      p = { parts: [...src.parts] };
+      if (variant === 'gold') {
+        const pts = surfacePoints(src.parts[0].geo, 26, base.length, 0.12);
+        // Warm the host rock a little so mines read at a glance, then stud it with nuggets.
+        p.parts = p.parts.map((q) => {
+          const m = (q.mat as MeshStandardMaterial).clone();
+          m.color.multiply(new Color(1.12, 1.0, 0.8));
+          return { ...q, mat: m };
+        });
+        p.parts.push({ geo: scatterGems(pts, new DodecahedronGeometry(1, 0), 0.07, 5), mat: GOLD_MAT, shadow: true });
+      } else if (variant === 'grey') {
+        // Scanned desert granite reads orange; cool it to a temperate grey stone.
+        p.parts = p.parts.map((q) => {
+          const m = (q.mat as MeshStandardMaterial).clone();
+          m.onBeforeCompile = (sh) => {
+            sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, 0.3) * vec3(0.95, 0.97, 1.0); }');
+          };
+          m.customProgramCacheKey = () => 'greyrock';
+          return { ...q, mat: m };
+        });
+      } else if (variant === 'berry') {
+        const pts = surfacePoints(src.parts[0].geo, 40, base.length + 9, 0.35);
+        p.parts.push({ geo: scatterGems(pts, new IcosahedronGeometry(1, 1), 0.045, 9), mat: BERRY_MAT, shadow: false });
+      }
+    }
     this.protos.set(name, p);
     return p;
   }
@@ -105,6 +211,13 @@ export class Scatter {
       q.setFromAxisAngle(UP, yaw);
       out.push({ model, m: new Matrix4().compose(new Vector3(x, 0, z), q, new Vector3(h * sx, h, h * sx)), tint });
     };
+    const near = (x: number, y: number, kind: ResourceKind) =>
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+        const xx = x + dx;
+        const yy = y + dy;
+        return xx >= 0 && yy >= 0 && xx < m.width && yy < m.height && m.resource[idx(m, xx, yy)] === kind;
+      });
+    const weight = (forest: boolean) => DECOR.reduce((a, d) => a + (forest ? d[2] : d[3]), 0);
     for (let y = 0; y < m.height; y++) {
       for (let x = 0; x < m.width; x++) {
         const i = idx(m, x, y);
@@ -114,37 +227,39 @@ export class Scatter {
         const h3 = hash2(x, y, 13);
         const jx = (h1 - 0.5) * 0.35;
         const jz = (h2 - 0.5) * 0.35;
-        const tint = 0.86 + hash2(x, y, 15) * 0.26;
+        const tint = 0.85 + hash2(x, y, 15) * 0.3;
         if (r === ResourceKind.Tree) {
           const pine = this.treeKind(x, y) === 'pine';
           const list = pine ? TREES_PINE : TREES_BROAD;
           const model = list[Math.floor(h3 * list.length)];
-          place(model, x + 0.5 + jx, y + 0.5 + jz, (pine ? 1.55 : 1.35) + hash2(x, y, 14) * 0.5, h3 * 6.283, tint);
+          place(model, x + 0.5 + jx, y + 0.5 + jz, (pine ? 2.3 : 1.9) + hash2(x, y, 14) * 0.7, h3 * 6.283, tint);
         } else if (r === ResourceKind.Gold) {
-          place(GOLD[Math.floor(h3 * GOLD.length)], x + 0.5, y + 0.5, 0.5 + h1 * 0.15, h2 * 6.283, 1, 1.25);
+          place(GOLD[Math.floor(h3 * GOLD.length)], x + 0.5, y + 0.5, 0.32 + h1 * 0.1, h2 * 6.283, 1, 1.6);
         } else if (r === ResourceKind.Stone) {
-          place(STONE[Math.floor(h3 * STONE.length)], x + 0.5, y + 0.5, 0.55 + h1 * 0.15, h2 * 6.283, 1, 1.15);
+          place(STONE[Math.floor(h3 * STONE.length)], x + 0.5, y + 0.5, 0.36 + h1 * 0.12, h2 * 6.283, 1, 1.5);
         } else if (r === ResourceKind.Berries) {
-          place(BERRIES[Math.floor(h3 * BERRIES.length)], x + 0.5 + jx * 0.5, y + 0.5 + jz * 0.5, 0.55 + h1 * 0.15, h2 * 6.283, tint);
+          place(BERRIES[Math.floor(h3 * BERRIES.length)], x + 0.5 + jx * 0.5, y + 0.5 + jz * 0.5, 0.42 + h1 * 0.12, h2 * 6.283, tint, 1.3);
         } else if (r === ResourceKind.Crop) {
           const lv = this.cropLevel[i];
           for (let k = 0; k < 4; k++) {
             const ox = (k % 2) * 0.5 + 0.25;
             const oz = Math.floor(k / 2) * 0.5 + 0.25;
-            place(WHEAT[lv], x + ox, y + oz, 0.22 + lv * 0.08, (hash2(x * 2 + k, y, 7) - 0.5) * 0.6, tint);
+            place(WHEAT[lv], x + ox, y + oz, 0.12 + lv * 0.06, hash2(x * 2 + k, y, 7) * 6.283, tint, 3.2 / (1 + lv * 0.5));
           }
         } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i)) {
-          // Ground clutter: tufts, flowers and the odd stump, denser near forests.
-          const nearTree = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-            const xx = x + dx;
-            const yy = y + dy;
-            return xx >= 0 && yy >= 0 && xx < m.width && yy < m.height && m.resource[idx(m, xx, yy)] === ResourceKind.Tree;
-          });
-          const density = nearTree ? 0.45 : 0.16;
-          if (hash2(x, y, 31) < density) {
-            const d = Math.floor(hash2(x, y, 32) * (nearTree ? DECOR.length : 5));
-            const big = DECOR[d].includes('Bush') || DECOR[d].includes('Rock') || DECOR[d].includes('Stump');
-            place(DECOR[d], x + 0.2 + h1 * 0.6, y + 0.2 + h2 * 0.6, big ? 0.28 + h3 * 0.12 : 0.16 + h3 * 0.08, h3 * 6.283, tint);
+          const forest = near(x, y, ResourceKind.Tree);
+          // Dense swaying grass over the whole meadow.
+          const clumps = 6 + Math.floor(hash2(x, y, 41) * 5);
+          for (let k = 0; k < clumps; k++) {
+            const gx = x + hash2(x * 7 + k, y, 42);
+            const gz = y + hash2(x, y * 7 + k, 43);
+            place(GRASS[k % GRASS.length], gx, gz, 0.09 + hash2(k, x, y) * 0.07, hash2(x + k, y, 44) * 6.283, 0.85 + hash2(x, k, y) * 0.3, 1.5);
+          }
+          // Clutter: ferns and stumps near forests, tall grass and the odd rock in the open.
+          if (hash2(x, y, 31) < (forest ? 0.5 : 0.14)) {
+            let pick = hash2(x, y, 32) * weight(forest);
+            const d = DECOR.find((e) => (pick -= forest ? e[2] : e[3]) < 0) ?? DECOR[0];
+            place(d[0], x + 0.2 + h1 * 0.6, y + 0.2 + h2 * 0.6, d[1] * (0.75 + h3 * 0.5), h3 * 6.283, tint);
           }
         }
       }
@@ -164,10 +279,9 @@ export class Scatter {
     for (const [model, list] of byModel) {
       const pr = this.proto(model);
       if (!pr) continue;
-      const small = model.includes('Grass') || model.includes('Flowers') || model.includes('Plant') || model.includes('Wheat');
       for (const part of pr.parts) {
         const im = new InstancedMesh(part.geo, part.mat, list.length);
-        im.castShadow = !small;
+        im.castShadow = part.shadow;
         im.receiveShadow = true;
         list.forEach((p, k) => {
           im.setMatrixAt(k, p.m);

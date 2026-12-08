@@ -42,7 +42,7 @@ export class Assets {
             }
           });
           this.gltfs.set(n, g);
-          if (n.startsWith('anims/')) for (const c of g.animations) this.clips.set(c.name, c);
+          if (n.startsWith('anims/') || n.startsWith('human/')) for (const c of g.animations) this.clips.set(c.name, c);
         } catch (e) {
           console.warn('model failed', n, e);
         }

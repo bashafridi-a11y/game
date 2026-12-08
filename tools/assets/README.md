@@ -1,0 +1,20 @@
+# Asset pipeline
+
+Only CC0 assets. Credit every file in `public/models/CREDITS.md`.
+From the cloud only GitHub is reachable, so packs come from CC0 mirrors on GitHub
+(see `stage.sh`; Poly Haven and ambientCG files come from the `zuujis-cc0` mirrors,
+each with a `MANIFEST.tsv`).
+
+- `stage.sh`: KayKit, Quaternius and Kenney packs to `public/models/<folder>`.
+- Poly Haven models (`public/models/ph`):
+  `gltf-transform weld`, `simplify --ratio 0.25 --error 0.002`, `resize --width 512 --height 512`, `prune`,
+  then `node clean.mjs in.glb out.glb` to drop accessors left orphaned by prune.
+- Humans (`public/models/human`), from the Quaternius Universal Animation Library:
+  - `node ual2.mjs UAL2.glb mannequin.glb "<clip,clip,...>" 0 1` keeps the mesh and the named clips.
+  - The UAL1 clips are converted from `AL_Standard.fbx` with FBX2glTF (npm `fbx2gltf`), then
+    `node ual2.mjs AL_Standard.glb anims2.glb "<clips>" 1 100` drops the mesh and scales
+    pelvis translations by 100 to match the UAL2 skeleton.
+  - The script strips finger, ball, leaf, scale and non-pelvis translation tracks, then resamples,
+    prunes and dedups.
+- Textures (`public/textures/pbr`): ambientCG 1K sets resized to 512 px jpg (`_c` colour,
+  `_n` OpenGL normal, `_r` roughness). Leaf atlases keep alpha as png.

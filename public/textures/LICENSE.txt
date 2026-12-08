@@ -1,3 +1,3 @@
-Ground textures from ambientCG (https://ambientcg.com) and Poly Haven (https://polyhaven.com).
+Ground, surface and leaf textures and the sky HDRI from ambientCG (https://ambientcg.com) and Poly Haven (https://polyhaven.com).
 License: Creative Commons Zero (CC0 1.0 Universal), https://creativecommons.org/publicdomain/zero/1.0/
 See ../models/CREDITS.md for the file list.

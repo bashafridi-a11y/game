@@ -1,39 +1,39 @@
-import { AnimationMixer, Color, Group, LoopOnce, Mesh, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
+import { AnimationMixer, Color, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
+import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
-import { TOOL_MODEL, buildingSpec, clipFor, unitSpec, type Team } from './catalog';
+import { buildingSpec, clipFor, unitSpec, type Team } from './catalog';
+import { makeHuman, makeProp } from './human';
+import { pbrTex, realSurface, surfaceSet } from './pbr';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Anim3, Tool3 } from './units3d';
 
 /**
- * Scene objects built from the model packs: animated units (KayKit characters
- * on a shared skeleton, mounts and vehicles) and buildings with team banners.
+ * Scene objects: animated units (realistic UAL mannequins with outfits and
+ * props, mounts and vehicles) and buildings, all re-skinned with photo PBR
+ * materials (see pbr.ts).
  */
-const FACE_Z = Math.PI / 2;
 
-function tintCopy(root: Object3D, color: string, amount: number): void {
-  if (amount <= 0) return;
-  const team = new Color(color);
+/** Swap every material under `root` for its photo-textured counterpart. */
+function reskin(root: Object3D, mode: 'building' | 'vehicle', era: number, team: Team, color: string): void {
+  const set = surfaceSet(eraStyle(era), team);
   root.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
-    const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
-      const c = m.clone() as Material & { color?: Color };
-      if (c.color) {
-        // Tint the larger, lighter body panels; leave dark details (tracks, glass) alone.
-        const l = c.color.r + c.color.g + c.color.b;
-        if (l > 0.25) c.color.lerp(team, amount);
-      }
-      return c;
-    });
+    const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m: Material) => realSurface(m, mode, set, color));
     mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
   });
 }
+
+/** Props are built along +Y from the grip; this turns them to lie across the closed fist. */
+const GRIP_X = Math.PI / 2;
+const FACE_Z = Math.PI / 2;
 
 export interface ModelUnit {
   root: Group;
   body: Group;
   height: number;
-  update: (anim: Anim3, dt: number, tool: Tool3) => void;
+  update: (anim: Anim3, dt: number, tool: Tool3, carrying?: boolean) => void;
   die: () => void;
 }
 
@@ -51,7 +51,28 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   if (spec.ride) {
     const v = assets.fitted(spec.ride, { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
-    tintCopy(v, color, spec.tint ?? 0);
+    if (spec.ride.includes('Horse')) {
+      // Coat: matte, less saturated, with a fine hair-like normal texture; smooth
+      // normals so the low-poly body reads as a rounded animal, not facets.
+      v.traverse((o) => {
+        const mesh = o as Mesh;
+        if (!mesh.isMesh) return;
+        if (!mesh.geometry.userData.smooth) {
+          const g = mergeVertices(mesh.geometry.clone().deleteAttribute('normal'), 1e-3);
+          g.computeVertexNormals();
+          g.userData.smooth = true;
+          mesh.geometry = g;
+        }
+        const m = (mesh.material as MeshStandardMaterial).clone();
+        const l = (m.color.r + m.color.g + m.color.b) / 3;
+        m.color.lerp(new Color(l, l, l), 0.35).multiplyScalar(l > 0.6 ? 0.72 : 0.85);
+        m.roughness = 0.62;
+        m.normalMap = pbrTex('plaster_n', false);
+        m.normalScale.set(0.4, 0.4);
+        mesh.material = m;
+      });
+    }
+    if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
     v.position.y = hover;
     body.add(v);
     const b = assets.box(spec.ride)!;
@@ -77,36 +98,42 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   let current: AnimationAction | null = null;
   const tools: Partial<Record<Tool3, Object3D>> = {};
   let shownTool: Tool3 = 'none';
-  if (spec.char) {
-    const c = assets.instance('chars/' + spec.char);
-    if (!c) return null;
-    c.scale.setScalar(spec.scale);
+  if (spec.human) {
+    const hum = makeHuman(assets, spec.human.outfit, color, spec.scale);
+    if (!hum) return null;
+    const c = hum.root;
     c.rotation.y = FACE_Z;
     if (spec.ride) {
-      c.position.y = rideTop * (spec.seat ?? 0.55) - 0.12;
-      c.position.x = -0.02;
+      c.position.y = rideTop * (spec.seat ?? 0.6) - spec.scale * 0.2;
+      c.position.x = -0.04;
     }
     body.add(c);
-    const hold = (slot: string, model?: string) => {
-      if (!model) return null;
-      const bone = c.getObjectByName(slot);
-      const item = assets.instance(model);
-      if (bone && item) bone.add(item);
-      return item;
+    const hold = (side: 'R' | 'L', prop?: Parameters<typeof makeProp>[0]) => {
+      if (!prop) return null;
+      const bone = hum.bone(side === 'R' ? 'hand_r' : 'hand_l');
+      if (!bone) return null;
+      const item = makeProp(prop, color);
+      const grip = new Group();
+      grip.add(item);
+      grip.position.set(0, 0.08, side === 'R' ? 0.02 : 0.02);
+      grip.rotation.x = GRIP_X;
+      if (prop === 'bow') grip.rotation.set(0, 0, 0);
+      bone.add(grip);
+      return grip;
     };
-    hold('handslotr', spec.right);
-    hold('handslotl', spec.left);
+    hold('R', spec.human.right);
+    hold('L', spec.human.left);
     if (kind === 'worker') {
-      for (const [t, model] of Object.entries(TOOL_MODEL)) {
-        const item = hold(t === 'basket' ? 'handslotl' : 'handslotr', model);
+      for (const t of ['axe', 'pick', 'hammer', 'basket'] as Tool3[]) {
+        const item = hold(t === 'basket' ? 'L' : 'R', t === 'axe' ? 'axe_tool' : (t as 'pick'));
         if (item) {
           item.visible = false;
-          tools[t as Tool3] = item;
+          tools[t] = item;
         }
       }
     }
     mixer = new AnimationMixer(c);
-    height = Math.max(height, (spec.ride ? c.position.y : 0) + 2.3 * spec.scale);
+    height = Math.max(height, (spec.ride ? c.position.y : 0) + spec.scale);
   }
 
   const play = (name: string, once = false) => {
@@ -144,7 +171,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     root,
     body,
     height,
-    update(anim, dt, tool) {
+    update(anim, dt, tool, carrying = false) {
       const s = dt / 1000;
       if (!dead) {
         if (kind === 'worker' && tool !== shownTool) {
@@ -152,7 +179,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           if (tools[tool]) tools[tool]!.visible = true;
           shownTool = tool;
         }
-        if (spec.char) play(spec.ride ? (anim === 'attack' ? clipFor('attack', spec.grip, tool) : clipFor('ride', spec.grip, tool)) : clipFor(anim, spec.grip, tool));
+        if (spec.human) play(spec.ride ? clipFor('ride', spec.grip, tool) : clipFor(anim, spec.grip, tool, carrying));
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('Horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? 'attack' : 'idle');
         if (hover) body.position.y = Math.sin(performance.now() / 450 + offset * 3) * 0.04;
       }
@@ -165,7 +192,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     },
     die() {
       dead = true;
-      if (spec.char && !spec.ride) play(clipFor('death', spec.grip, 'none'), true);
+      if (spec.human && !spec.ride) play(clipFor('death', spec.grip, 'none'), true);
     },
   };
 }
@@ -182,6 +209,8 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
   const spec = buildingSpec(kind, era, team, variant);
   const model = assets.fitted(spec.model, { footprint: size * spec.fill }, spec.yaw ?? 0);
   if (!model) return null;
+  const teamColor = team === 'blue' ? '#3f6fb0' : '#b0402f';
+  reskin(model, 'building', era, team, teamColor);
   const root = new Group();
   const rise = new Group();
   rise.add(model);
@@ -198,12 +227,14 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
   for (const [name, x, z, s] of spec.props ?? []) {
     const p = assets.fitted(name, { footprint: s });
     if (p) {
+      if (!name.startsWith('ph/')) reskin(p, 'building', era, team, teamColor);
       p.position.set(x * size, 0, z * size);
       rise.add(p);
     }
   }
   const scaffold = kind === 'farm' ? null : assets.fitted('hex/scaffolding', { footprint: size * 0.95 });
   if (scaffold) {
+    reskin(scaffold, 'building', 1, team, teamColor);
     scaffold.visible = false;
     root.add(scaffold);
   }
@@ -211,5 +242,7 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
 }
 
 export function makeRubble(assets: Assets, size: number): Object3D | null {
-  return assets.fitted('hex/destroyed', { footprint: size * 0.9 });
+  const r = assets.fitted('hex/destroyed', { footprint: size * 0.9 });
+  if (r) reskin(r, 'building', 1, 'red', '#6a5a4a');
+  return r;
 }
