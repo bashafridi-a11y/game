@@ -175,3 +175,25 @@ describe('terrain effects', () => {
     expect(hitDamage(s, a, b)).toBeCloseTo(level * HIGH_GROUND);
   });
 });
+
+describe('older saves and reachability', () => {
+  it('older saves without land layers load as flat temperate land', async () => {
+    const { normalizeState } = await import('../src/save/format');
+    const s = createGame(4, 64, { ai: [false, false] });
+    const raw = s.map as unknown as Record<string, unknown>;
+    for (const k of ['elev', 'biome', 'gate', 'type']) delete raw[k];
+    const back = normalizeState(deserialize(serialize(s)));
+    expect(back.map.elev.length).toBe(64 * 64);
+    expect(back.map.gate.every((g) => g === 0)).toBe(true);
+    expect(back.map.type).toBe('greenvale');
+    step(back, []);
+  });
+
+  it('knows when a spot is walled off', async () => {
+    const { canReach } = await import('../src/engine/world');
+    const s = flat();
+    for (let x = 0; x < 64; x++) s.map.terrain[idx(s.map, x, 40)] = Terrain.Cliff;
+    expect(canReach(s, 0, 10.5, 10.5, 20, 30, 21, 31)).toBe(true);
+    expect(canReach(s, 0, 10.5, 10.5, 20, 50, 21, 51)).toBe(false);
+  });
+});

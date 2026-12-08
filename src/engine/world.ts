@@ -70,7 +70,8 @@ export function reachableResource(s: GameState, x: number, y: number): boolean {
 }
 
 /** Nearest resource tile of a given kind within `radius` of (x, y), or null. */
-export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: number, radius: number): [number, number] | null {
+/** With `player`, only tiles that player's unit at (x, y) can walk up to. */
+export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: number, radius: number, player = -1): [number, number] | null {
   let best: [number, number] | null = null;
   let bestD = Infinity;
   const r = Math.ceil(radius);
@@ -82,7 +83,7 @@ export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: 
       const i = idx(s.map, tx, ty);
       if (s.map.resource[i] !== kind || s.map.amount[i] === 0) continue;
       const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
-      if (d < bestD && d <= radius && reachableResource(s, tx, ty)) {
+      if (d < bestD && d <= radius && reachableResource(s, tx, ty) && (player < 0 || canReach(s, player, x, y, tx, ty, tx + 1, ty + 1))) {
         bestD = d;
         best = [tx, ty];
       }
@@ -94,4 +95,68 @@ export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: 
 export function resourceNameAt(s: GameState, x: number, y: number) {
   if (!inBounds(s.map, x, y)) return null;
   return RESOURCE_NAME[s.map.resource[idx(s.map, x, y)] as ResourceKind] ?? null;
+}
+
+/**
+ * Walkable regions for one player (gates open for their owner), labelled by a
+ * 4-way flood fill. Derived data, cached per tick and never stored in the state.
+ */
+const regionCache = new WeakMap<GameState, { tick: number; labels: Map<number, Int32Array> }>();
+
+export function regionLabels(s: GameState, player: number): Int32Array {
+  let c = regionCache.get(s);
+  if (!c || c.tick !== s.tick) {
+    c = { tick: s.tick, labels: new Map() };
+    regionCache.set(s, c);
+  }
+  const hit = c.labels.get(player);
+  if (hit) return hit;
+  const m = s.map;
+  const w = m.width;
+  const n = w * m.height;
+  const lab = new Int32Array(n).fill(-1);
+  const stack: number[] = [];
+  let next = 0;
+  for (let i = 0; i < n; i++) {
+    if (lab[i] >= 0 || !isPassable(m, i % w, (i / w) | 0, player)) continue;
+    lab[i] = next;
+    stack.push(i);
+    while (stack.length) {
+      const cur = stack.pop()!;
+      const x = cur % w;
+      const y = (cur / w) | 0;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (nx < 0 || ny < 0 || nx >= w || ny >= m.height) continue;
+        const j = ny * w + nx;
+        if (lab[j] < 0 && isPassable(m, nx, ny, player)) {
+          lab[j] = next;
+          stack.push(j);
+        }
+      }
+    }
+    next++;
+  }
+  c.labels.set(player, lab);
+  return lab;
+}
+
+/**
+ * Can `player`'s unit standing at (x, y) walk up to the rectangle [x0, x1) × [y0, y1)?
+ * Answers true when unsure (the unit stands on a blocked tile), so callers fall back to A*.
+ */
+export function canReach(s: GameState, player: number, x: number, y: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  const m = s.map;
+  const sx = Math.floor(x);
+  const sy = Math.floor(y);
+  if (!inBounds(m, sx, sy)) return true;
+  const lab = regionLabels(s, player);
+  const r = lab[idx(m, sx, sy)];
+  if (r < 0) return true;
+  for (let ty = y0 - 1; ty <= y1; ty++) {
+    for (let tx = x0 - 1; tx <= x1; tx++) {
+      if (!inBounds(m, tx, ty)) continue;
+      if (lab[idx(m, tx, ty)] === r) return true;
+    }
+  }
+  return false;
 }

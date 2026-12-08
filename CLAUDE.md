@@ -99,6 +99,19 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - AI (`systems/ai.ts`): packs houses into town blocks round its capital (`townLot`), rings it with farms (`farmSpot`), builds towers toward the enemy, one wall arc with a gate from era 2, and rings a raid bell that sends workers into shelter.
 - AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
 
+## Save / load (`src/save`)
+- `format.ts` (pure, tested): a save is `{ magic, version, meta, state: serialize(state), extras }`. Bump
+  `SAVE_VERSION` and add a `MIGRATIONS` step when the layout changes. `normalizeState` fills anything an
+  old save lacks from a fresh `createGame` template, so new plain-data sim state (top-level keys,
+  component tables, player/AI fields, per-entity record fields) is saved and back-filled automatically.
+- UI state that should survive a save (camera, control groups) registers with `registerSaveExtra(key, { save, load })`
+  in `extras.ts`; `load` must accept `undefined` for older saves.
+- `manager.ts`: F5 / Cmd+S quick save, F9 quick load, F10 or the Menu button open the Save/Load screen
+  (pauses the sim), autosave every 3 game minutes into 3 rotating slots. Loading swaps the state into the
+  existing `GameState` object in place (`replaceState`) and calls `onLoaded` so main resets UI memory.
+- `storage.ts`: Tauri app writes `<slot>.sav` + `<slot>.meta.json` under the app data dir via the Rust
+  commands in `src-tauri/src/lib.rs`; the browser uses IndexedDB.
+
 ## Coding conventions
 - TypeScript strict mode, ES modules, no default exports.
 - `const enum` for compact sim enums (`Terrain`, `ResourceKind`).
@@ -159,7 +172,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
    Tauri macOS packaging: config in `src-tauri/`, build on a Mac (see README).
 6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
    Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
-   unit sprites (`render/units.ts`). Not yet: navy, sound, save/load, difficulty levels.
+   unit sprites (`render/units.ts`). Not yet: navy, sound, difficulty levels.
 7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
 8. ✅ CC0 model packs, textured terrain, water and post-processing.
 9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.
