@@ -6,15 +6,15 @@ armies), but **all names, factions, units, art, music and maps are original**.
 Do not copy names, rosters, art or factions from existing games (e.g. Age of
 Empires, Red Alert); use them only as genre inspiration.
 
-Stack: TypeScript, Vite, HTML5 Canvas 2D (procedural pixel art), Vitest.
-Desktop: Tauri (planned for Step 5, macOS Apple Silicon / Universal).
+Stack: TypeScript, Vite, three.js (real-time 3D, procedural low-poly models), Canvas 2D for overlays and the HUD, Vitest.
+Desktop: Tauri (macOS Apple Silicon / Universal).
 
 ## Commands
 - `npm run dev` — dev server on http://localhost:1420 (fixed port for Tauri)
 - `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
 - `npm test` — Vitest unit tests (sim + math; no DOM)
 - `npm run build` — typecheck + production bundle in `dist/`
-- URL params: `?seed=123` map seed, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
+- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
 
 ## Folder structure
 ```
@@ -47,8 +47,8 @@ tests/       Vitest tests (node env, no DOM)
 5. **Eras are data.** Add eras, per-era names and unlocks in
    `entities/eras.ts`; systems look things up by id, never hard-code an era.
    Entity display names come from `eraName(kind, era, fallback)`.
-6. Art is procedural: sprites are drawn once into offscreen canvases with
-   `imageSmoothingEnabled = false`; the renderer only blits.
+6. Art is procedural and original: 3D models are built in code from primitives
+   (`src/render3d`), no imported model or texture files.
 
 ## Isometric math (2:1 diamond, TILE_W = 64, TILE_H = 32)
 World = tile coordinates (floats OK). Tile (0,0) is the top corner of the map;
@@ -88,6 +88,20 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - New sim behaviour gets a Vitest test (determinism + serialization stay green).
 - Verify visual changes in a headless browser (Playwright) before shipping.
 
+## Rendering (real-time 3D)
+- `render3d/world3d.ts` (`Renderer3D`): three.js scene on a WebGL canvas (`#world3d`) under the
+  2D `#world` canvas. Input stays on `#world`. The 2D canvas is a transparent overlay for fog
+  (`render/fog.ts`), water glints, HP bars, projectiles/fires (`render/effects.ts`), strikes and the drag box.
+- `render3d/camera3d.ts`: an orthographic camera at yaw 45°, pitch 30° that matches the 2D
+  projection exactly (`project(x, height, z)` = zoom-1 screen px; tested in `tests/camera3d.test.ts`).
+  So `render/camera.ts`, picking, minimap and overlays need no 3D code. three X = tile x, Z = tile y, Y = up.
+- Models: `kit.ts` (vertex-coloured flat-shaded parts merged into one geometry), `buildings3d.ts`
+  (per kind and era style, origin at footprint centre), `units3d.ts` (rigs with limb pivots animated
+  per `Anim3`; models face +X), `nature.ts` (trees, mines, bushes, crops as InstancedMesh).
+- Ground is one top-down texture from `bakeGround(map, seed, true)`; one sun with PCF soft shadows
+  whose frustum follows the view.
+- Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).
+
 ## Roadmap
 1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
 2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
@@ -99,3 +113,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
    Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
    unit sprites (`render/units.ts`). Not yet: navy, walls/towers, sound, save/load, difficulty levels.
+7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.

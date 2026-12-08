@@ -90,12 +90,15 @@ const FOAM: RGB = [214, 232, 232];
 const SHALLOW: RGB = [64, 146, 166];
 const DEEP: RGB = [24, 66, 120];
 
-export function bakeGround(m: TileMap, seed: number): Ground {
+/** Texels per tile when baking a top-down texture for the 3D renderer. */
+export const TOPDOWN_PX = 32;
+
+export function bakeGround(m: TileMap, seed: number, topDown = false): Ground {
   const w = m.width;
   const h = m.height;
-  const W = (w + h) * HALF_W;
-  const H = (w + h) * HALF_H;
-  const offsetX = h * HALF_W;
+  const W = topDown ? w * TOPDOWN_PX : (w + h) * HALF_W;
+  const H = topDown ? h * TOPDOWN_PX : (w + h) * HALF_H;
+  const offsetX = topDown ? 0 : h * HALF_W;
   const waterV = new Float32Array(w * h);
   const forestV = new Float32Array(w * h);
   const rockV = new Float32Array(w * h);
@@ -137,10 +140,20 @@ export function bakeGround(m: TileMap, seed: number): Ground {
 
   for (let py = 0; py < H; py++) {
     for (let px = 0; px < W; px++) {
-      const sx = px - offsetX;
-      const x = py / TILE_H + sx / TILE_W;
-      const y = py / TILE_H - sx / TILE_W;
+      let x: number;
+      let y: number;
+      if (topDown) {
+        x = (px + 0.5) / TOPDOWN_PX;
+        y = (py + 0.5) / TOPDOWN_PX;
+      } else {
+        const sx = px - offsetX;
+        x = py / TILE_H + sx / TILE_W;
+        y = py / TILE_H - sx / TILE_W;
+      }
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      // Screen-space coordinates keep texture grain upright in either mode.
+      const gx = topDown ? Math.round((x - y) * HALF_W) : px;
+      const gy = topDown ? Math.round((x + y) * HALF_H) : py;
       // Wobble the shoreline with noise so it never follows tile edges.
       const wob = (noise(L1, x * 1.3, y * 1.3) - 0.5) * 0.34 + (noise(L2, x * 3.1, y * 3.1) - 0.5) * 0.12;
       const wf = field(waterV, w, h, x, y) + wob;
@@ -149,7 +162,7 @@ export function bakeGround(m: TileMap, seed: number): Ground {
       const e = 0.35;
       const hx = noise(L3, (x - e) * 0.35, y * 0.35) - noise(L3, (x + e) * 0.35, y * 0.35);
       const hy = noise(L3, x * 0.35, (y - e) * 0.35) - noise(L3, x * 0.35, (y + e) * 0.35);
-      const light = 1 + (hx * 0.9 + hy * 0.35) * 0.6;
+      const light = 1 + (hx * 0.9 + hy * 0.35) * (topDown ? 0.18 : 0.6);
       let col: RGB;
       if (wf >= 0.5) {
         const depth = clamp01(field(deepV, w, h, x, y) * 1.3 + (wf - 0.5) * 0.8);
@@ -174,7 +187,7 @@ export function bakeGround(m: TileMap, seed: number): Ground {
         col = mix(col, GRASS_LIGHT, smooth(0.55, 0.85, p2) * 0.8);
         col = mix(col, GRASS_DRY, smooth(0.62, 0.85, p1) * 0.6);
         // Blade texture: vertical streaks in screen space.
-        const blade = noise(L3, px * 0.9, py * 0.28);
+        const blade = noise(L3, gx * 0.9, gy * 0.28);
         const tone = (blade - 0.5) * 22 + (grain - 0.5) * 12;
         col = [col[0] + tone * 0.6, col[1] + tone, col[2] + tone * 0.4];
         const ff = field(forestV, w, h, x, y);
@@ -202,12 +215,12 @@ export function bakeGround(m: TileMap, seed: number): Ground {
     }
   }
   ctx.putImageData(img, 0, 0);
-  decorate(ctx, m, seed, offsetX);
+  decorate(ctx, m, seed, offsetX, topDown);
   return { canvas: c, offsetX, water };
 }
 
 /** Grass tufts, flowers and pebbles, scattered deterministically per tile. */
-function decorate(ctx: CanvasRenderingContext2D, m: TileMap, seed: number, offsetX: number): void {
+function decorate(ctx: CanvasRenderingContext2D, m: TileMap, seed: number, offsetX: number, topDown: boolean): void {
   const flowers = ['#f4f0e0', '#f2d24c', '#c88ad8', '#e86a5a'];
   for (let y = 0; y < m.height; y++) {
     for (let x = 0; x < m.width; x++) {
@@ -217,8 +230,8 @@ function decorate(ctx: CanvasRenderingContext2D, m: TileMap, seed: number, offse
       for (let k = 0; k < n; k++) {
         const u = hash2(x * 13 + k, y, seed + 11);
         const v = hash2(x, y * 17 + k, seed + 12);
-        const sx = Math.round((x + u - (y + v)) * HALF_W + offsetX);
-        const sy = Math.round((x + u + y + v) * HALF_H);
+        const sx = Math.round(topDown ? (x + u) * TOPDOWN_PX : (x + u - (y + v)) * HALF_W + offsetX);
+        const sy = Math.round(topDown ? (y + v) * TOPDOWN_PX : (x + u + y + v) * HALF_H);
         const kind = hash2(x + k, y - k, seed + 13);
         if (kind < 0.6) {
           // Tuft: a few blades, dark base and a lit tip.

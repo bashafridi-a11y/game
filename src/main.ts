@@ -5,6 +5,7 @@ import { createGame, type EntityId, type GameState } from './engine/state';
 import { step } from './systems';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
+import { Renderer3D } from './render3d/world3d';
 import { Hud } from './ui/hud';
 import { CameraInput } from './ui/input';
 import { Minimap } from './ui/minimap';
@@ -35,7 +36,16 @@ const commands = new CommandQueue();
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud')!;
 const cam = new Camera(state.map.width, state.map.height);
-const renderer = new Renderer(canvas);
+// Real-time 3D by default; ?renderer=2d keeps the pixel-art renderer.
+let renderer: Pick<Renderer, 'render' | 'resize'>;
+if (params.get('renderer') === '2d') renderer = new Renderer(canvas);
+else {
+  const gl = document.createElement('canvas');
+  gl.id = 'world3d';
+  document.body.insertBefore(gl, canvas);
+  canvas.classList.add('overlay');
+  renderer = new Renderer3D(gl, canvas);
+}
 const minimap = new Minimap(state, cam);
 const input = new CameraInput(cam, canvas);
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);

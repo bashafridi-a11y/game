@@ -32,7 +32,7 @@ npm run build
   can shoot at aircraft.
 - **Win:** destroy every enemy building. Lose if all of yours fall.
 
-Useful URL options: `?seed=42` (new map), `?faction=sun` (skip the menu), `?spectate` (watch AI vs AI), `?speed=8`, `?reveal`.
+Useful URL options: `?seed=42` (new map), `?faction=sun` (skip the menu), `?spectate` (watch AI vs AI), `?speed=8`, `?reveal`, `?renderer=2d` (the older pixel-art renderer instead of 3D).
 
 ## macOS app (Tauri)
 On a Mac with Rust (`curl https://sh.rustup.rs -sSf | sh`) and Xcode command line tools:
