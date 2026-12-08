@@ -1,0 +1,409 @@
+import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
+import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
+import { hash2 } from '../engine/rng';
+import type { EntityId, GameState } from '../engine/state';
+import { eraStyle } from '../entities/eras';
+import { KINDS, STRIKE, maxHpOf, type EntityKind } from '../entities/types';
+import { buildingSprite, type BuildingArt } from './buildings';
+import { ALTITUDE, unitSpriteFor, unitSpriteKey } from './units';
+import { MIN_ZOOM, type Camera } from './camera';
+import {
+  berrySprite,
+  goldSprite,
+  grassTile,
+  hearthCampSprite,
+  keepSprite,
+  shoreTile,
+  stoneSprite,
+  cropTile,
+  tileFill,
+  tileOutline,
+  treeSprite,
+  waterTile,
+  type Sprite,
+} from './sprites';
+
+const VARIANTS = 4;
+const WATER_FRAMES = 8;
+
+interface Drawable {
+  depth: number;
+  sprite: Sprite;
+  sx: number;
+  sy: number;
+  selected?: boolean;
+  /** Ground point for the selection ring (zoom-1 screen space). */
+  ringX?: number;
+  ringY?: number;
+  ringR?: number;
+  /** Fraction of the sprite visible from the bottom (construction). */
+  clip?: number;
+  /** Health ratio to draw a bar for. */
+  hp?: number;
+  barY?: number;
+  /** Colour of a carried resource bundle. */
+  carry?: string;
+  alpha?: number;
+}
+
+/**
+ * Draws the world. Reads GameState, never writes it.
+ * The world is rendered at 1:1 pixel scale into a back buffer, which is then
+ * scaled onto the visible canvas with smoothing off: crisp pixel art, no seams.
+ */
+export class Renderer {
+  private ctx: CanvasRenderingContext2D;
+  private back = document.createElement('canvas');
+  private bctx: CanvasRenderingContext2D;
+  private grass: HTMLCanvasElement[] = [];
+  private shore: HTMLCanvasElement[] = [];
+  private water: HTMLCanvasElement[] = [];
+  private trees: Sprite[] = [];
+  private berries: Sprite[] = [];
+  private golds: Sprite[] = [];
+  private stones: Sprite[] = [];
+  private sprites = new Map<string, Sprite>();
+  private okTile = tileFill('rgba(90,220,90,0.35)');
+  private shroud = tileFill('rgba(8,6,4,0.5)');
+  private black = tileFill('#0d0b08');
+  private crops = [0, 1, 2, 3].map((k) => cropTile(k));
+  private badTile = tileFill('rgba(230,60,50,0.4)');
+  private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
+  private time = 0;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext('2d')!;
+    this.bctx = this.back.getContext('2d')!;
+    for (let v = 0; v < VARIANTS; v++) {
+      this.grass.push(grassTile(v));
+      this.shore.push(shoreTile(v));
+      this.trees.push(treeSprite(v));
+      this.berries.push(berrySprite(v));
+      this.golds.push(goldSprite(v));
+      this.stones.push(stoneSprite(v));
+    }
+    for (let f = 0; f < WATER_FRAMES; f++) this.water.push(waterTile(f));
+  }
+
+  resize(cam: Camera): void {
+    const dpr = window.devicePixelRatio || 1;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    cam.viewW = w;
+    cam.viewH = h;
+    // Big enough for the most zoomed-out view.
+    this.back.width = Math.ceil(w / MIN_ZOOM) + 2;
+    this.back.height = Math.ceil(h / MIN_ZOOM) + 2;
+  }
+
+  private cached(key: string, make: () => Sprite): Sprite {
+    let sp = this.sprites.get(key);
+    if (!sp) {
+      sp = make();
+      this.sprites.set(key, sp);
+    }
+    return sp;
+  }
+
+  render(
+    s: GameState,
+    cam: Camera,
+    dtMs: number,
+    hover: { x: number; y: number } | null,
+    selected: Set<EntityId>,
+    interp: { prev: Map<EntityId, { x: number; y: number }>; alpha: number },
+    overlay: {
+      box: { x0: number; y0: number; x1: number; y1: number } | null;
+      marker: { x: number; y: number; age: number } | null;
+      ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
+    },
+    vis: { fog: Uint8Array | null; canSee: (id: EntityId) => boolean },
+  ): void {
+    this.time += dtMs;
+    const bw = Math.ceil(cam.viewW / cam.zoom) + 2;
+    const bh = Math.ceil(cam.viewH / cam.zoom) + 2;
+    // Integer top-left of the view in zoom-1 screen space.
+    const left = Math.floor(cam.x - cam.viewW / 2 / cam.zoom);
+    const top = Math.floor(cam.y - cam.viewH / 2 / cam.zoom);
+    const b = this.bctx;
+    b.imageSmoothingEnabled = false;
+    b.fillStyle = '#0d0b08';
+    b.fillRect(0, 0, bw, bh);
+
+    const m = s.map;
+    // Visible tile range from the four corners of the view.
+    const corners = [
+      [left, top],
+      [left + bw, top],
+      [left, top + bh],
+      [left + bw, top + bh],
+    ].map(([sx, sy]) => ({ x: sy / TILE_H + sx / (HALF_W * 2), y: sy / TILE_H - sx / (HALF_W * 2) }));
+    const minX = Math.max(0, Math.floor(Math.min(...corners.map((c) => c.x))) - 2);
+    const maxX = Math.min(m.width - 1, Math.ceil(Math.max(...corners.map((c) => c.x))) + 1);
+    const minY = Math.max(0, Math.floor(Math.min(...corners.map((c) => c.y))) - 2);
+    const maxY = Math.min(m.height - 1, Math.ceil(Math.max(...corners.map((c) => c.y))) + 1);
+
+    const waterFrame = Math.floor(this.time / 220) % WATER_FRAMES;
+    const drawables: Drawable[] = [];
+
+    // Ground pass.
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const p = worldToScreen(x, y);
+        const dx = p.x - HALF_W - left;
+        const dy = p.y - top;
+        if (dx > bw || dy > bh || dx < -HALF_W * 2 || dy < -TILE_H) continue;
+        const i = idx(m, x, y);
+        if (vis.fog && vis.fog[i] === 0) continue; // unexplored: stays black
+        const v = Math.floor(hash2(x, y, s.seed) * VARIANTS);
+        const t = m.terrain[i];
+        const tile = t === Terrain.Water ? this.water[(waterFrame + ((x + y) & 3)) % WATER_FRAMES] : t === Terrain.Shore ? this.shore[v] : this.grass[v];
+        b.drawImage(tile, dx, dy);
+
+        const r = m.resource[i] as ResourceKind;
+        if (r === ResourceKind.Crop) {
+          b.drawImage(this.crops[Math.min(3, Math.floor((m.amount[i] / 176) * 4))], dx, dy);
+        } else if (r !== ResourceKind.None) {
+          const pool = r === ResourceKind.Tree ? this.trees : r === ResourceKind.Berries ? this.berries : r === ResourceKind.Gold ? this.golds : this.stones;
+          const c = worldToScreen(x + 0.5, y + 0.5);
+          drawables.push({ depth: x + y + 1, sprite: pool[v], sx: c.x, sy: c.y });
+        }
+      }
+    }
+
+    // Entities.
+    const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
+    const shots: Array<[number, number, number, number, number]> = [];
+    for (const id of s.entities) {
+      if (!vis.canSee(id)) continue;
+      const kind = s.c.kind[id];
+      const pos = s.c.position[id];
+      const cb = s.c.combat[id];
+      if (cb && KINDS[kind].attack!.range >= 2) {
+        const age = s.tick - cb.lastShot + interp.alpha;
+        if (age >= 0 && age < 6) {
+          const sx = KINDS[kind].isBuilding ? pos.x + KINDS[kind].size / 2 : pos.x;
+          const sy = KINDS[kind].isBuilding ? pos.y + KINDS[kind].size / 2 : pos.y;
+          shots.push([sx, sy, cb.shotX, cb.shotY, age / 6]);
+        }
+      }
+      const owner = s.players[s.c.owner[id]];
+      const def = KINDS[kind];
+      const style = eraStyle(owner.era);
+      const maxHp = maxHpOf(kind, owner.era, owner.faction);
+      const hpRatio = s.c.health[id] / maxHp;
+      if (def.isBuilding) {
+        let sp: Sprite;
+        if (kind === 'capital' && style === 0) sp = this.cached(`camp|${owner.color}`, () => hearthCampSprite(owner.color));
+        else if (kind === 'capital' && style === 1) sp = this.cached(`keep|${owner.color}`, () => keepSprite(owner.color));
+        else sp = this.cached(`${kind}|${style}|${owner.color}`, () => buildingSprite(kind as BuildingArt, style, owner.color, def.size));
+        const c = worldToScreen(pos.x, pos.y);
+        const mid = worldToScreen(pos.x + def.size / 2, pos.y + def.size / 2);
+        const cons = s.c.construction[id];
+        drawables.push({
+          depth: pos.x + pos.y + def.size, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id),
+          ringX: mid.x, ringY: mid.y, ringR: def.size * HALF_W * 0.95,
+          clip: cons !== undefined ? 0.25 + 0.75 * cons : undefined,
+          hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
+          barY: c.y - 14,
+        });
+      } else {
+        const sp = this.cached(`u|${unitSpriteKey(kind, style, owner.era, owner.faction)}|${owner.color}`, () => unitSpriteFor(kind, owner.color, style, owner.era, owner.faction));
+        const fly = def.flying ? ALTITUDE : 0;
+        const pr = interp.prev.get(id);
+        const ix = pr ? pr.x + (pos.x - pr.x) * interp.alpha : pos.x;
+        const iy = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
+        const c = worldToScreen(ix, iy);
+        const w = s.c.worker[id];
+        // Working units bob gently.
+        const bob = w && w.phase === 'work' && w.task !== 'idle' ? (Math.floor(this.time / 180 + id) % 2) : 0;
+        drawables.push({
+          depth: fly ? 1e6 + ix + iy : ix + iy, sprite: sp, sx: c.x, sy: c.y + bob, selected: selected.has(id),
+          hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
+          carry: w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined,
+          barY: c.y - 30 - fly - (sp.ay > 28 ? 6 : 0),
+        });
+      }
+    }
+
+    // Placement ghost.
+    if (overlay.ghost) {
+      const g = overlay.ghost;
+      const def = KINDS[g.kind];
+      const owner = s.players[g.player];
+      const style = eraStyle(owner.era);
+      const sp = this.cached(`${g.kind}|${style}|${owner.color}`, () => buildingSprite(g.kind as BuildingArt, style, owner.color, def.size));
+      const c = worldToScreen(g.x, g.y);
+      drawables.push({ depth: 1e9, sprite: sp, sx: c.x, sy: c.y, alpha: 0.45 });
+    }
+
+    // Move-order marker: shrinking diamond on the ground.
+    if (overlay.marker && overlay.marker.age < 600) {
+      const mk = worldToScreen(overlay.marker.x, overlay.marker.y);
+      const k = 1 - overlay.marker.age / 600;
+      b.strokeStyle = `rgba(120,255,120,${k})`;
+      b.lineWidth = 1;
+      b.beginPath();
+      const r = 4 + 8 * k;
+      b.moveTo(mk.x - left, mk.y - top - r / 2);
+      b.lineTo(mk.x - left + r, mk.y - top);
+      b.lineTo(mk.x - left, mk.y - top + r / 2);
+      b.lineTo(mk.x - left - r, mk.y - top);
+      b.closePath();
+      b.stroke();
+    }
+
+    // Hover cursor sits on the ground, under objects.
+    if (hover && inBounds(m, hover.x, hover.y)) {
+      const p = worldToScreen(hover.x, hover.y);
+      b.drawImage(this.hoverCursor, p.x - HALF_W - left, p.y - top);
+    }
+
+    drawables.sort((a, c) => a.depth - c.depth || a.sx - c.sx);
+    for (const d of drawables) {
+      const x = Math.round(d.sx - d.sprite.ax - left);
+      const y = Math.round(d.sy - d.sprite.ay - top);
+      if (x > bw || y > bh || x + d.sprite.canvas.width < 0 || y + d.sprite.canvas.height < 0) continue;
+      if (d.selected) {
+        b.strokeStyle = '#f5e7a1';
+        b.lineWidth = 1;
+        b.beginPath();
+        const rx = d.ringR ?? 7;
+        b.ellipse(Math.round((d.ringX ?? d.sx) - left) + 0.5, Math.round((d.ringY ?? d.sy) - top) + 0.5, rx, rx / 2, 0, 0, Math.PI * 2);
+        b.stroke();
+      }
+      if (d.alpha !== undefined) b.globalAlpha = d.alpha;
+      if (d.clip !== undefined) {
+        // Under construction: the building rises from its footprint.
+        const h = d.sprite.canvas.height;
+        const visible = Math.round(h * d.clip);
+        b.drawImage(d.sprite.canvas, 0, h - visible, d.sprite.canvas.width, visible, x, y + h - visible, d.sprite.canvas.width, visible);
+// (the footprint ground shows the site)
+      } else b.drawImage(d.sprite.canvas, x, y);
+      b.globalAlpha = 1;
+      if (d.carry) {
+        b.fillStyle = '#1a1410';
+        b.fillRect(Math.round(d.sx - left) + 2, Math.round(d.sy - top) - 17, 5, 5);
+        b.fillStyle = d.carry;
+        b.fillRect(Math.round(d.sx - left) + 3, Math.round(d.sy - top) - 16, 3, 3);
+      }
+      if (d.hp !== undefined) {
+        const w = d.ringR ? Math.min(60, d.ringR) : 16;
+        const bx = Math.round((d.ringX ?? d.sx) - left - w / 2);
+        const by = Math.round((d.barY ?? d.sy - 30) - top);
+        b.fillStyle = '#1a0806';
+        b.fillRect(bx - 1, by - 1, w + 2, 4);
+        b.fillStyle = d.hp > 0.5 ? '#5ad040' : d.hp > 0.25 ? '#e0c030' : '#e04030';
+        b.fillRect(bx, by, Math.max(1, Math.round(w * d.hp)), 2);
+      }
+    }
+
+    // Projectiles: short arcing darts from shooter to target.
+    for (const [x0, y0, x1, y1, t] of shots) {
+      const a = worldToScreen(x0, y0);
+      const c = worldToScreen(x1, y1);
+      const x = a.x + (c.x - a.x) * t - left;
+      const y = a.y + (c.y - a.y) * t - top - 14 - Math.sin(t * Math.PI) * 18;
+      const dx = (c.x - a.x) * 0.06;
+      const dy = (c.y - a.y) * 0.06;
+      b.strokeStyle = '#f4ecd0';
+      b.lineWidth = 1;
+      b.beginPath();
+      b.moveTo(Math.round(x - dx) + 0.5, Math.round(y - dy) + 0.5);
+      b.lineTo(Math.round(x) + 0.5, Math.round(y) + 0.5);
+      b.stroke();
+    }
+
+    // Shroud: explored-but-not-visible ground is dimmed.
+    if (vis.fog) {
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const f = vis.fog[idx(m, x, y)];
+          if (f === 2) continue;
+          const p = worldToScreen(x, y);
+          b.drawImage(f === 1 ? this.shroud : this.black, p.x - HALF_W - left, p.y - top);
+        }
+      }
+    }
+
+    // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.
+    const R = STRIKE.radius;
+    for (const k of s.strikes) {
+      const c = worldToScreen(k.x, k.y);
+      const pulse = 0.5 + 0.5 * Math.sin(this.time / 90);
+      b.strokeStyle = `rgba(255,60,40,${0.5 + 0.5 * pulse})`;
+      b.lineWidth = 1;
+      b.beginPath();
+      b.ellipse(Math.round(c.x - left) + 0.5, Math.round(c.y - top) + 0.5, R * HALF_W, (R * HALF_W) / 2, 0, 0, Math.PI * 2);
+      b.stroke();
+      b.beginPath();
+      b.moveTo(c.x - left - 6, c.y - top);
+      b.lineTo(c.x - left + 6, c.y - top);
+      b.moveTo(c.x - left, c.y - top - 3);
+      b.lineTo(c.x - left, c.y - top + 3);
+      b.stroke();
+    }
+    for (const k of s.blasts) {
+      const t = Math.min(1, (s.tick - k.impact + interp.alpha) / 60);
+      const c = worldToScreen(k.x, k.y);
+      const cx = c.x - left;
+      const cy = c.y - top;
+      const rr = R * HALF_W * (0.3 + 1.2 * t);
+      b.fillStyle = `rgba(255,${Math.round(220 - 160 * t)},60,${0.85 * (1 - t)})`;
+      b.beginPath();
+      b.ellipse(cx, cy, rr, rr / 2, 0, 0, Math.PI * 2);
+      b.fill();
+      // Mushroom column.
+      const h = 70 * Math.min(1, t * 3);
+      b.fillStyle = `rgba(90,80,70,${0.8 * (1 - t)})`;
+      b.fillRect(Math.round(cx - 6), Math.round(cy - h), 12, Math.round(h));
+      b.beginPath();
+      b.ellipse(cx, cy - h, 22 * (0.5 + t), 12 * (0.5 + t), 0, 0, Math.PI * 2);
+      b.fill();
+      b.fillStyle = `rgba(255,240,180,${1 - t})`;
+      b.beginPath();
+      b.ellipse(cx, cy - 4, 10 * (1 - t) + 2, 5 * (1 - t) + 1, 0, 0, Math.PI * 2);
+      b.fill();
+    }
+
+    // Placement ghost footprint, drawn over everything so it is always readable.
+    if (overlay.ghost) {
+      const g = overlay.ghost;
+      const size = KINDS[g.kind].size;
+      for (let ty = g.y; ty < g.y + size; ty++) {
+        for (let tx = g.x; tx < g.x + size; tx++) {
+          const p = worldToScreen(tx, ty);
+          b.drawImage(g.valid ? this.okTile : this.badTile, p.x - HALF_W - left, p.y - top);
+        }
+      }
+    }
+
+    // Blit back buffer to the screen, scaled, sub-pixel offset preserved.
+    const dpr = window.devicePixelRatio || 1;
+    const ctx = this.ctx;
+    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0d0b08';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const fracX = cam.x - cam.viewW / 2 / cam.zoom - left;
+    const fracY = cam.y - cam.viewH / 2 / cam.zoom - top;
+    const scale = cam.zoom * dpr;
+    ctx.drawImage(this.back, 0, 0, bw, bh, -fracX * scale, -fracY * scale, bw * scale, bh * scale);
+
+    // Drag-select box in screen space.
+    if (overlay.box) {
+      const { x0, y0, x1, y1 } = overlay.box;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = 'rgba(255,245,200,0.08)';
+      ctx.strokeStyle = '#f5e7a1';
+      ctx.lineWidth = 1;
+      const x = Math.min(x0, x1) + 0.5;
+      const y = Math.min(y0, y1) + 0.5;
+      ctx.fillRect(x, y, Math.abs(x1 - x0), Math.abs(y1 - y0));
+      ctx.strokeRect(x, y, Math.abs(x1 - x0), Math.abs(y1 - y0));
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+  }
+}

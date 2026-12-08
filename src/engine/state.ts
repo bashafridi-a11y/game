@@ -1,0 +1,331 @@
+import type { EntityKind, ProductionItem } from '../entities/types';
+import { KINDS, kindDef, maxHpOf } from '../entities/types';
+import { FACTIONS } from '../entities/factions';
+import { createRng, type RngState } from './rng';
+import { generateMap, idx, inBounds, type StartSpot, type TileMap } from './map';
+
+/**
+ * Centralised, serializable game state. Plain data only: no classes, no
+ * functions, no DOM or render objects. Entities use a struct-of-records ECS:
+ * an entity is an integer id; each component lives in its own record.
+ */
+export type EntityId = number;
+
+export interface Position {
+  /** World tile coordinates (float). For buildings: the footprint's top tile. */
+  x: number;
+  y: number;
+}
+
+export interface Resources {
+  wood: number;
+  food: number;
+  gold: number;
+  stone: number;
+}
+
+export interface Player {
+  id: number;
+  name: string;
+  color: string;
+  resources: Resources;
+  /** Index into ERAS. */
+  era: number;
+  /** Controlled by the computer. */
+  ai: boolean;
+  defeated: boolean;
+  /** FactionDef id. */
+  faction: string;
+}
+
+/** A pending or recent superweapon strike. */
+export interface Strike {
+  player: number;
+  x: number;
+  y: number;
+  /** Tick of impact. */
+  impact: number;
+}
+
+export interface Message {
+  tick: number;
+  /** Speaking player (-1 = system). */
+  from: number;
+  /** Audience: a player id, or -1 for everyone. */
+  to: number;
+  text: string;
+}
+
+/** Movement order in progress: flat list of world waypoints [x0, y0, x1, y1, ...]. */
+export interface Mover {
+  path: number[];
+  goalX: number;
+  goalY: number;
+  /** Tick at which to recompute the path if blocked. */
+  stuckTicks: number;
+}
+
+export type ResourceName = 'wood' | 'food' | 'gold' | 'stone';
+
+/** Worker job state machine. */
+export interface WorkerJob {
+  task: 'idle' | 'gather' | 'build';
+  /** gather: toRes -> work -> toDrop -> toRes ...; build: toSite -> work. */
+  phase: 'toRes' | 'work' | 'toDrop' | 'toSite';
+  resX: number;
+  resY: number;
+  /** ResourceKind being gathered (kept after the tile is depleted). */
+  resKind: number;
+  carryKind: ResourceName | null;
+  carry: number;
+  /** Fractional progress toward the next unit of resource. */
+  work: number;
+  buildId: EntityId;
+  /** Ticks without progress toward the current target; gives up when high. */
+  stuck: number;
+}
+
+export interface Production {
+  queue: ProductionItem[];
+  /** Seconds spent on queue[0]. */
+  progress: number;
+  /** Charged strikes waiting to be launched (silos). */
+  ready: number;
+  rallyX: number;
+  rallyY: number;
+}
+
+export interface Combat {
+  /** Current target entity, 0 if none. */
+  target: EntityId;
+  /** Ticks until the next attack is ready. */
+  cooldown: number;
+  /** Attack-move destination (-1 = none). */
+  amX: number;
+  amY: number;
+  /** Ignore enemies until the current move finishes. */
+  passive: boolean;
+  /** Target was ordered by the player (chase further, never auto-switch). */
+  forced: boolean;
+  /** Tick of the last attack and where it landed (for projectile visuals). */
+  lastShot: number;
+  shotX: number;
+  shotY: number;
+  /** Ticks until the chase path is refreshed. */
+  repath: number;
+}
+
+export interface AiState {
+  waves: number;
+  nextAttack: number;
+  /** Gather split tweak per think, for variety. */
+  thinkCount: number;
+  /** Tick of the last complaint about a lost building. */
+  lastGrumble: number;
+  /** Has the commander introduced themselves. */
+  greeted: boolean;
+}
+
+export interface Components {
+  kind: Record<EntityId, EntityKind>;
+  owner: Record<EntityId, number>;
+  position: Record<EntityId, Position>;
+  health: Record<EntityId, number>;
+  mover: Record<EntityId, Mover>;
+  worker: Record<EntityId, WorkerJob>;
+  production: Record<EntityId, Production>;
+  /** Present while a building is a construction site: 0..1 complete. */
+  construction: Record<EntityId, number>;
+  combat: Record<EntityId, Combat>;
+}
+
+export interface GameState {
+  tick: number;
+  seed: number;
+  rng: RngState;
+  map: TileMap;
+  players: Player[];
+  nextId: EntityId;
+  entities: EntityId[];
+  c: Components;
+  /** Per player: 0 unexplored, 1 explored (shrouded), 2 visible. */
+  fog: Uint8Array[];
+  ai: Record<number, AiState>;
+  /** Winning player id, -1 while the game is running. */
+  winner: number;
+  strikes: Strike[];
+  /** Impacts in the last few seconds, for effects. */
+  blasts: Strike[];
+  messages: Message[];
+}
+
+/** Post a chat/announcement line (kept short; UI shows recent ones). */
+export function say(s: GameState, from: number, to: number, text: string): void {
+  s.messages.push({ tick: s.tick, from, to, text });
+  if (s.messages.length > 30) s.messages.shift();
+}
+
+export function factionIdOf(s: GameState, id: EntityId): string {
+  return s.players[s.c.owner[id]]?.faction ?? '';
+}
+
+/** Stats of an entity, including its owner's faction patches. */
+export function defOf(s: GameState, id: EntityId) {
+  return kindDef(s.c.kind[id], factionIdOf(s, id));
+}
+
+export const SIM_HZ = 20;
+export const SIM_DT_MS = 1000 / SIM_HZ;
+export const SIM_DT = 1 / SIM_HZ;
+
+export function alive(s: GameState, id: EntityId): boolean {
+  return s.c.kind[id] !== undefined;
+}
+
+export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, y: number): EntityId {
+  const id = s.nextId++;
+  s.entities.push(id);
+  s.c.kind[id] = kind;
+  s.c.owner[id] = owner;
+  s.c.position[id] = { x, y };
+  const def = KINDS[kind];
+  s.c.health[id] = maxHpOf(kind, s.players[owner]?.era ?? 0, s.players[owner]?.faction ?? '');
+  if (def.isBuilding) setOccupancy(s, id, id);
+  if (def.trains) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
+  if (def.attack) s.c.combat[id] = { target: 0, cooldown: 0, amX: -1, amY: -1, passive: false, forced: false, lastShot: -999, shotX: 0, shotY: 0, repath: 0 };
+  if (kind === 'worker') s.c.worker[id] = { task: 'idle', phase: 'toRes', resX: -1, resY: -1, resKind: 0, carryKind: null, carry: 0, work: 0, buildId: 0, stuck: 0 };
+  return id;
+}
+
+/** Mark (or clear with value 0) a building's footprint in the occupancy grid. */
+export function setOccupancy(s: GameState, id: EntityId, value: number): void {
+  const p = s.c.position[id];
+  const size = KINDS[s.c.kind[id]].size;
+  for (let y = p.y; y < p.y + size; y++) {
+    for (let x = p.x; x < p.x + size; x++) {
+      if (inBounds(s.map, x, y)) s.map.occupant[idx(s.map, x, y)] = value;
+    }
+  }
+}
+
+export function removeEntity(s: GameState, id: EntityId): void {
+  if (!alive(s, id)) return;
+  if (KINDS[s.c.kind[id]].isBuilding) setOccupancy(s, id, 0);
+  const comps = s.c as unknown as Record<string, Record<number, unknown>>;
+  for (const k of Object.keys(comps)) delete comps[k][id];
+  const i = s.entities.indexOf(id);
+  if (i >= 0) s.entities.splice(i, 1);
+}
+
+/** Population including units still queued in production (so queues respect the cap). */
+export function populationWithQueued(s: GameState, player: number): number {
+  let n = populationOf(s, player).current;
+  for (const id of s.entities) {
+    if (s.c.owner[id] !== player) continue;
+    const pr = s.c.production[id];
+    if (pr) for (const q of pr.queue) if (q !== 'advance' && q !== 'strike') n += KINDS[q].pop;
+  }
+  return n;
+}
+
+export function populationOf(s: GameState, player: number): { current: number; max: number } {
+  let current = 0;
+  let max = 0;
+  for (const id of s.entities) {
+    if (s.c.owner[id] !== player) continue;
+    const def = KINDS[s.c.kind[id]];
+    current += def.pop;
+    if (s.c.construction[id] === undefined) max += def.popCap;
+  }
+  return { current, max: Math.min(max, 200) };
+}
+
+export interface GameOptions {
+  /** Which players the computer controls (default: player 1). */
+  ai?: boolean[];
+  /** Faction ids per player (default: picked from the seed). */
+  factions?: string[];
+}
+
+export function createGame(seed: number, size = 64, opts: GameOptions = {}): GameState {
+  const ai = opts.ai ?? [false, true];
+  const f0 = FACTIONS[seed % FACTIONS.length].id;
+  const f1 = FACTIONS[(seed + 1 + (seed >> 3)) % FACTIONS.length].id;
+  const factions = opts.factions ?? [f0, f1 === f0 ? FACTIONS[(FACTIONS.findIndex((f) => f.id === f0) + 1) % FACTIONS.length].id : f1];
+  const starts: StartSpot[] = [
+    { x: 14, y: 14 },
+    { x: size - 15, y: size - 15 },
+  ];
+  const s: GameState = {
+    tick: 0,
+    seed,
+    rng: createRng(seed),
+    map: generateMap(size, size, seed, starts),
+    players: [
+      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0] },
+      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1] },
+    ],
+    nextId: 1,
+    entities: [],
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {} },
+    fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
+    ai: {},
+    winner: -1,
+    strikes: [],
+    blasts: [],
+    messages: [],
+  };
+  s.players.forEach((p) => {
+    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: 20 * 60 * 6, thinkCount: 0, lastGrumble: -1e9, greeted: false };
+  });
+  starts.forEach((st, p) => {
+    spawn(s, 'capital', p, st.x - 1, st.y - 1);
+    spawn(s, 'worker', p, st.x + 2.5, st.y + 0.5);
+    spawn(s, 'worker', p, st.x + 0.5, st.y + 2.5);
+    spawn(s, 'worker', p, st.x + 2.5, st.y + 2.5);
+  });
+  revealAll(s);
+  return s;
+}
+
+const TYPED: Record<string, { from(a: number[]): ArrayBufferView }> = {
+  Uint8Array,
+  Uint16Array,
+  Int32Array,
+  Float32Array,
+};
+
+/** Round-trip safe serialization (typed arrays encoded as plain arrays). */
+export function serialize(s: GameState): string {
+  return JSON.stringify(s, (_k, v) => (ArrayBuffer.isView(v) ? { __ta: v.constructor.name, d: Array.from(v as Uint8Array) } : v));
+}
+
+export function deserialize(json: string): GameState {
+  return JSON.parse(json, (_k, v) => {
+    if (v && typeof v === 'object' && '__ta' in v) return TYPED[v.__ta].from(v.d);
+    return v;
+  });
+}
+
+/** Mark what each player can currently see (used at start; fogSystem keeps it updated). */
+export function revealAll(s: GameState): void {
+  const m = s.map;
+  for (const f of s.fog) for (let i = 0; i < f.length; i++) if (f[i] === 2) f[i] = 1;
+  for (const id of s.entities) {
+    const f = s.fog[s.c.owner[id]];
+    if (!f) continue;
+    const def = defOf(s, id);
+    const p = s.c.position[id];
+    const cx = p.x + (def.isBuilding ? def.size / 2 : 0);
+    const cy = p.y + (def.isBuilding ? def.size / 2 : 0);
+    const r = def.sight + (def.isBuilding ? def.size / 2 : 0);
+    const r2 = r * r;
+    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(m.height - 1, Math.ceil(cy + r)); y++) {
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(m.width - 1, Math.ceil(cx + r)); x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        if (dx * dx + dy * dy <= r2) f[y * m.width + x] = 2;
+      }
+    }
+  }
+}

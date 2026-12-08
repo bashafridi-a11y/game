@@ -1,0 +1,38 @@
+import type { Command } from '../engine/commands';
+import type { GameState } from '../engine/state';
+import { aiSystem } from './ai';
+import { combatSystem, strikeSystem } from './combat';
+import { commandSystem } from './commands';
+import { economySystem } from './economy';
+import { fogSystem } from './fog';
+import { movementSystem } from './movement';
+import { productionSystem } from './production';
+import { victorySystem } from './victory';
+
+/**
+ * Systems advance one aspect of the state by exactly one fixed tick, in a
+ * fixed order. They must not read wall-clock time, Math.random, or anything
+ * from src/render or src/ui.
+ */
+export type System = (s: GameState, cmds: Command[]) => void;
+
+export { applyCommand, commandSystem } from './commands';
+
+export const SYSTEMS: System[] = [
+  commandSystem,
+  (s) => aiSystem(s),
+  (s) => economySystem(s),
+  (s) => productionSystem(s),
+  (s) => combatSystem(s),
+  (s) => strikeSystem(s),
+  (s) => movementSystem(s),
+  (s) => fogSystem(s),
+  (s) => victorySystem(s),
+];
+
+/** Advance the simulation by one fixed tick. */
+export function step(s: GameState, cmds: Command[]): void {
+  if (s.winner >= 0) return; // game over: the world freezes
+  for (const sys of SYSTEMS) sys(s, cmds);
+  s.tick++;
+}

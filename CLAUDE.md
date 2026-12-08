@@ -1,0 +1,101 @@
+# Epochs — project rules for Claude
+
+An original isometric real-time strategy game for macOS that spans eras from
+the Stone Age to the Nuclear Era. Classic-RTS genre (economy, base building,
+armies), but **all names, factions, units, art, music and maps are original**.
+Do not copy names, rosters, art or factions from existing games (e.g. Age of
+Empires, Red Alert); use them only as genre inspiration.
+
+Stack: TypeScript, Vite, HTML5 Canvas 2D (procedural pixel art), Vitest.
+Desktop: Tauri (planned for Step 5, macOS Apple Silicon / Universal).
+
+## Commands
+- `npm run dev` — dev server on http://localhost:1420 (fixed port for Tauri)
+- `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
+- `npm test` — Vitest unit tests (sim + math; no DOM)
+- `npm run build` — typecheck + production bundle in `dist/`
+- URL params: `?seed=123` map seed, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
+
+## Folder structure
+```
+src/
+  engine/    core sim plumbing: iso math, seeded RNG, map gen, GameState, commands, fixed-step loop
+  systems/   simulation systems; `step(state, commands)` advances exactly one tick
+  entities/  static data: entity kinds/stats (types.ts), eras (eras.ts)
+  render/    Canvas renderer, camera, procedural sprite generator, palette
+  ui/        DOM HUD, minimap, input, procedural HUD textures/icons
+  main.ts    wiring only: creates state, renderer, HUD, input; starts the loop
+tests/       Vitest tests (node env, no DOM)
+```
+
+## Architecture rules (do not break)
+1. **Simulation is decoupled from rendering.** The sim runs at a fixed
+   **20 ticks/sec** (`SIM_HZ`, `SIM_DT_MS` in `engine/state.ts`), driven by the
+   accumulator in `engine/loop.ts`. Rendering runs on `requestAnimationFrame`
+   and gets an interpolation `alpha`.
+2. **Determinism.** Code under `src/engine`, `src/systems`, `src/entities` must
+   never use `Math.random`, `Date`, `performance.now`, DOM, or anything from
+   `src/render` / `src/ui`. Randomness comes from `engine/rng.ts` (seeded,
+   state stored in `GameState.rng`).
+3. **State is plain, serializable data.** `GameState` holds only plain objects,
+   arrays and typed arrays: no classes, closures, or canvas objects.
+   Entities are integer ids; components live in `state.c.<component>[id]`
+   (struct-of-records ECS). `serialize`/`deserialize` must round-trip (tested).
+4. **Input reaches the sim only as `Command`s** (`engine/commands.ts`), queued
+   by UI and drained at the start of each tick. Render/UI code reads state but
+   never writes it. Selection, hover and camera are UI state, not sim state.
+5. **Eras are data.** Add eras, per-era names and unlocks in
+   `entities/eras.ts`; systems look things up by id, never hard-code an era.
+   Entity display names come from `eraName(kind, era, fallback)`.
+6. Art is procedural: sprites are drawn once into offscreen canvases with
+   `imageSmoothingEnabled = false`; the renderer only blits.
+
+## Isometric math (2:1 diamond, TILE_W = 64, TILE_H = 32)
+World = tile coordinates (floats OK). Tile (0,0) is the top corner of the map;
++x runs down-right on screen, +y runs down-left.
+```
+screenX = (x - y) * TILE_W / 2        x = screenY / TILE_H + screenX / TILE_W
+screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
+```
+- `worldToScreen(x, y)` gives the tile's **top corner**; a tile's centre is `(x+0.5, y+0.5)`.
+- Painter's order: sort by depth `x + y` (buildings use their front edge,
+  `pos.x + pos.y + size`), ties by screen x.
+- A tile canvas is drawn at `(screenX - TILE_W/2, screenY)`.
+- Camera (`render/camera.ts`) stores the view centre in zoom-1 screen pixels;
+  `viewToScreen(vx, vy) = ((vx - viewW/2) / zoom + cam.x, (vy - viewH/2) / zoom + cam.y)`.
+- The renderer draws the world 1:1 into a back buffer, then scales it to the
+  screen with smoothing off (crisp pixels, no seams between tiles).
+- Minimap uses the same projection scaled by `a = size / (2 * mapWidth)`.
+
+## Gameplay data (Step 4)
+- Kinds and stats: `entities/types.ts` (`KINDS`). Unit HP/damage scale by era (`eraScale`).
+- Per-era display names and art style buckets: `entities/eras.ts` (`eraStyle`: 0 primitive, 1 classic, 2 modern).
+- Gather rates and carry cap: `engine/resources.ts`. World queries (placement, drop sites, nearest resource): `engine/world.ts`.
+- Commands: move, stop, gather, build, help, train, cancel, rally, attack, attackMove, strike (`engine/commands.ts`, applied in `systems/commands.ts`).
+- HUD hotkeys avoid WASD: buttons use Q E R T G Z C V by position, F attack-move, L launch strike, X cancel, H stop, Esc cancels placement / clears selection.
+- **Unlocks:** `KindDef.minEra`; check with `unlocked(kind, era)`; `blockReason()` in `systems/production.ts` is the single source of truth for whether an item can be queued (the HUD shows its text).
+- **Factions** (`entities/factions.ts`): economic multipliers plus per-kind stat patches (unique unit, hero). Always read stats through `kindDef(kind, faction)` / `defOf(s, id)`, costs through `costOf`/`itemCost`, names through `displayName(kind, era, faction)`. Never index `KINDS` for a player-owned entity's stats.
+- **Counters:** `COUNTERS[attackerRole][targetRole]` multiplier in `entities/types.ts`; `vsBuildings`, `antiAir`, `flying`, `heal`, `regen`, `maxOne` flags on `KindDef`.
+- **Strikes:** silos queue `'strike'` to charge `production.ready`; the `strike` command spends one and adds a pending `Strike` that lands after `STRIKE.warnTicks` (`strikeSystem` in `systems/combat.ts`).
+- **Commander chatter:** `say(s, from, to, text)` appends to `s.messages` (to = -1 means everyone). AI taunts live in the faction data; keep them campy and original.
+- Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
+- AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
+
+## Coding conventions
+- TypeScript strict mode, ES modules, no default exports.
+- `const enum` for compact sim enums (`Terrain`, `ResourceKind`).
+- Keep files focused; one system per function in `src/systems`.
+- New sim behaviour gets a Vitest test (determinism + serialization stay green).
+- Verify visual changes in a headless browser (Playwright) before shipping.
+
+## Roadmap
+1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
+2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
+3. ✅ Selection box, right-click move, A* pathfinding (`engine/pathfinding.ts`), soft unit separation (`systems/movement.ts`)
+4. ✅ Economy (`systems/economy.ts`): gather → carry → drop-off loop, training queues + era advancement (`systems/production.ts`), placement ghost (`ui/placement.ts`), era-styled art (`render/buildings.ts`)
+5. ✅ Combat (`systems/combat.ts`), computer opponent (`systems/ai.ts`, issues normal Commands),
+   3-state fog (`systems/fog.ts`, drawn via `ui/visibility.ts`), victory when a side has no buildings.
+   Tauri macOS packaging: config in `src-tauri/`, build on a Mac (see README).
+6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
+   Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
+   unit sprites (`render/units.ts`). Not yet: navy, walls/towers, sound, save/load, difficulty levels.

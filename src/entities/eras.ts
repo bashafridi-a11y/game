@@ -1,0 +1,45 @@
+/**
+ * Eras: the advancement ladder from the Stone Age to the Nuclear Era.
+ * Data-driven so new eras can be inserted without touching systems. Each era
+ * can rename era-flavoured entities (e.g. the capital) and, later, unlock
+ * units, buildings and techs by id.
+ */
+export interface EraDef {
+  id: string;
+  name: string;
+  /** Cost to advance INTO this era. */
+  advanceCost: { food: number; wood: number; gold: number; stone: number };
+  /** Display names that change per era, keyed by entity kind. */
+  names: Partial<Record<string, string>>;
+  /** Entity kinds unlocked in this era (filled in as content lands). */
+  unlocks: string[];
+}
+
+export const ERAS: EraDef[] = [
+  {
+    id: 'stone', name: 'Stone Age', advanceCost: { food: 0, wood: 0, gold: 0, stone: 0 },
+    names: { capital: 'Hearth Camp', worker: 'Gatherer', melee: 'Clubman', ranged: 'Slinger', house: 'Hut', storehouse: 'Cache Pit', barracks: 'War Camp', farm: 'Garden Plot' },
+    unlocks: ['capital', 'worker', 'house', 'storehouse', 'barracks', 'melee', 'ranged'],
+  },
+  { id: 'bronze', name: 'Bronze Age', advanceCost: { food: 400, wood: 150, gold: 0, stone: 0 }, names: { cavalry: 'Chariot', healer: 'Herbalist', capital: 'Longhouse', farm: 'Farm', worker: 'Laborer', melee: 'Spearman', ranged: 'Bowman', storehouse: 'Storehouse', barracks: 'Barracks' }, unlocks: [] },
+  { id: 'iron', name: 'Iron Age', advanceCost: { food: 600, wood: 250, gold: 100, stone: 0 }, names: { cavalry: 'Horseman', capital: 'Stockade Hall', melee: 'Swordsman', ranged: 'Archer', house: 'Cottage', siege: 'Stone Thrower' }, unlocks: ['siege'] },
+  { id: 'medieval', name: 'Medieval Era', advanceCost: { food: 800, wood: 300, gold: 250, stone: 100 }, names: { cavalry: 'Knight', healer: 'Physician', capital: 'Keep', melee: 'Man-at-Arms', ranged: 'Crossbowman', siege: 'Trebuchet' }, unlocks: [] },
+  { id: 'gunpowder', name: 'Gunpowder Era', advanceCost: { food: 1000, wood: 400, gold: 400, stone: 200 }, names: { cavalry: 'Dragoon', capital: 'Citadel', melee: 'Pikeman', ranged: 'Musketeer', siege: 'Bombard' }, unlocks: [] },
+  { id: 'industrial', name: 'Industrial Era', advanceCost: { food: 1200, wood: 500, gold: 600, stone: 300 }, names: { cavalry: 'Hussar', healer: 'Field Medic', capital: 'Town Hall', worker: 'Worker', melee: 'Rifleman', ranged: 'Sharpshooter', house: 'Row House', storehouse: 'Depot', siege: 'Field Gun', tank: 'Landship', factory: 'Motor Works' }, unlocks: ['tank', 'factory'] },
+  { id: 'modern', name: 'Modern Era', advanceCost: { food: 1500, wood: 600, gold: 800, stone: 400 }, names: { cavalry: 'Recon Buggy', capital: 'Command Post', worker: 'Engineer', melee: 'Infantry', ranged: 'Rocket Team', house: 'Apartment', storehouse: 'Supply Depot', barracks: 'Training Base', siege: 'Rocket Battery', tank: 'Battle Tank', factory: 'Vehicle Plant', aircraft: 'Gunship', airfield: 'Airstrip' }, unlocks: ['aircraft', 'airfield'] },
+  { id: 'nuclear', name: 'Nuclear Era', advanceCost: { food: 2000, wood: 800, gold: 1200, stone: 600 }, names: { cavalry: 'Hover Bike', healer: 'Nanomedic', capital: 'Command Hub', melee: 'Exo Trooper', ranged: 'Rail Gunner', house: 'Habitat', siege: 'Plasma Mortar', tank: 'Fusion Crawler', aircraft: 'Skyhammer', airfield: 'Sky Port', silo: 'Doomsday Silo' }, unlocks: ['silo'] },
+];
+
+/** Art style bucket for an era: 0 = primitive, 1 = classic, 2 = modern. */
+export function eraStyle(era: number): 0 | 1 | 2 {
+  return era <= 2 ? 0 : era <= 4 ? 1 : 2;
+}
+
+/** The display name of an entity kind in a given era (falls back to earlier eras). */
+export function eraName(kind: string, era: number, fallback: string): string {
+  for (let e = Math.min(era, ERAS.length - 1); e >= 0; e--) {
+    const n = ERAS[e].names[kind];
+    if (n) return n;
+  }
+  return fallback;
+}
