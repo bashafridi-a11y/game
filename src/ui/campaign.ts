@@ -1,0 +1,274 @@
+import { CAMPAIGN, CHAPTERS, chapterById, type ChapterDef } from '../entities/campaign';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
+import { ERAS } from '../entities/eras';
+import type { GameState } from '../engine/state';
+import { GOAL, timeLeft } from '../systems/mission';
+import { h } from './modal';
+
+/**
+ * Story campaign screens: the chapter list with Maro's briefing, the
+ * objectives panel during a mission, and the end-of-chapter debrief.
+ * Progress (finished chapters, chosen difficulty) is kept in localStorage.
+ */
+
+const STORE = 'epochs.campaign.v1';
+
+export interface CampaignProgress {
+  /** Ids of finished chapters. */
+  done: string[];
+  difficulty: number;
+}
+
+function store(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadProgress(): CampaignProgress {
+  try {
+    const raw = JSON.parse(store()?.getItem(STORE) ?? 'null') as Partial<CampaignProgress> | null;
+    return {
+      done: Array.isArray(raw?.done) ? raw!.done.filter((id) => typeof id === 'string' && chapterById(id)) : [],
+      difficulty: typeof raw?.difficulty === 'number' && DIFFICULTIES[raw.difficulty] ? raw.difficulty : DEFAULT_DIFFICULTY,
+    };
+  } catch {
+    return { done: [], difficulty: DEFAULT_DIFFICULTY };
+  }
+}
+
+function saveProgress(p: CampaignProgress): void {
+  try {
+    store()?.setItem(STORE, JSON.stringify(p));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function markDone(id: string): void {
+  const p = loadProgress();
+  if (!p.done.includes(id)) p.done.push(id);
+  saveProgress(p);
+}
+
+/** A chapter is open once the one before it is finished. */
+export function unlockedChapter(p: CampaignProgress, i: number): boolean {
+  return i === 0 || p.done.includes(CHAPTERS[i - 1].id);
+}
+
+/** Reload the page into a mission or back to the campaign screen, keeping display options. */
+export function navigate(to: { mission: string; difficulty: number } | 'campaign' | 'menu'): void {
+  const keep = new URLSearchParams();
+  const cur = new URLSearchParams(location.search);
+  for (const k of ['renderer', 'fx', 'speed', 'reveal']) if (cur.has(k)) keep.set(k, cur.get(k)!);
+  if (to === 'campaign') keep.set('campaign', '');
+  else if (to !== 'menu') {
+    keep.set('mission', to.mission);
+    keep.set('difficulty', DIFFICULTIES[to.difficulty]?.id ?? 'normal');
+  }
+  const q = keep.toString().replace(/=(&|$)/g, '$1');
+  location.search = q ? `?${q}` : '';
+}
+
+/**
+ * The campaign screen: chapters on the left (locked until the one before is
+ * won), the selected chapter's briefing on the right. Resolves with the
+ * chapter to play, or null for Back.
+ */
+export function showCampaignMenu(root: HTMLElement): Promise<{ id: string; difficulty: number } | null> {
+  const prog = loadProgress();
+  let pick = CHAPTERS.findIndex((c, i) => unlockedChapter(prog, i) && !prog.done.includes(c.id));
+  if (pick < 0) pick = 0;
+  let level = prog.difficulty;
+  return new Promise((resolve) => {
+    const wrap = h('div', 'menu campaign');
+    const head = h('div', 'camp-head');
+    head.append(h('div', 'camp-title', CAMPAIGN.title), h('div', 'menu-sub', CAMPAIGN.subtitle));
+    const body = h('div', 'camp-body');
+    const list = h('div', 'camp-list');
+    const brief = h('div', 'camp-brief');
+    body.append(list, brief);
+
+    const diff = h('div', 'chips');
+    const diffEls = DIFFICULTIES.map((d, i) => {
+      const b = h('button', 'chip', d.name);
+      b.title = d.blurb;
+      b.addEventListener('click', () => {
+        level = i;
+        refresh();
+      });
+      diff.append(b);
+      return b;
+    });
+    const foot = h('div', 'camp-foot');
+    const back = h('button', 'menu-btn', '◂ Back');
+    const begin = h('button', 'menu-btn primary', 'Begin chapter ▸');
+    begin.dataset.tag = 'begin';
+    const dl = h('div', 'setup-label', 'Difficulty');
+    foot.append(back, dl, diff, h('div', 'camp-spacer'), begin);
+
+    const items = CHAPTERS.map((c, i) => {
+      const b = h('button', 'camp-item');
+      b.dataset.chapter = c.id;
+      b.append(h('div', 'camp-num', c.number), h('div', 'camp-name', c.title), h('div', 'camp-era', ERAS[c.era].name));
+      b.addEventListener('click', () => {
+        if (!unlockedChapter(prog, i)) return;
+        pick = i;
+        refresh();
+      });
+      list.append(b);
+      return b;
+    });
+
+    const refresh = () => {
+      items.forEach((b, i) => {
+        b.classList.toggle('active', i === pick);
+        b.classList.toggle('locked', !unlockedChapter(prog, i));
+        b.classList.toggle('done', prog.done.includes(CHAPTERS[i].id));
+      });
+      diffEls.forEach((b, i) => b.classList.toggle('active', i === level));
+      fillBriefing(brief, CHAPTERS[pick]);
+    };
+    const close = (v: { id: string; difficulty: number } | null) => {
+      window.removeEventListener('keydown', onKey);
+      saveProgress({ ...loadProgress(), difficulty: level });
+      wrap.remove();
+      resolve(v);
+    };
+    back.addEventListener('click', () => close(null));
+    begin.addEventListener('click', () => close({ id: CHAPTERS[pick].id, difficulty: level }));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close(null);
+      else if (e.key === 'Enter') close({ id: CHAPTERS[pick].id, difficulty: level });
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const j = pick + (e.key === 'ArrowDown' ? 1 : -1);
+        if (j >= 0 && j < CHAPTERS.length && unlockedChapter(prog, j)) {
+          pick = j;
+          refresh();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    wrap.append(head, body, foot);
+    root.append(wrap);
+    refresh();
+  });
+}
+
+function fillBriefing(el: HTMLElement, c: ChapterDef): void {
+  el.replaceChildren();
+  el.append(
+    h('div', 'camp-b-num', `${c.number} · ${ERAS[c.era].name}`),
+    h('div', 'camp-b-title', c.title),
+    h('div', 'camp-b-place', c.place),
+  );
+  const story = h('div', 'camp-b-story');
+  for (const p of c.briefing) story.append(h('p', undefined, p));
+  const by = h('div', 'camp-b-by', `told by ${CAMPAIGN.narrator}, Wayfinder of the Long Road`);
+  const goals = h('div', 'camp-b-goals');
+  goals.append(h('div', 'camp-b-h', 'Objectives'));
+  for (const g of c.goals) if (!g.hidden) goals.append(h('div', g.secondary ? 'camp-goal secondary' : 'camp-goal', `${g.secondary ? '◇' : '◆'} ${g.text}${g.secondary ? ' (optional)' : ''}`));
+  goals.append(h('div', 'camp-goal more', '… and more, as the story unfolds.'));
+  el.append(story, by, goals);
+}
+
+function clock(ticks: number): string {
+  const sec = Math.ceil(ticks / 20);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+/** The objectives panel shown during a story mission (top left). */
+export class MissionPanel {
+  private el = h('div', 'mission-panel');
+  private list = h('div', 'mp-list');
+  private toggle = h('button', 'mp-toggle', '−');
+  private key = '';
+  private flash = new Map<string, number>();
+
+  constructor(private s: GameState) {
+    const ch = chapterById(s.mission!.id)!;
+    const head = h('div', 'mp-head');
+    head.append(h('div', 'mp-title', `${ch.number}: ${ch.title}`), this.toggle);
+    this.toggle.title = 'Hide or show the objectives';
+    this.toggle.addEventListener('click', () => {
+      const min = this.el.classList.toggle('min');
+      this.toggle.textContent = min ? '+' : '−';
+    });
+    this.el.append(head, this.list);
+    document.body.append(this.el);
+  }
+
+  destroy(): void {
+    this.el.remove();
+  }
+
+  update(): void {
+    const m = this.s.mission;
+    if (!m) return;
+    const ch = chapterById(m.id);
+    if (!ch) return;
+    const rows = ch.goals.filter((g) => m.goals[g.id] !== GOAL.hidden);
+    const key = rows.map((g) => `${g.id}${m.goals[g.id]}${timeLeft(this.s, g.id) !== null ? clock(timeLeft(this.s, g.id)!) : ''}`).join('|');
+    if (key === this.key) return;
+    // Newly revealed or settled goals flash for a moment.
+    const before = this.key;
+    this.key = key;
+    this.list.replaceChildren();
+    for (const g of rows) {
+      const st = m.goals[g.id];
+      const row = h('div', `mp-goal${g.secondary ? ' secondary' : ''}${st === GOAL.done ? ' done' : st === GOAL.failed ? ' failed' : ''}`);
+      row.dataset.goal = g.id;
+      const mark = st === GOAL.done ? '✓' : st === GOAL.failed ? '✗' : g.secondary ? '◇' : '◆';
+      row.append(h('span', 'mp-mark', mark), h('span', 'mp-text', g.text));
+      const left = timeLeft(this.s, g.id);
+      if (left !== null && st === GOAL.open) row.append(h('span', `mp-clock${left < 20 * 60 ? ' urgent' : ''}`, clock(left)));
+      const sig = `${g.id}${st}`;
+      if (before && !before.includes(sig)) this.flash.set(g.id, performance.now());
+      if (performance.now() - (this.flash.get(g.id) ?? -1e9) < 2500) row.classList.add('flash');
+      this.list.append(row);
+    }
+  }
+}
+
+/** The end-of-chapter window. */
+export function showDebrief(s: GameState): void {
+  const m = s.mission!;
+  const ch = chapterById(m.id)!;
+  const won = m.result === 'won';
+  if (won) markDone(ch.id);
+  const i = CHAPTERS.indexOf(ch);
+  const next = CHAPTERS[i + 1];
+  const last = won && !next;
+  const back = h('div', 'modal-back debrief-back');
+  const win = h('div', `window debrief ${won ? 'won' : 'lost'}`);
+  win.append(
+    h('div', 'debrief-kicker', `${ch.number} · ${ch.title}`),
+    h('div', 'debrief-title', won ? 'Chapter complete' : 'The chronicle falters'),
+    h('p', 'debrief-text', won ? ch.debrief : ch.defeat),
+  );
+  if (last) win.append(h('p', 'debrief-text epilogue', CAMPAIGN.epilogue));
+  win.append(h('div', 'camp-b-by', `${CAMPAIGN.narrator}`));
+  const btns = h('div', 'debrief-btns');
+  const level = m.vars.level ?? DEFAULT_DIFFICULTY;
+  const stay = h('button', 'menu-btn', 'Look around');
+  stay.addEventListener('click', () => back.remove());
+  const camp = h('button', 'menu-btn', 'Campaign');
+  camp.addEventListener('click', () => navigate('campaign'));
+  btns.append(stay, camp);
+  if (!won) {
+    const retry = h('button', 'menu-btn primary', 'Try again ▸');
+    retry.dataset.tag = 'retry';
+    retry.addEventListener('click', () => navigate({ mission: ch.id, difficulty: level }));
+    btns.append(retry);
+  } else if (next) {
+    const go = h('button', 'menu-btn primary', `${next.number}: ${next.title} ▸`);
+    go.dataset.tag = 'next';
+    go.addEventListener('click', () => navigate({ mission: next.id, difficulty: level }));
+    btns.append(go);
+  }
+  win.append(btns);
+  back.append(win);
+  document.body.append(back);
+}

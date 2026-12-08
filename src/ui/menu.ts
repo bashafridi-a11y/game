@@ -5,10 +5,13 @@ import { openControls } from './controls';
 import { openManual } from './manual';
 import { modalOpen } from './modal';
 import { MAP_TYPES } from '../entities/maptypes';
+import { showCampaignMenu } from './campaign';
 
 export interface GameSetup {
   /** 'load': a saved game was picked; the caller already holds it. */
-  mode: 'skirmish' | 'training' | 'load';
+  mode: 'skirmish' | 'training' | 'load' | 'campaign';
+  /** Story chapter id (mode 'campaign'). */
+  mission?: string;
   faction: string;
   /** Opponent faction id, or 'random'. */
   opponent: string;
@@ -133,13 +136,16 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
 
     // --- Buttons.
     const actions = div('setup-actions');
+    const campaign = button('Campaign', 'menu-btn campaign');
+    campaign.dataset.tag = 'campaign';
+    campaign.title = 'The Long Road: the story of Hollowmere in six chapters, from the Stone Age to the Nuclear Era';
     const training = button('Training', 'menu-btn training');
     training.title = 'A guided first mission that teaches you to play';
     const help = button('How to play', 'menu-btn');
     const controls = button('Controls', 'menu-btn');
     const start = button('Start game ▸', 'menu-btn primary');
     start.title = 'Enter';
-    actions.append(training, help, controls);
+    actions.append(campaign, training, help, controls);
     if (options.onLoad) {
       const load = button('Load game', 'menu-btn');
       load.dataset.tag = 'load';
@@ -171,11 +177,22 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
       resolve({ ...pick, mode });
     };
     training.addEventListener('click', () => go('training'));
+    campaign.addEventListener('click', async () => {
+      wrap.style.display = 'none';
+      const got = await showCampaignMenu(root);
+      if (!got) {
+        wrap.style.display = '';
+        return;
+      }
+      window.removeEventListener('keydown', onKey);
+      wrap.remove();
+      resolve({ ...pick, mode: 'campaign', mission: got.id, difficulty: got.difficulty });
+    });
     help.addEventListener('click', () => openManual());
     controls.addEventListener('click', () => openControls());
     start.addEventListener('click', () => go('skirmish'));
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen() || document.querySelector('.save-screen')) return;
+      if (modalOpen() || document.querySelector('.save-screen') || document.querySelector('.menu.campaign')) return;
       const n = Number(e.key);
       if (n >= 1 && n <= FACTIONS.length) {
         pick.faction = FACTIONS[n - 1].id;

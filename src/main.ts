@@ -26,6 +26,8 @@ import { openManual, toggleManual } from './ui/manual';
 import { openControls } from './ui/controls';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
+import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
+import { hasScript, startMission } from './systems/mission';
 import { isKey, settings } from './ui/settings';
 import { isTyping } from './ui/input';
 import { SaveManager, pickSaveFromMenu, applyMenuExtras, type Loaded } from './save/manager';
@@ -45,8 +47,13 @@ installTextures(); // the menu uses the HUD textures too
 let mapType = params.get('map') ?? undefined;
 let loaded = null as Loaded | null;
 const diffParam = DIFFICULTIES.findIndex((d) => d.id === params.get('difficulty'));
+// ?mission=<chapter id> starts a story chapter; ?campaign opens the campaign screen first.
+const missionParam = params.get('mission');
+const fromCampaign = !spectate && !missionParam && params.has('campaign') ? await showCampaignMenu(document.body) : null;
 const setup: GameSetup | null = spectate
   ? null
+  : (missionParam && hasScript(missionParam)) || fromCampaign
+    ? { mode: 'campaign', mission: fromCampaign?.id ?? missionParam!, faction: FACTIONS[0].id, opponent: 'random', difficulty: fromCampaign?.difficulty ?? (diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY), map: 'greenvale' }
   : FACTIONS.some((f) => f.id === preset) || params.has('training')
     ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY, map: mapType ?? 'greenvale' }
     : await showSetupMenu(document.body, { initialMap: mapType, onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
@@ -55,12 +62,15 @@ try {
 } catch {
   /* ignore */
 }
-if (setup && setup.mode !== 'load') mapType = setup.map;
+if (setup && setup.mode !== 'load' && setup.mode !== 'campaign') mapType = setup.map;
 const training = setup?.mode === 'training';
-const factions: [string, string] | undefined = setup && setup.mode !== 'load' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
-const state: GameState = loaded ? (loaded as Loaded).state : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType });
+const factions: [string, string] | undefined = setup && setup.mode !== 'load' && setup.mode !== 'campaign' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
+const campaign = setup?.mode === 'campaign' && setup.mission ? setup.mission : null;
+if (campaign && !params.has('mission')) history.replaceState(null, '', `?mission=${campaign}&difficulty=${DIFFICULTIES[setup!.difficulty]?.id ?? 'normal'}`);
+const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
+let missionPanel: MissionPanel | null = null;
 {
   // The training mission watches the player's orders.
   const push = commands.push.bind(commands);
@@ -166,6 +176,9 @@ saves.onLoaded = () => {
   renderer.reset?.();
   minimap.bake();
   announced = false; // a won or lost save shows its banner again on the next frame
+  missionPanel?.destroy();
+  missionPanel = state.mission ? new MissionPanel(state) : null;
+  document.querySelector('.debrief-back')?.remove();
   document.querySelector('#hud .banner')?.classList.remove('show');
 };
 
@@ -185,6 +198,8 @@ saves.addMenuAction('Skip training', () => {
   tutorial?.end();
   saves.toggle();
 }, () => tutorial !== null);
+saves.addMenuAction('Restart chapter', () => navigate({ mission: state.mission!.id, difficulty: state.mission!.vars.level ?? DEFAULT_DIFFICULTY }), () => !!state.mission);
+saves.addMenuAction('Campaign', () => navigate('campaign'), () => !!state.mission);
 registerSaveExtra('controlGroups', {
   save: () => [...groups.groups].map(([n, g]) => [n, [...g]]),
   load: (v) => {
@@ -198,6 +213,7 @@ if (loaded) applyMenuExtras(loaded); // after every UI extra (camera, control gr
 hud.onHelp = () => toggleManual();
 hud.onMenu = gameMenu;
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
+missionPanel = state.mission ? new MissionPanel(state) : null;
 if (training) tutorial = new Tutorial(state, LOCAL_PLAYER, cam, selected, groups.groups, () => (tutorial = null));
 
 window.addEventListener('keydown', (e) => {
@@ -292,10 +308,19 @@ startLoop({
       if (state.winner >= 0 && !announced) {
         announced = true;
         hud.showBanner(spectate ? `${state.players[state.winner].name.toUpperCase()} WINS` : state.winner === LOCAL_PLAYER ? 'VICTORY' : 'DEFEAT');
+        if (state.mission?.result) {
+          const at = state.tick;
+          setTimeout(() => {
+            if (state.tick !== at || !state.mission?.result) return; // a save was loaded meanwhile
+            document.querySelector('#hud .banner')?.classList.remove('show');
+            showDebrief(state);
+          }, 2600);
+        }
       }
+      missionPanel?.update();
     }
   },
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves, groups, selection, get tutorial() { return tutorial; } };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves, groups, selection, get tutorial() { return tutorial; }, navigate };

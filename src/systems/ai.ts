@@ -39,7 +39,7 @@ function center(s: GameState, id: EntityId): [number, number] {
 }
 
 /** Free spot for a building near (cx, cy), keeping a one-tile walkway around it. */
-function findSpot(s: GameState, kind: EntityKind, cx: number, cy: number, minR: number, maxR: number): [number, number] | null {
+export function findSpot(s: GameState, kind: EntityKind, cx: number, cy: number, minR: number, maxR: number): [number, number] | null {
   const size = KINDS[kind].size;
   for (let r = minR; r <= maxR; r++) {
     for (let k = 0; k < r * 8; k++) {
@@ -377,8 +377,8 @@ function think(s: GameState, p: number): void {
     else if (army.length >= 6 && mine(s, p, 'healer').length < Math.floor(army.length / 8) && !blockReason(s, capital, 'healer')) issue(s, { type: 'train', player: p, ids: [capital], item: 'healer' });
   }
 
-  // --- Strikes: charge the silo, launch at the biggest enemy building.
-  for (const silo of mine(s, p, 'silo')) {
+  // --- Strikes: charge the silo, launch at the biggest enemy building (a story mission may hold them back).
+  for (const silo of s.mission?.vars.aiHoldStrikes ? [] : mine(s, p, 'silo')) {
     const pr = s.c.production[silo];
     if (s.c.construction[silo] !== undefined) continue;
     if (pr.ready > 0) {

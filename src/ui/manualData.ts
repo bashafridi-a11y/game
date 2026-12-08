@@ -189,6 +189,7 @@ export function manualPages(): Page[] {
       title: 'Getting started',
       blocks: [
         { p: 'Epochs is a real-time strategy game. Lead your people from the Stone Age to the Nuclear Era: gather resources, build a town, advance through the eras and raise an army. You win when the enemy has no buildings left.' },
+        { p: 'New to the game? Play Training from the start menu first. For a story, pick Campaign: The Long Road follows the river village of Hollowmere through six chapters, from the Stone Age to the Nuclear Era. Each chapter has its own objectives (top left during play); finish one to open the next. Your progress is kept between sessions.' },
         { h: 'Your first minutes' },
         {
           list: [
