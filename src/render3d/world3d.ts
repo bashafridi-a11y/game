@@ -14,6 +14,8 @@ import {
   MeshStandardMaterial,
   type Object3D,
   PCFShadowMap,
+  RepeatWrapping,
+  TextureLoader,
   PlaneGeometry,
   RingGeometry,
   SRGBColorSpace,
@@ -94,6 +96,47 @@ interface Dying {
 }
 
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
+
+/**
+ * Trodden ground round a building: a soft-edged patch of packed earth and gravel, so houses sit in
+ * their yards instead of on pristine lawn.
+ */
+let apronMat: MeshStandardMaterial | null = null;
+const APRON_GEO = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+function apron(size: number, id: number): Mesh {
+  if (!apronMat) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 18, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,255,255,0.8)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.5)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    // Ragged edge: speckle the fade so it never reads as a perfect disc.
+    for (let i = 0; i < 2200; i++) {
+      const a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 50;
+      g.fillStyle = `rgba(0,0,0,${0.25 + Math.random() * 0.5})`;
+      g.globalCompositeOperation = 'destination-out';
+      g.fillRect(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 2 + Math.random() * 4, 2 + Math.random() * 4);
+    }
+    const alpha = new CanvasTexture(c);
+    const map = new TextureLoader().load('./textures/path.jpg');
+    map.wrapS = map.wrapT = RepeatWrapping;
+    map.colorSpace = SRGBColorSpace;
+    map.repeat.set(2, 2);
+    apronMat = new MeshStandardMaterial({ map, alphaMap: alpha, transparent: true, depthWrite: false, roughness: 1, color: '#8a7a62', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  }
+  const m = new Mesh(APRON_GEO, apronMat);
+  const k = size * 1.2 + 0.4;
+  m.scale.set(k, 1, k * (0.9 + hash2(id, 7, 1) * 0.2));
+  m.rotation.y = hash2(id, 7, 2) * Math.PI;
+  m.position.y = 0.015;
+  m.receiveShadow = true;
+  m.renderOrder = 0;
+  return m;
+}
 /** Thin team-colour ring under each unit (subtle; the selection ring is brighter). */
 const TEAM_RING_GEO = new RingGeometry(0.78, 1, 36).rotateX(-Math.PI / 2);
 const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, opacity: 0.95, depthWrite: false });
@@ -239,7 +282,8 @@ export class Renderer3D {
     const h = this.overlay.clientHeight;
     this.gl.setPixelRatio(dpr);
     this.gl.setSize(w, h, false);
-    this.composer.setPixelRatio(Math.min(dpr, 1.5));
+    // Full Retina resolution through the post chain (sharper detail); low fx keeps 1.5x.
+    this.composer.setPixelRatio(this.gtao ? dpr : Math.min(dpr, 1.5));
     this.composer.setSize(w, h);
     this.overlay.width = Math.round(w * dpr);
     this.overlay.height = Math.round(h * dpr);
@@ -446,6 +490,7 @@ export class Renderer3D {
             e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
             e.mb = mb;
             e.height = mb.height;
+            if (!fort && kind !== 'farm') e.obj.add(apron(def.size, id));
           } else {
             const mesh = new Mesh(buildingGeometry(kind, style, owner.color), MAT);
             mesh.castShadow = kind !== 'farm';
@@ -498,13 +543,14 @@ export class Renderer3D {
       // Units.
       const look = { kind, era, faction: owner.faction, team: owner.color };
       const ul = unitLook(s, id);
-      const key = models ? `m|${rigKey(look)}|${ul.rank}|${ul.gear}` : `u|${rigKey(look)}`;
+      const variant = kind === 'worker' ? Math.floor(hash2(id, 3, 7) * 3) : 0;
+      const key = models ? `m|${rigKey(look)}|${ul.rank}|${ul.gear}|${variant}` : `u|${rigKey(look)}`;
       let e = this.ents.get(id);
       if (!e || e.key !== key) {
         const yaw = e?.yaw ?? hash2(id, 1, 9) * Math.PI * 2;
         if (e) this.scene.remove(e.obj);
         const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
-        const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear) : null;
+        const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
           e.mu = mu;

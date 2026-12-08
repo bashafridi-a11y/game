@@ -115,8 +115,8 @@ float wWood = smoothstep(0.18, 0.35, S) * smoothstep(14.0, 4.0, abs(H - 28.0) - 
 float wPlas = smoothstep(0.55, 0.75, L) * smoothstep(0.3, 0.15, S);
 float wDark = smoothstep(0.1, 0.04, L);
 float wWall = clamp(1.0 - wTeam - wGreen - wGold - wWood - wPlas - wDark, 0.0, 1.0);
-vec3 cRoof = tri(tRoof, P * 0.9, bw);
-vec3 cWall = tri(tWall, P * 0.7, bw);
+vec3 cRoof = tri(tRoof, P * 1.5, bw);
+vec3 cWall = tri(tWall, P * 0.9, bw);
 vec3 cWood = tri(tWood, P * 1.1, bw);
 vec3 cPlas = tri(tPlas, P * 0.6, bw);
 float roofL = dot(cRoof, vec3(0.33));
@@ -125,7 +125,8 @@ float roofL = dot(cRoof, vec3(0.33));
   vec3 paint = mix(orig, uTeam, 0.35) * (0.55 + roofL * 0.9);
   vec3 real = paint * (wTeam + wWall + wPlas + wGreen) + cWood * wWood + orig * (wGold + wDark);
 #else
-  vec3 roof = mix(cRoof, cRoof * uTeam * 2.2, 0.45);
+  // Natural roofs with only a hint of the team colour (banners and trim carry it).
+  vec3 roof = mix(cRoof, cRoof * uTeam * 2.2, 0.14);
   vec3 wall = cWall * (0.55 + L * 0.9);
   vec3 real = roof * wTeam + wall * wWall + cWood * 0.95 * wWood + cPlas * 1.02 * wPlas
     + orig * (0.75 + 0.5 * cWall.g) * wGreen + orig * wGold + orig * wDark;
@@ -137,8 +138,8 @@ float rClass = 0.72 * wTeam + 0.9 * wWall + 0.82 * wWood + 0.94 * wPlas + 0.8 * 
 const FRAG_NORMAL = `
 {
   vec3 nW = normalize(vWNrm);
-  vec3 nb = triN(tWallN, P * 0.7, nW, bw) * wWall + triN(tWoodN, P * 1.1, nW, bw) * wWood
-    + triN(tRoofN, P * 0.9, nW, bw) * wTeam + triN(tPlasN, P * 0.6, nW, bw) * wPlas;
+  vec3 nb = triN(tWallN, P * 0.9, nW, bw) * wWall + triN(tWoodN, P * 1.1, nW, bw) * wWood
+    + triN(tRoofN, P * 1.5, nW, bw) * wTeam + triN(tPlasN, P * 0.6, nW, bw) * wPlas;
   float k = wWall + wWood + wTeam + wPlas;
   vec3 nn = normalize(mix(nW, nb, clamp(k, 0.0, 1.0) * 0.85));
   normal = normalize((viewMatrix * vec4(nn, 0.0)).xyz);

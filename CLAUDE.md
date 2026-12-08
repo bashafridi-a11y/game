@@ -147,6 +147,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   fragment shader from bind-pose coordinates, varied per unit by a seed. Weapons, tools, shields
   and helmets are procedural meshes attached to the `hand_r`, `hand_l` and `Head` bones. Outfits
   per era/kind live in `catalog.ts` (`man()`).
+- Workers (eras 1-5) are sculpted villager rigs (`real/worker-man.glb`, `real/worker-woman.glb`, picked per unit by a variant hash; `UnitSpec.tools`): tools hang on the `handR`/`handL` bones (three.js strips the dot from Blender bone names), and `villagerCloth` paints a team sash and neckerchief in the shader from bind-pose coordinates. Buildings stand on a trodden-earth `apron` (world3d.ts).
 - `pbr.ts`: `realSurface()` re-skins flat-coloured pack models with triplanar photo materials
   (roof, wood, plaster, stone, metal from `textures/pbr`), classifying each pixel by its pack colour.
 - `trees.ts`: procedural broadleaf and pine trees (tube trunks with bark textures, leaf cards from
