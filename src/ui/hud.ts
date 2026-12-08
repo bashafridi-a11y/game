@@ -550,14 +550,19 @@ export class Hud {
 
   /** Commander chatter and warnings addressed to this player; each line fades after ~14s. */
   private updateFeed(s: GameState): void {
-    const live = s.messages.filter((m) => (m.to === this.player || m.to === -1) && m.from !== this.player && s.tick - m.tick < 20 * 14).slice(-5);
+    const live = s.messages.filter((m) => (m.to === this.player || m.to === -1) && m.from !== this.player && s.tick - m.tick < 20 * (m.who ? 20 : 14)).slice(-5);
     const key = live.map((m) => `${m.tick}:${m.text}`).join('|');
     if (key === this.lastFeedKey) return;
     this.lastFeedKey = key;
     this.feed.replaceChildren();
     for (const m of live) {
       const line = el('div', m.from < 0 ? 'feed-line feed-warn' : 'feed-line');
-      if (m.from >= 0) {
+      if (m.who) {
+        line.className = 'feed-line feed-story';
+        const who = el('span', 'feed-who', `${m.who}: `);
+        if (m.color) who.style.color = m.color;
+        line.append(who);
+      } else if (m.from >= 0) {
         const pl = s.players[m.from];
         const who = el('span', 'feed-who', `${kindDef('hero', pl.faction).name}: `);
         who.style.color = pl.color;

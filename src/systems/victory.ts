@@ -12,7 +12,8 @@ export function victorySystem(s: GameState): void {
     if (!hasBuilding) p.defeated = true;
   }
   const alive = s.players.filter((p) => !p.defeated);
-  if (alive.length === 1) {
+  // Story missions decide victory themselves (systems/mission.ts).
+  if (alive.length === 1 && !s.mission) {
     s.winner = alive[0].id;
     for (const p of s.players) if (p.ai) say(s, p.id, -1, p.id === s.winner ? factionOf(p.faction).taunts.win : factionOf(p.faction).taunts.lose);
   }

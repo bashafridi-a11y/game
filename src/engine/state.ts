@@ -62,6 +62,25 @@ export interface Message {
   /** Audience: a player id, or -1 for everyone. */
   to: number;
   text: string;
+  /** Story missions: the speaking character's name and colour (overrides `from`). */
+  who?: string;
+  color?: string;
+}
+
+/** Progress of a story mission (scripts in systems/mission.ts, story in entities/campaign.ts). */
+export interface MissionState {
+  /** ChapterDef id. */
+  id: string;
+  /** Goal id -> GOAL_* status. */
+  goals: Record<string, number>;
+  /** Script event id -> tick it fired. */
+  fired: Record<string, number>;
+  /** Script counters and ticks (deadlines, wave counts, difficulty). */
+  vars: Record<string, number>;
+  /** Named entity lists the script tracks (raiders, smelters, the hero). */
+  groups: Record<string, EntityId[]>;
+  /** '' while playing, then 'won' or 'lost'. */
+  result: '' | 'won' | 'lost';
 }
 
 /** Movement order in progress: flat list of world waypoints [x0, y0, x1, y1, ...]. */
@@ -202,6 +221,14 @@ export interface GameState {
   /** Impacts in the last few seconds, for effects. */
   blasts: Strike[];
   messages: Message[];
+  /** Present while playing a story mission. */
+  mission?: MissionState;
+}
+
+/** A story character's line, shown to everyone in the message feed. */
+export function sayAs(s: GameState, who: string, color: string, text: string): void {
+  s.messages.push({ tick: s.tick, from: -1, to: -1, text, who, color });
+  if (s.messages.length > 30) s.messages.shift();
 }
 
 /** Post a chat/announcement line (kept short; UI shows recent ones). */
