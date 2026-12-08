@@ -173,6 +173,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   `nature.ts`) and the baked ground are shown.
 - Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).
 
+## Audio (`src/audio`, UI-side only)
+- `installAudio()` (index.ts) wraps `commands.push` for order voices and listens for selection changes. It never writes sim state.
+- `lines.ts` holds the original voice lines per group (worker, infantry, archer, cavalry, crew, healer, 4 heroes) × era band (`eraStyle`). `voices.ts` (`VoiceDirector`) plays one voice at a time, a hero wins, and the same line never plays twice in a row.
+- `sfx.ts` (`SfxDirector`) works out shots, impacts, deaths, gathering, engines, hooves and strikes from changes in state each frame. It skips fogged positions. `spatial.ts` sets gain and pan from the camera.
+- `mixer.ts` handles Web Audio with master, voice and sfx buses. Settings live in localStorage `epochs.audio` and are not part of saves. `panel.ts` adds the speaker button; the Mute key (J by default, rebindable in Controls) mutes.
+- Clips are in `public/audio` (credits in `public/audio/CREDITS.md`). Regenerate with `tools/audio`.
+
 ## Roadmap
 1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
 2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
