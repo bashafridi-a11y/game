@@ -687,7 +687,36 @@ export function upArmour(body: Object3D, box: { min: Vector3; max: Vector3 }, ge
     o.traverse((c) => (c.castShadow = true));
     body.add(o);
   };
-  if (type === 'tank' || type === 'car') {
+  if (type === 'car') {
+    if (gear >= 1) {
+      // Jerrycans strapped to the tail.
+      for (const sz of [-1, 1]) {
+        const can = mesh(new BoxGeometry(0.05 * L, 0.11 * L, 0.08 * L), olive);
+        can.position.set(box.min.x + 0.02 * L, box.min.y + H * 0.45, cz + sz * W * 0.22);
+        add(can);
+      }
+    }
+    if (gear >= 2) {
+      // Brush guard over the grille.
+      for (let i = 0; i < 4; i++) {
+        const bar = mesh(new CylinderGeometry(0.008 * L, 0.008 * L, H * 0.45, 6), m.iron);
+        bar.position.set(box.max.x + 0.01 * L, box.min.y + H * 0.35, cz + (i - 1.5) * W * 0.22);
+        add(bar);
+      }
+      const rail = mesh(new CylinderGeometry(0.009 * L, 0.009 * L, W * 0.75, 6).rotateX(Math.PI / 2), m.iron);
+      rail.position.set(box.max.x + 0.01 * L, box.min.y + H * 0.56, cz);
+      add(rail);
+    }
+    if (gear >= 3) {
+      const sand = new MeshStandardMaterial({ color: '#9b8a62', roughness: 1 });
+      for (let i = 0; i < 3; i++) {
+        const bag = mesh(new SphereGeometry(0.045 * L, 8, 6), sand);
+        bag.scale.set(0.8, 0.45, 1.3);
+        bag.position.set(box.max.x - 0.06 * L, box.min.y + H * 0.36, cz + (i - 1) * W * 0.3);
+        add(bag);
+      }
+    }
+  } else if (type === 'tank') {
     if (gear >= 1) {
       for (const s of [-1, 1]) {
         const skirt = mesh(new BoxGeometry(L * 0.74, H * 0.2, 0.012 * L), olive);
@@ -704,7 +733,7 @@ export function upArmour(body: Object3D, box: { min: Vector3; max: Vector3 }, ge
       // Reactive armour tiles across the front.
       for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) {
         const tile = mesh(new BoxGeometry(0.03 * L, H * 0.09, W * 0.17), olive);
-        tile.position.set(box.max.x - L * 0.1 - r * L * 0.05, box.min.y + H * (0.5 + r * 0.1), cz + (c - 1.5) * W * 0.2);
+        tile.position.set(box.max.x - L * 0.3 - r * L * 0.05, box.min.y + H * (0.5 + r * 0.1), cz + (c - 1.5) * W * 0.2);
         tile.rotation.z = 0.55;
         add(tile);
       }

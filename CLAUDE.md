@@ -124,6 +124,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
   shrubs, ferns) as InstancedMeshes.
 - `gear.ts`: procedural war gear. `dressHorse` adds tack per `UnitSpec.tack` (blanket, saddle, barded with caparison/chanfron/crinet/peytral, shabraque) on the `mount_*` bones; `dressSoldier` adds `Outfit.kit` (cloak, plume, quiver, scabbard, pauldrons, pack). Lance and sabre props.
+  Rank and upgrade looks: the unit model key includes `unitLook(s, id)` rank and gear; `adornRank` dresses sculpted rigs per rank (epaulettes, sash and plume, cape and crest), `steelMaterial(src, grade)` gilds plate with gear and rank, `ownerMaterial(src, color, ornate)` sets cloth embroidery, mannequins gain pauldrons, plume and heavier armour, and `upArmour` fits machines with skirts, reactive tiles, sandbags, mantlets, pennants and team bands.
 - `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
 - `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
   pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
@@ -152,3 +153,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 8. ✅ CC0 model packs, textured terrain, water and post-processing.
 9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.
 10. ✅ Realistic animals and war machines (`public/models/real`), ambient wildlife (`render3d/wildlife.ts`), warm saturated grade.
+11. ✅ Sculpted rigged infantry and riders, rank and upgrade looks for soldiers and machines.

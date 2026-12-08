@@ -1,4 +1,4 @@
-import { AnimationMixer, Box3, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
+import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
@@ -250,8 +250,17 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (!spec.rigH && !/horse/i.test(spec.ride) && (rank > 0 || gear > 0)) {
       const type = kind === 'tank' ? 'tank' : kind === 'aircraft' ? 'air' : /real\/(gaz|uaz)/.test(spec.ride) ? 'car' : kind === 'siege' ? 'siege' : null;
       if (type) {
-        body.updateMatrixWorld(true);
-        upArmour(body, new Box3().setFromObject(v), gear, rank, color, type);
+        // Bounds from the asset's own box (hidden helper meshes would skew a scene-graph box),
+        // turned by rideYaw into body space: forward +X, centred, standing on the ground.
+        const yaw = spec.rideYaw ?? 0;
+        const c = Math.abs(Math.cos(yaw)), sn = Math.abs(Math.sin(yaw));
+        const hx = (b.size.x * c + b.size.z * sn) * k / 2, hz = (b.size.x * sn + b.size.z * c) * k / 2;
+        // Some packs model the hull along Z: fit the kit along the long axis.
+        const kitG = new Group();
+        if (hz > hx) kitG.rotation.y = Math.PI / 2;
+        const lx = Math.max(hx, hz), lz = Math.min(hx, hz);
+        upArmour(kitG, { min: new Vector3(-lx, hover, -lz), max: new Vector3(lx, hover + rideTop, lz) }, gear, rank, color, type);
+        body.add(kitG);
       }
     }
     if (spec.rack) {
