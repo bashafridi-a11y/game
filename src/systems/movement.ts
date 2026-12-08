@@ -7,8 +7,9 @@ import { KINDS } from '../entities/types';
 const ARRIVE_EPS = 0.06;
 const UNIT_RADIUS = 0.28;
 
-export function passableFn(s: GameState) {
-  return (x: number, y: number) => isPassable(s.map, x, y);
+/** Walkability for a player's ground units (their own gates are open to them). */
+export function passableFn(s: GameState, player = -1) {
+  return (x: number, y: number) => isPassable(s.map, x, y, player);
 }
 
 /**
@@ -27,7 +28,7 @@ export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: numbe
     s.c.mover[id] = { path: [tx, ty], goalX: tx, goalY: ty, stuckTicks: 0 };
     return true;
   }
-  const pass = passableFn(s);
+  const pass = passableFn(s, s.c.owner[id]);
   const sx = Math.floor(p.x);
   const sy = Math.floor(p.y);
   const tiles = findPath(s.map, sx, sy, goal, pass);
@@ -59,7 +60,7 @@ export function groupMove(s: GameState, ids: EntityId[], x: number, y: number): 
   const units = ids.filter((id) => KINDS[s.c.kind[id]].speed > 0);
   if (!units.length) return;
   const flying = units.every((id) => KINDS[s.c.kind[id]].flying);
-  const pass = flying ? (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < s.map.width && ty < s.map.height : passableFn(s);
+  const pass = flying ? (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < s.map.width && ty < s.map.height : passableFn(s, s.c.owner[units[0]]);
   const spots = nearestFreeTiles(s.map, x, y, units.length, pass);
   if (!spots.length) return;
   // Assign closest units to closest spots for a tidy formation (deterministic order).
@@ -77,10 +78,10 @@ export function groupMove(s: GameState, ids: EntityId[], x: number, y: number): 
 
 /** Advance units along their paths, then push overlapping units apart. */
 export function movementSystem(s: GameState): void {
-  const pass = passableFn(s);
   for (const id of s.entities) {
     const mv = s.c.mover[id];
     if (!mv) continue;
+    const pass = passableFn(s, s.c.owner[id]);
     const p = s.c.position[id];
     let budget = speedFor(s, id) * SIM_DT;
     const flies = !!KINDS[s.c.kind[id]].flying;
@@ -125,7 +126,7 @@ function separate(s: GameState): void {
   const buckets = new Map<number, EntityId[]>();
   const units: EntityId[] = [];
   for (const id of s.entities) {
-    if (KINDS[s.c.kind[id]].speed <= 0 || KINDS[s.c.kind[id]].flying) continue;
+    if (KINDS[s.c.kind[id]].speed <= 0 || KINDS[s.c.kind[id]].flying || s.c.inside[id] !== undefined) continue;
     const p = s.c.position[id];
     const k = idx(m, Math.floor(p.x), Math.floor(p.y));
     let b = buckets.get(k);
@@ -172,7 +173,7 @@ function nudge(s: GameState, id: EntityId, dx: number, dy: number): void {
   const p = s.c.position[id];
   const nx = p.x + dx;
   const ny = p.y + dy;
-  if (isPassable(s.map, Math.floor(nx), Math.floor(ny))) {
+  if (isPassable(s.map, Math.floor(nx), Math.floor(ny), s.c.owner[id])) {
     p.x = nx;
     p.y = ny;
   }

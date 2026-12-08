@@ -56,6 +56,10 @@ describe('combat', () => {
 describe('fog of war', () => {
   it('starts unexplored away from the base and remembers explored ground', () => {
     const s = createGame(1337, 64, { ai: [false, false] });
+    // Open, flat ground so the walk doesn't depend on the generated layout.
+    s.map.terrain.fill(0);
+    s.map.elev.fill(0);
+    s.map.resource.fill(0);
     const f = s.fog[0];
     expect(f[14 * 64 + 14]).toBe(2);
     expect(f[50 * 64 + 50]).toBe(0);

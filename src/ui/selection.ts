@@ -67,7 +67,7 @@ export class SelectionController {
 
   /** Drop dead entities from the selection. */
   prune(): void {
-    for (const id of this.selected) if (this.s.c.kind[id] === undefined) this.selected.delete(id);
+    for (const id of this.selected) if (this.s.c.kind[id] === undefined || this.s.c.inside[id] !== undefined) this.selected.delete(id);
   }
 
   ownSelected(): EntityId[] {
@@ -80,7 +80,7 @@ export class SelectionController {
     let best: EntityId | null = null;
     let bestDepth = -Infinity;
     for (const id of s.entities) {
-      if (!this.isVisible(id)) continue;
+      if (!this.isVisible(id) || s.c.inside[id] !== undefined) continue;
       const p = s.c.position[id];
       const def = KINDS[s.c.kind[id]];
       const hit = def.isBuilding
@@ -115,12 +115,12 @@ export class SelectionController {
     const s = this.s;
     const hits: EntityId[] = [];
     for (const id of s.entities) {
-      if (s.c.owner[id] !== this.player || KINDS[s.c.kind[id]].isBuilding) continue;
+      if (s.c.owner[id] !== this.player || KINDS[s.c.kind[id]].isBuilding || s.c.inside[id] !== undefined) continue;
       const p = s.c.position[id];
-      // Test the unit's on-screen body centre (a little above its feet).
+      // Test the unit's on-screen body centre (a little above its feet, lifted with the ground).
       const sp = worldToScreen(p.x, p.y);
       const vx = (sp.x - this.cam.x) * this.cam.zoom + this.cam.viewW / 2;
-      const vy = (sp.y - 10 - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
+      const vy = (sp.y - 10 - (this.cam.liftAt?.(p.x, p.y) ?? 0) - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
       if (vx >= minX && vx <= maxX && vy >= minY && vy <= maxY) hits.push(id);
     }
     if (!shift) this.selected.clear();

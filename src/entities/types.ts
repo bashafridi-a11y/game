@@ -7,7 +7,7 @@ import type { ResearchItem } from './upgrades';
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
 export type EntityKind =
-  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo'
+  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero';
 /** What a building can queue: units, era advancement, strikes and research (see upgrades.ts). */
 export type ProductionItem = EntityKind | 'advance' | 'strike' | ResearchItem;
@@ -60,6 +60,10 @@ export interface KindDef {
   maxOne?: boolean;
   /** Counter class used by the bonus-damage table. */
   role?: UnitRole;
+  /** Units that can shelter inside (each adds firepower to a building that shoots). */
+  garrison?: number;
+  /** Wall or gate: built in lines, doesn't keep a player alive, low target priority. */
+  fortification?: boolean;
 }
 
 /** Unit classes for counters: spear beats horse, horse beats bow, bow beats foot. */
@@ -76,13 +80,16 @@ export const COUNTERS: Partial<Record<UnitRole, Partial<Record<UnitRole, number>
 };
 
 export const KINDS: Record<EntityKind, KindDef> = {
-  capital: { name: 'Capital', size: 3, maxHp: 2400, isBuilding: true, popCap: 5, pop: 0, sight: 8, speed: 0, cost: { wood: 300, stone: 100 }, buildTime: 120, trains: ['worker', 'healer', 'hero', 'advance'], dropSite: true, attack: { damage: 4, range: 6, cooldown: 2 }, antiAir: true },
+  capital: { name: 'Capital', size: 3, maxHp: 2400, isBuilding: true, popCap: 5, pop: 0, sight: 8, speed: 0, cost: { wood: 300, stone: 100 }, buildTime: 120, trains: ['worker', 'healer', 'hero', 'advance'], dropSite: true, attack: { damage: 4, range: 6, cooldown: 2 }, antiAir: true, garrison: 10 },
   house: { name: 'House', size: 2, maxHp: 550, isBuilding: true, popCap: 5, pop: 0, sight: 3, speed: 0, cost: { wood: 30 }, buildTime: 15, buildable: true },
   storehouse: { name: 'Storehouse', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 100 }, buildTime: 25, dropSite: true, buildable: true },
   barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged', 'cavalry', 'unique', 'siege'], buildable: true },
   factory: { name: 'Factory', size: 3, maxHp: 1600, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 250, stone: 150 }, buildTime: 45, trains: ['tank'], buildable: true, minEra: 5 },
   airfield: { name: 'Airfield', size: 3, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 6, speed: 0, cost: { wood: 250, gold: 150, stone: 100 }, buildTime: 50, trains: ['aircraft'], buildable: true, minEra: 6 },
   silo: { name: 'Strike Silo', size: 2, maxHp: 2000, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 300, gold: 500, stone: 400 }, buildTime: 60, trains: ['strike'], buildable: true, minEra: 7 },
+  wall: { name: 'Wall', size: 1, maxHp: 700, isBuilding: true, popCap: 0, pop: 0, sight: 2, speed: 0, cost: { stone: 5, wood: 2 }, buildTime: 6, buildable: true, fortification: true },
+  gate: { name: 'Gate', size: 1, maxHp: 900, isBuilding: true, popCap: 0, pop: 0, sight: 3, speed: 0, cost: { stone: 20, wood: 15 }, buildTime: 14, buildable: true, fortification: true },
+  tower: { name: 'Tower', size: 2, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 9, speed: 0, cost: { wood: 50, stone: 125 }, buildTime: 40, buildable: true, attack: { damage: 5, range: 7, cooldown: 2 }, antiAir: true, garrison: 5, minEra: 1 },
   farm: { name: 'Farm', size: 2, maxHp: 200, isBuilding: true, popCap: 0, pop: 0, sight: 1, speed: 0, cost: { wood: 60 }, buildTime: 10, buildable: true },
   // Placeholders: per-faction stats for these live in factions.ts.
   unique: { name: 'Unique Unit', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 1.4, cost: { food: 60, gold: 40 }, buildTime: 18, attack: { damage: 8, range: 0.7, cooldown: 1.5 }, minEra: 3, role: 'infantry' },
