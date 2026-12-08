@@ -27,6 +27,7 @@ import { openControls } from './ui/controls';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
 import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
+import { StoryIntro } from './ui/storyIntro';
 import { hasScript, startMission } from './systems/mission';
 import { isKey, settings } from './ui/settings';
 import { isTyping } from './ui/input';
@@ -71,6 +72,7 @@ const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMis
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 let missionPanel: MissionPanel | null = null;
+let story: StoryIntro | null = null;
 {
   // The training mission watches the player's orders.
   const push = commands.push.bind(commands);
@@ -214,6 +216,24 @@ hud.onHelp = () => toggleManual();
 hud.onMenu = gameMenu;
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
 missionPanel = state.mission ? new MissionPanel(state) : null;
+// A fresh story chapter opens with its narrated intro (the sim waits).
+const playStory = () => {
+  if (!state.mission) return;
+  story?.end();
+  // The intro shows the whole land (and the foe's home); the fog returns after.
+  const fog = vis.revealAll;
+  vis.revealAll = true;
+  story = new StoryIntro(state, cam, state.mission.id);
+  void story.finished.then(() => {
+    story = null;
+    vis.revealAll = fog;
+  });
+};
+if (state.mission && !loaded && state.tick === 0 && !params.has('nostory')) playStory();
+saves.addMenuAction('Replay story', () => {
+  saves.toggle();
+  playStory();
+}, () => !!state.mission);
 if (training) tutorial = new Tutorial(state, LOCAL_PLAYER, cam, selected, groups.groups, () => (tutorial = null));
 
 window.addEventListener('keydown', (e) => {
@@ -228,7 +248,7 @@ window.addEventListener('keydown', (e) => {
     gameMenu();
     return;
   }
-  if (modalOpen() || saves.isOpen) return;
+  if (modalOpen() || saves.isOpen || story) return;
   if (e.key === 'Escape') {
     if (selection.override) selection.override.cancel();
     else if (selected.size) selected.clear();
@@ -254,7 +274,7 @@ let minimapTimer = 0;
 let bakeTimer = 0;
 startLoop({
   tick() {
-    if (modalOpen()) return; // paused while a window is open
+    if (modalOpen() || story) return; // paused while a window or the story intro is open
     prev.clear();
     for (const id of state.entities) {
       const p = state.c.position[id];
@@ -272,8 +292,9 @@ startLoop({
   render(alpha, dt) {
     lastAlpha = alpha;
     if (selection.marker) selection.marker.age += dt;
-    input.update(dt);
+    if (!story) input.update(dt);
     cam.update(dt);
+    story?.update();
     if (input.mouse.inside) {
       const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };

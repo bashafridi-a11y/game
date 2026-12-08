@@ -20,6 +20,25 @@ export const CAMPAIGN = {
     'And that is the chronicle of Hollowmere, as far as it goes. Ten thousand years, one village, and a stone that never quite went cold. The road does not end here, chieftain. It never does. It only waits for whoever picks it up next.',
 };
 
+/**
+ * One line of a narrated story intro: the subtitle the narrator speaks, an
+ * optional caption card (time and place), and where the camera looks.
+ * Voice clips live at `public/audio/story/<chapter or 'prologue'>-<index>.mp3`.
+ */
+export interface StoryLine {
+  text: string;
+  caption?: string;
+  /** Camera target: Hollowmere's start, the opponent's, or the land between. */
+  focus?: 'home' | 'enemy' | 'between';
+}
+
+/** The campaign's opening, narrated before Chapter I. */
+export const PROLOGUE: StoryLine[] = [
+  { caption: 'Ten thousand years ago', text: 'Every road has a beginning. This one begins with a flood.', focus: 'between' },
+  { text: 'I am Maro Thistlewood. I have walked the Long Road from the first fire to the last, and I have kept its chronicle.', focus: 'between' },
+  { text: 'This is the story of Hollowmere: one small river village, six ages of the world, and a warm stone that never went cold.', focus: 'home' },
+];
+
 /** A character who speaks during missions. */
 export interface Speaker {
   name: string;
@@ -77,6 +96,8 @@ export interface ChapterDef {
   hero: string;
   /** Maro's narration on the briefing screen, one paragraph per entry. */
   briefing: string[];
+  /** The narrated intro played when the chapter starts (voiced, with subtitles). */
+  intro: StoryLine[];
   goals: GoalText[];
   /** Maro's closing words after a victory. */
   debrief: string;
@@ -101,6 +122,11 @@ export const CHAPTERS: ChapterDef[] = [
       'Every chronicle starts with a fire, chieftain, and this one starts with a flood. The river rose for forty days and took the valley with it: the huts, the herds, the old stories. What it left was a handful of people on a hill, and one warm stone from the hearth that Ama Reedhand would not let go of.',
       'Ama set that stone down in a high meadow and said, "Here." That was the founding of Hollowmere. It was not much of a speech. It was a very good stone.',
       'But winter was coming, and the Ashen raiders who had lost their own valley were hungry too. Build shelter, fill the stores, and keep the hearth burning. Whatever comes over the hill, it must not go out.',
+    ],
+    intro: [
+      { caption: 'The Stone Age · The river meadows', text: 'The river rose for forty days and took the valley with it.', focus: 'between' },
+      { text: 'On a hill above the water, Ama Reedhand set down a warm hearthstone and said one word: here.', focus: 'home' },
+      { text: 'Winter is coming, and so are the Ashen raiders from the cold hills. Build, gather, and keep the hearth burning.', focus: 'enemy' },
     ],
     goals: [
       { id: 'huts', text: 'Raise 2 huts for the survivors' },
@@ -131,6 +157,11 @@ export const CHAPTERS: ChapterDef[] = [
       'The Ashen Clans had a new warchief. Every Ashen warchief takes the name Brannagh the Unburnt; it saves on paperwork. This one sent a message demanding half of all the salt, forever, and a statue.',
       'Tamsin Saltgiver, who ran the salt store and most other things, sent back a very small statue. Now the clans are coming. Guard the salt road with watchtowers, raise an army, and take the fight to Brannagh’s longhouse.',
     ],
+    intro: [
+      { caption: 'The Bronze Age · The salt road', text: 'A thousand years later, Hollowmere boiled salt from the marshes and sold it down the river.', focus: 'home' },
+      { text: 'Across the water, the Ashen warchief Brannagh demanded half the salt, forever. And a statue.', focus: 'enemy' },
+      { text: 'Tamsin Saltgiver sent him a very small statue. Now the clans are coming.', focus: 'between' },
+    ],
     goals: [
       { id: 'towers', text: 'Build 2 Watchtowers to guard the salt road' },
       { id: 'army', text: 'Muster an army of 10 soldiers' },
@@ -159,6 +190,11 @@ export const CHAPTERS: ChapterDef[] = [
       'Between her legions and Hollowmere stood Greyford: one stone crossing, one old fort, and Captain Oren Ashby, who had been told the relief column from the coast would arrive "soon". Soldiers have been told "soon" since the first army marched.',
       'Wall the ford with stone, man your towers, and hold. The Dominion will come in waves, each heavier than the last. If Greyford stands until the relief column arrives, the river stays free.',
     ],
+    intro: [
+      { caption: 'The Iron Age · Greyford', text: 'In the age of iron, the Sunspire Dominion marched north out of the desert.', focus: 'enemy' },
+      { text: 'Only Greyford stood in the way: one stone crossing, one old fort, and Captain Oren Ashby.', focus: 'between' },
+      { text: 'Wall the ford and hold it until the relief column comes. They promised it would be soon.', focus: 'home' },
+    ],
     goals: [
       { id: 'wall', text: 'Wall the crossing: finish 8 sections of wall or gate' },
       { id: 'hold', text: 'Hold Greyford until the relief column arrives' },
@@ -184,6 +220,11 @@ export const CHAPTERS: ChapterDef[] = [
       'In the age of castles the Ashen Clans found a crown. It was made of black iron, it was very ugly, and whoever wore it could unite every clan in the highlands. The latest Brannagh put it on and marched on the river villages.',
       'They took Hollowmere’s outer farms in a single night and carried off the farmers to their stockade in the hills. Admiral Quillon Vane, commander of the river fleet, was on land at the time, which he considered a personal insult.',
       'Vane has his knights and a camp in the highlands. Free the captives at the Ashen stockade first; then break the Cinder Crown by burning the Ashen Keep. And keep the Admiral alive. Hollowmere has only one of him, which most days is plenty.',
+    ],
+    intro: [
+      { caption: 'The Medieval Era · The Ashen highlands', text: 'In the age of castles, the Ashen Clans found an iron crown, and a new Brannagh put it on.', focus: 'enemy' },
+      { text: 'They burned Hollowmere’s farms and carried the farmers off into the snowy highlands.', focus: 'between' },
+      { text: 'Admiral Quillon Vane is going after them. On land. He is not happy about it.', focus: 'home' },
     ],
     goals: [
       { id: 'rescue', text: 'Free the captives at the Ashen stockade' },
@@ -212,6 +253,11 @@ export const CHAPTERS: ChapterDef[] = [
       'Pell Marrow, Hollowmere’s best engineer and worst cook, went to see Chief Engineer Odo Gearwright about it. (He is the fourth Odo Gearwright. Ironmarch is very proud of its traditions.) Odo explained that progress has a price, and that the price would be paid by somebody else.',
       'Pell came home and built a Motor Works. Build Landships, march upriver, and shut those smelters down for good.',
     ],
+    intro: [
+      { caption: 'The Industrial Era · The headwaters', text: 'Then came the age of engines. Upriver, in the frozen headwaters, Ironmarch built three great smelters.', focus: 'enemy' },
+      { text: 'The Hollow River ran black from the mountains to the sea.', focus: 'between' },
+      { text: 'Pell Marrow, Hollowmere’s best engineer, has built a Motor Works. Time to shut those smelters down.', focus: 'home' },
+    ],
     goals: [
       { id: 'works', text: 'Build a Motor Works' },
       { id: 'landships', text: 'Roll out 4 Landships' },
@@ -238,6 +284,11 @@ export const CHAPTERS: ChapterDef[] = [
       'Ten thousand years after the flood, Hollowmere was a city of glass towers, and the old warm stone sat in a museum case with a small brass label. Ironmarch had built something new in the southern desert: the Doomsday Silo. Odo Gearwright the Ninth called it "a very persuasive argument".',
       'Director Ilse Varrow of the Hollowmere Defence Office read the intelligence twice and then went down to the museum, alone, to look at the stone for a while. When she came back up she said, "Not this time."',
       'The silo is charging. When the countdown ends it will fire on Hollowmere, and there will be no chronicle left to tell. Strike first. Destroy the Doomsday Silo before the clock runs out.',
+    ],
+    intro: [
+      { caption: 'The Nuclear Era · The glass desert', text: 'Ten thousand years after the flood, the old hearthstone sits in a museum case in Hollowmere.', focus: 'home' },
+      { text: 'In the desert, Ironmarch has built a Doomsday Silo, and it is counting down.', focus: 'enemy' },
+      { text: 'Director Ilse Varrow looked at the stone for a long time. Then she said: not this time.', focus: 'home' },
     ],
     goals: [
       { id: 'silo', text: 'Destroy the Doomsday Silo before the countdown ends' },
