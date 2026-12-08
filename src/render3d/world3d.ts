@@ -11,16 +11,25 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   type Object3D,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PlaneGeometry,
   RingGeometry,
+  CircleGeometry,
   SRGBColorSpace,
   Scene,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HALF_W, worldToScreen } from '../engine/iso';
-import { ResourceKind, inBounds } from '../engine/map';
+import { ResourceKind, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
@@ -28,12 +37,17 @@ import { KINDS, STRIKE, maxHpOf, type EntityKind } from '../entities/types';
 import type { Camera } from '../render/camera';
 import { drawFire, drawRemains, drawShots, drawVignette, type Remains, type Shot, type ShotStyle } from '../render/effects';
 import { SoftFog } from '../render/fog';
-import { bakeGround, drawWaterGlints, type Ground } from '../render/ground';
+import { bakeGround, type Ground } from '../render/ground';
 import { makeCanvas, tileFill, tileOutline, type Sprite } from '../render/sprites';
-import { aimCamera, makeCamera, project } from './camera3d';
+import { Assets } from './assets';
 import { buildingGeometry } from './buildings3d';
+import { aimCamera, makeCamera, project } from './camera3d';
+import { allModels, teamOf } from './catalog';
 import { MAT } from './kit';
+import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
 import { Nature } from './nature';
+import { Scatter } from './scatter';
+import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
 import { AIR_ALT, makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
 type Interp = { prev: Map<EntityId, { x: number; y: number }>; alpha: number };
@@ -48,7 +62,11 @@ interface Ent {
   key: string;
   obj: Group;
   rig?: Rig;
+  mu?: ModelUnit;
+  mb?: ModelBuilding;
   building: boolean;
+  size: number;
+  height: number;
   yaw: number;
   ring: Mesh;
   x: number;
@@ -60,19 +78,45 @@ interface Dying {
   t0: number;
   building: boolean;
   spin: number;
+  mu?: ModelUnit;
 }
 
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
-const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, opacity: 0.9, depthWrite: false });
+const DISC_GEO = new CircleGeometry(1, 28).rotateX(-Math.PI / 2);
+const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, opacity: 0.95, depthWrite: false });
 const GHOST_MAT = new MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.5, depthWrite: false });
 const EMPTY: Sprite = { canvas: makeCanvas(1, 1)[0], ax: 0, ay: 0 };
 const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
+const discMats = new Map<string, MeshBasicMaterial>();
+const discMat = (color: string) => {
+  let m = discMats.get(color);
+  if (!m) discMats.set(color, (m = new MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false })));
+  return m;
+};
+
+/** Gentle colour grade: a touch of contrast and saturation, warm highlights, cool shadows. */
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+void main(){
+  vec4 c = texture2D(tDiffuse, vUv);
+  float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+  c.rgb = mix(vec3(l), c.rgb, 1.12);
+  c.rgb = (c.rgb - 0.18) * 1.06 + 0.18;
+  c.rgb *= mix(vec3(0.92, 0.97, 1.06), vec3(1.05, 1.0, 0.93), smoothstep(0.05, 0.6, l));
+  gl_FragColor = vec4(max(c.rgb, 0.0), c.a);
+}`,
+};
 
 /**
- * Real-time 3D renderer (three.js). Low-poly, flat-shaded models lit by a
- * low sun with soft shadows, seen through an orthographic camera that
+ * Real-time 3D renderer (three.js). Models come from CC0 packs (KayKit,
+ * Quaternius, Kenney; see public/models/CREDITS.md), the ground is textured
+ * with blended CC0 photo textures, and a post-processing chain adds ambient
+ * occlusion, bloom, a colour grade and anti-aliasing. An orthographic camera
  * reproduces the 2D isometric projection exactly, so the camera, picking,
- * minimap and all screen-space overlays line up without changes.
+ * minimap and screen-space overlays line up without changes. Until the models
+ * have loaded, procedural low-poly stand-ins are shown.
  *
  * Two stacked canvases: WebGL below for the world, a transparent 2D canvas
  * on top for fog, health bars, projectiles, fires and the drag box.
@@ -83,42 +127,70 @@ export class Renderer3D {
   private scene = new Scene();
   private camera = makeCamera();
   private sun = new DirectionalLight('#fff0d8', 2.6);
+  private hemi = new HemisphereLight('#d8e8ff', '#4a3c28', 1.25);
   private ctx: CanvasRenderingContext2D;
+  private composer: EffectComposer;
+  private gtao: GTAOPass | null = null;
+  private bloom: UnrealBloomPass;
+  private smaa: SMAAPass;
+  readonly assets = new Assets();
+  private mode: 'none' | 'basic' | 'model' = 'none';
   private ground: Ground | null = null;
   private groundMesh: Mesh | null = null;
-  private glints: Ground | null = null;
+  private terrain: TerrainMeshes | null = null;
   private nature: Nature | null = null;
+  private scatter: Scatter | null = null;
+  private blocked = new Set<number>();
   private seed = -1;
   private ents = new Map<EntityId, Ent>();
   private dying: Dying[] = [];
   private rubble: Remains[] = [];
-  private ghost: { key: string; mesh: Mesh } | null = null;
+  private ghost: { key: string; obj: Object3D } | null = null;
   private fog = new SoftFog();
   private time = 0;
   private okTile = tileFill('rgba(90,220,90,0.35)');
   private badTile = tileFill('rgba(230,60,50,0.4)');
   private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
 
-  constructor(glCanvas: HTMLCanvasElement, private overlay: HTMLCanvasElement) {
-    this.gl = new WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
+  constructor(glCanvas: HTMLCanvasElement, private overlay: HTMLCanvasElement, opts: { fx?: 'low' | 'high' } = {}) {
+    this.gl = new WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
     this.gl.outputColorSpace = SRGBColorSpace;
     this.gl.toneMapping = ACESFilmicToneMapping;
-    this.gl.toneMappingExposure = 1.05;
+    this.gl.toneMappingExposure = 1.0;
     this.gl.shadowMap.enabled = true;
-    this.gl.shadowMap.type = PCFSoftShadowMap;
+    this.gl.shadowMap.type = PCFShadowMap;
     this.gl.setClearColor('#0d0b08');
     this.ctx = overlay.getContext('2d')!;
 
     this.scene.background = new Color('#0d0b08');
-    this.scene.add(new HemisphereLight('#d8e8ff', '#4a3c28', 1.25));
+    this.scene.environment = skyEnvironment(this.gl);
+    this.scene.environmentIntensity = 0.45;
+    this.scene.add(this.hemi);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.02;
-    this.sun.shadow.radius = 3;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.015;
+    this.sun.shadow.radius = 2.5;
     this.scene.add(this.sun, this.sun.target);
-    // Haze only beyond the map edge (it is very sparse at play distance).
     this.scene.fog = new FogExp2('#0d0b08', 0.0012);
+
+    this.composer = new EffectComposer(this.gl);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    if (opts.fx !== 'low') {
+      this.gtao = new GTAOPass(this.scene, this.camera, 512, 512);
+      this.gtao.blendIntensity = 0.85;
+      this.gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1, scale: 1, samples: 12 });
+      this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      this.composer.addPass(this.gtao);
+    }
+    this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.22, 0.45, 0.92);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new ShaderPass(GradeShader));
+    this.composer.addPass(new OutputPass());
+    this.smaa = new SMAAPass();
+    this.composer.addPass(this.smaa);
+
+    void this.assets.load(allModels());
   }
 
   resize(cam: Camera): void {
@@ -127,46 +199,74 @@ export class Renderer3D {
     const h = this.overlay.clientHeight;
     this.gl.setPixelRatio(dpr);
     this.gl.setSize(w, h, false);
+    this.composer.setPixelRatio(Math.min(dpr, 1.5));
+    this.composer.setSize(w, h);
     this.overlay.width = Math.round(w * dpr);
     this.overlay.height = Math.round(h * dpr);
     cam.viewW = w;
     cam.viewH = h;
   }
 
+  private clearWorld(): void {
+    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root]) if (o) this.scene.remove(o);
+    this.groundMesh = null;
+    this.terrain = null;
+    this.nature = null;
+    this.scatter = null;
+    for (const e of this.ents.values()) this.scene.remove(e.obj);
+    this.ents.clear();
+    if (this.ghost) this.scene.remove(this.ghost.obj);
+    this.ghost = null;
+  }
+
   private setup(s: GameState): void {
     this.seed = s.seed;
     const m = s.map;
+    this.clearWorld();
     this.ground = bakeGround(m, s.seed, true);
-    this.glints = { canvas: this.ground.canvas, offsetX: 0, water: this.ground.water };
+    if (this.assets.done) {
+      this.mode = 'model';
+      this.terrain = makeTerrain(m, s.seed);
+      this.scene.add(this.terrain.ground, this.terrain.water);
+      this.scatter = new Scatter(m, s.seed, this.assets);
+      this.scene.add(this.scatter.root);
+      this.sun.intensity = 2.9;
+      this.hemi.intensity = 0.7;
+      return;
+    }
+    this.mode = 'basic';
     const tex = new CanvasTexture(this.ground.canvas);
     tex.colorSpace = SRGBColorSpace;
     tex.minFilter = LinearMipmapLinearFilter;
     tex.anisotropy = this.gl.capabilities.getMaxAnisotropy();
     const geo = new PlaneGeometry(m.width, m.height).rotateX(-Math.PI / 2);
-    const mat = new MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0 });
-    if (this.groundMesh) this.scene.remove(this.groundMesh);
-    this.groundMesh = new Mesh(geo, mat);
+    this.groundMesh = new Mesh(geo, new MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0 }));
     this.groundMesh.position.set(m.width / 2, 0, m.height / 2);
     this.groundMesh.receiveShadow = true;
     this.scene.add(this.groundMesh);
-    if (this.nature) this.scene.remove(this.nature.root);
     this.nature = new Nature(m, s.seed);
     this.scene.add(this.nature.root);
-    for (const e of this.ents.values()) this.scene.remove(e.obj);
-    this.ents.clear();
   }
 
-  private makeEnt(key: string, building: boolean, inner: Object3D, rig: Rig | undefined, ringR: number): Ent {
+  private makeEnt(key: string, building: boolean, inner: Object3D, ringR: number, color: string | null): Ent {
     const obj = new Group();
     obj.add(inner);
     const ring = new Mesh(RING_GEO, RING_MAT);
     ring.scale.setScalar(ringR);
-    ring.position.y = 0.02;
+    ring.position.y = 0.03;
     ring.renderOrder = 2;
     ring.visible = false;
     obj.add(ring);
+    if (color) {
+      // Team colour shown as a soft disc under every unit.
+      const disc = new Mesh(DISC_GEO, discMat(color));
+      disc.scale.setScalar(ringR * 0.8);
+      disc.position.y = 0.02;
+      disc.renderOrder = 1;
+      obj.add(disc);
+    }
     this.scene.add(obj);
-    return { key, obj, rig, building, yaw: 0, ring, x: 0, z: 0 };
+    return { key, obj, building, size: 1, height: 1, yaw: 0, ring, x: 0, z: 0 };
   }
 
   render(
@@ -181,8 +281,21 @@ export class Renderer3D {
   ): void {
     this.time += dtMs;
     const t = this.time / 1000;
-    if (this.seed !== s.seed || !this.groundMesh) this.setup(s);
-    this.nature!.update();
+    if (this.seed !== s.seed || this.mode === 'none' || (this.mode === 'basic' && this.assets.done)) this.setup(s);
+    const models = this.mode === 'model';
+    if (this.nature) this.nature.update();
+    if (this.scatter && Math.floor(this.time / 500) !== Math.floor((this.time - dtMs) / 500)) {
+      // Tiles under buildings get no ground clutter.
+      this.blocked.clear();
+      for (const id of s.entities) {
+        const d = KINDS[s.c.kind[id]];
+        if (!d.isBuilding) continue;
+        const p = s.c.position[id];
+        for (let y = -1; y <= d.size; y++) for (let x = -1; x <= d.size; x++) if (inBounds(s.map, p.x + x, p.y + y)) this.blocked.add(idx(s.map, p.x + x, p.y + y));
+      }
+    }
+    if (this.scatter) this.scatter.update(this.blocked);
+    this.terrain?.tick(t);
 
     const shots: Shot[] = [];
     const fires: Array<[number, number, number, number, number]> = [];
@@ -222,14 +335,25 @@ export class Renderer3D {
 
       if (def.isBuilding) {
         const style = eraStyle(era);
-        const key = `b|${kind}|${style}|${owner.color}`;
+        const team = teamOf(owner.color);
+        const variant = Math.floor(hash2(id, 5, 5) * 7);
+        const key = models ? `m|${kind}|${era}|${team}|${variant}` : `b|${kind}|${style}|${owner.color}`;
         let e = this.ents.get(id);
         if (!e || e.key !== key) {
           if (e) this.scene.remove(e.obj);
-          const mesh = new Mesh(buildingGeometry(kind, style, owner.color), MAT);
-          mesh.castShadow = kind !== 'farm';
-          mesh.receiveShadow = true;
-          e = this.makeEnt(key, true, mesh, undefined, def.size * 0.72);
+          const mb = models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant) : null;
+          if (mb) {
+            e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
+            e.mb = mb;
+            e.height = mb.height;
+          } else {
+            const mesh = new Mesh(buildingGeometry(kind, style, owner.color), MAT);
+            mesh.castShadow = kind !== 'farm';
+            mesh.receiveShadow = true;
+            e = this.makeEnt(key, true, mesh, def.size * 0.72, null);
+            e.height = 1.1;
+          }
+          e.size = def.size;
           this.ents.set(id, e);
         }
         const cx = pos.x + def.size / 2;
@@ -238,27 +362,39 @@ export class Renderer3D {
         e.z = cz;
         e.obj.position.set(cx, 0, cz);
         const cons = s.c.construction[id];
-        const inner = e.obj.children[0];
-        inner.scale.y = cons !== undefined ? 0.12 + 0.88 * cons : 1;
+        const k = cons !== undefined ? 0.08 + 0.92 * cons : 1;
+        if (e.mb) {
+          e.mb.model.scale.y = k;
+          if (e.mb.scaffold) e.mb.scaffold.visible = cons !== undefined && cons < 0.95;
+        } else e.obj.children[0].scale.y = cons !== undefined ? 0.12 + 0.88 * cons : 1;
         e.ring.visible = sel;
         if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') fires.push([pos.x, pos.y, def.size, hpRatio, id]);
         if (sel || hpRatio < 1) {
-          const top = project(cx, kind === 'farm' ? 0.2 : 1.1, cz);
-          bars.push({ x: top.x, y: top.y - 10 - def.size * 8, w: Math.min(60, def.size * 16), hp: hpRatio });
+          const top = project(cx, Math.max(0.3, e.height * k), cz);
+          bars.push({ x: top.x, y: top.y - 8, w: Math.min(60, def.size * 16), hp: hpRatio });
         }
         continue;
       }
 
       // Units.
       const look = { kind, era, faction: owner.faction, team: owner.color };
-      const key = `u|${rigKey(look)}`;
+      const key = models ? `m|${rigKey(look)}` : `u|${rigKey(look)}`;
       let e = this.ents.get(id);
       if (!e || e.key !== key) {
         const yaw = e?.yaw ?? hash2(id, 1, 9) * Math.PI * 2;
         if (e) this.scene.remove(e.obj);
-        const rig = makeRig(look);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
-        e = this.makeEnt(key, false, rig.root, rig, big ? 0.42 : 0.28);
+        const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
+        const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color) : null;
+        if (mu) {
+          e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
+          e.mu = mu;
+          e.height = mu.height;
+        } else {
+          const rig = makeRig(look);
+          e = this.makeEnt(key, false, rig.root, big ? 0.42 : 0.28, owner.color);
+          e.rig = rig;
+          e.height = rig.height;
+        }
         e.yaw = yaw;
         this.ents.set(id, e);
       }
@@ -275,7 +411,7 @@ export class Renderer3D {
       const since = cb ? s.tick - cb.lastShot : 1e9;
       let anim: Anim3 = 'idle';
       let face: [number, number] | null = null;
-      if (cb && since >= 0 && since < 9 && (cb.shotX || cb.shotY)) {
+      if (cb && since >= 0 && since < 20 && (cb.shotX || cb.shotY) && !moving) {
         anim = 'attack';
         face = [cb.shotX, cb.shotY];
       } else if (moving) {
@@ -300,7 +436,6 @@ export class Renderer3D {
           e.yaw += d * Math.min(1, dtMs / 90);
         }
       }
-      e.rig!.body.rotation.y = e.yaw;
       let tool: Tool3 = 'none';
       if (w) {
         if (w.task === 'build') tool = 'hammer';
@@ -309,18 +444,24 @@ export class Renderer3D {
           tool = rk === ResourceKind.Tree ? 'axe' : rk === ResourceKind.Gold || rk === ResourceKind.Stone ? 'pick' : 'basket';
         }
       }
-      // Each unit gets its own phase so a crowd does not move in lockstep.
-      e.rig!.update(anim, t + hash2(id, 2, 3) * 3, tool, dtMs);
+      if (e.mu) {
+        e.mu.body.rotation.y = e.yaw;
+        e.mu.update(anim, dtMs, tool);
+      } else {
+        e.rig!.body.rotation.y = e.yaw;
+        // Each unit gets its own phase so a crowd does not move in lockstep.
+        e.rig!.update(anim, t + hash2(id, 2, 3) * 3, tool, dtMs);
+      }
       e.ring.visible = sel;
       const carry = w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined;
       if (sel || hpRatio < 1 || carry) {
-        const top = project(ix, e.rig!.height + 0.12, iz);
+        const top = project(ix, e.height + 0.1, iz);
         const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry });
       }
     }
 
-    // Anything that vanished this frame dies: units topple and sink, buildings collapse.
+    // Anything that vanished this frame dies: units fall, buildings collapse into rubble.
     for (const [id, e] of this.ents) {
       if (alive.has(id)) continue;
       this.ents.delete(id);
@@ -330,24 +471,46 @@ export class Renderer3D {
         continue;
       }
       e.ring.visible = false;
-      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1 });
+      e.obj.children.forEach((c) => {
+        if ((c as Mesh).geometry === DISC_GEO) c.visible = false;
+      });
+      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu });
+      e.mu?.die();
       if (e.building) {
-        const size = Math.round(e.ring.scale.x / 0.72);
-        this.rubble.push({ x: e.x - size / 2, y: e.z - size / 2, t0: this.time, building: true, size, sprite: EMPTY });
+        this.rubble.push({ x: e.x - e.size / 2, y: e.z - e.size / 2, t0: this.time, building: true, size: e.size, sprite: EMPTY });
+        const rb = models ? makeRubble(this.assets, e.size) : null;
+        if (rb) {
+          rb.position.set(e.x, 0, e.z);
+          const g = new Group();
+          g.add(rb);
+          this.scene.add(g);
+          this.dying.push({ obj: g, t0: this.time + 1400, building: true, spin: 0 });
+        }
       }
     }
     this.dying = this.dying.filter((d) => {
       const age = (this.time - d.t0) / 1000;
-      if (age > 2.4) {
+      const life = d.spin === 0 ? 6 : d.building ? 2 : d.mu ? 3.2 : 2.4;
+      if (age > life) {
         this.scene.remove(d.obj);
         return false;
       }
       const inner = d.obj.children[0];
-      if (d.building) {
-        const k = Math.min(1, age / 1.6);
+      if (d.spin === 0) {
+        // Rubble: appears as the building falls, then settles into the ground.
+        d.obj.visible = age >= 0;
+        d.obj.position.y = -Math.max(0, age - 4) * 0.25;
+      } else if (d.building) {
+        const k = Math.min(1, age / 1.4);
         inner.scale.y = Math.max(0.02, 1 - k * k);
         inner.rotation.z = 0.06 * d.spin * k;
         inner.position.x = Math.sin(age * 40) * 0.03 * (1 - k);
+      } else if (d.mu) {
+        d.mu.update('idle', dtMs, 'none');
+        if (d.mu.root.children.length && !d.mu.root.getObjectByProperty('isSkinnedMesh', true)) {
+          inner.rotation.z = -0.25 * Math.min(1, age / 0.6); // vehicles slump
+        }
+        d.obj.position.y = -Math.max(0, age - 2.2) * 0.4;
       } else {
         const fall = Math.min(1, age / 0.45);
         inner.rotation.x = d.spin * (Math.PI / 2) * fall * fall;
@@ -361,21 +524,40 @@ export class Renderer3D {
       const g = overlay.ghost;
       const owner = s.players[g.player];
       const style = eraStyle(owner.era);
-      const key = `${g.kind}|${style}|${owner.color}`;
-      if (!this.ghost || this.ghost.key !== key) {
-        if (this.ghost) this.scene.remove(this.ghost.mesh);
-        this.ghost = { key, mesh: new Mesh(buildingGeometry(g.kind, style, owner.color), GHOST_MAT) };
-        this.ghost.mesh.renderOrder = 3;
-        this.scene.add(this.ghost.mesh);
-      }
       const size = KINDS[g.kind].size;
-      this.ghost.mesh.position.set(g.x + size / 2, 0, g.y + size / 2);
-      this.ghost.mesh.visible = true;
-    } else if (this.ghost) this.ghost.mesh.visible = false;
+      const key = `${models}|${g.kind}|${owner.era}|${owner.color}`;
+      if (!this.ghost || this.ghost.key !== key) {
+        if (this.ghost) this.scene.remove(this.ghost.obj);
+        const mb = models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0) : null;
+        let obj: Object3D;
+        if (mb) {
+          obj = mb.root;
+          obj.traverse((o) => {
+            const mesh = o as Mesh;
+            if (!mesh.isMesh) return;
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            const ms = mats.map((m) => {
+              const c = m.clone();
+              c.transparent = true;
+              c.opacity = 0.5;
+              c.depthWrite = false;
+              return c;
+            });
+            mesh.material = Array.isArray(mesh.material) ? ms : ms[0];
+            mesh.castShadow = false;
+          });
+        } else obj = new Mesh(buildingGeometry(g.kind, style, owner.color), GHOST_MAT);
+        obj.renderOrder = 3;
+        this.ghost = { key, obj };
+        this.scene.add(obj);
+      }
+      this.ghost.obj.position.set(g.x + size / 2, 0, g.y + size / 2);
+      this.ghost.obj.visible = true;
+    } else if (this.ghost) this.ghost.obj.visible = false;
 
     // Camera and the sun's shadow frustum follow the view.
     const target = aimCamera(this.camera, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH);
-    const reach = Math.max(cam.viewW, cam.viewH) / (cam.zoom * 45) * 0.75 + 4;
+    const reach = (Math.max(cam.viewW, cam.viewH) / (cam.zoom * 45)) * 0.75 + 4;
     const sh = this.sun.shadow.camera;
     sh.left = -reach;
     sh.right = reach;
@@ -385,12 +567,12 @@ export class Renderer3D {
     sh.far = 120;
     sh.updateProjectionMatrix();
     // Snap to shadow texels so edges do not crawl while scrolling.
-    const texel = (2 * reach) / 2048;
+    const texel = (2 * reach) / this.sun.shadow.mapSize.x;
     const tgt = new Vector3(Math.round(target.x / texel) * texel, 0, Math.round(target.z / texel) * texel);
     this.sun.target.position.copy(tgt);
-    this.sun.position.copy(tgt).add(new Vector3(-34, 46, -10));
+    this.sun.position.copy(tgt).add(new Vector3(-30, 44, -14));
     this.sun.target.updateMatrixWorld();
-    this.gl.render(this.scene, this.camera);
+    this.composer.render(dtMs / 1000);
 
     this.drawOverlay(s, cam, hover, overlay, vis, shots, fires, bars, interp.alpha);
   }
@@ -420,8 +602,6 @@ export class Renderer3D {
     const bh = cam.viewH / cam.zoom + 2;
     const b = ctx;
     const m = s.map;
-
-    drawWaterGlints(b, this.glints!, this.time, left, top, bw, bh);
 
     if (overlay.marker && overlay.marker.age < 600) {
       const mk = worldToScreen(overlay.marker.x, overlay.marker.y);
@@ -521,6 +701,16 @@ export class Renderer3D {
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     drawVignette(ctx, this.overlay.width, this.overlay.height);
+    if (!this.assets.done) {
+      // Models stream in at startup; procedural stand-ins are shown meanwhile.
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(12, 48, 190, 22);
+      ctx.fillStyle = '#f5e7a1';
+      ctx.font = '12px Georgia, serif';
+      ctx.fillText(`Loading models ${this.assets.loaded}/${this.assets.total}`, 20, 63);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
     if (overlay.box) {
       const { x0, y0, x1, y1 } = overlay.box;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -44,7 +44,7 @@ else {
   gl.id = 'world3d';
   document.body.insertBefore(gl, canvas);
   canvas.classList.add('overlay');
-  renderer = new Renderer3D(gl, canvas);
+  renderer = new Renderer3D(gl, canvas, { fx: params.get('fx') === 'low' ? 'low' : 'high' });
 }
 const minimap = new Minimap(state, cam);
 const input = new CameraInput(cam, canvas);
@@ -153,4 +153,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer };

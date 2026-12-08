@@ -32,7 +32,7 @@ npm run build
   can shoot at aircraft.
 - **Win:** destroy every enemy building. Lose if all of yours fall.
 
-Useful URL options: `?seed=42` (new map), `?faction=sun` (skip the menu), `?spectate` (watch AI vs AI), `?speed=8`, `?reveal`, `?renderer=2d` (the older pixel-art renderer instead of 3D).
+Useful URL options: `?seed=42` (new map), `?faction=sun` (skip the menu), `?spectate` (watch AI vs AI), `?speed=8`, `?reveal`, `?renderer=2d` (the older pixel-art renderer instead of 3D), `?fx=low` (skip ambient occlusion on slower Macs).
 
 ## macOS app (Tauri)
 On a Mac with Rust (`curl https://sh.rustup.rs -sSf | sh`) and Xcode command line tools:
@@ -46,3 +46,9 @@ npm run tauri build -- --target universal-apple-darwin   # .app + .dmg in src-ta
 For a universal build, add both targets first: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 
 See `CLAUDE.md` for architecture and conventions.
+
+## Art credits
+
+3D models and ground textures are free CC0 assets by Kay Lousberg (KayKit), Quaternius,
+Kenney, ambientCG and Poly Haven. Thank you! The full list is in
+[public/models/CREDITS.md](public/models/CREDITS.md).

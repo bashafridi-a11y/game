@@ -2,9 +2,12 @@
 
 An original isometric real-time strategy game for macOS that spans eras from
 the Stone Age to the Nuclear Era. Classic-RTS genre (economy, base building,
-armies), but **all names, factions, units, art, music and maps are original**.
+armies), but **all names, factions, units, rules, music and maps are original**.
 Do not copy names, rosters, art or factions from existing games (e.g. Age of
 Empires, Red Alert); use them only as genre inspiration.
+3D models and ground textures come from **CC0 asset packs** (KayKit, Quaternius,
+Kenney, ambientCG, Poly Haven), credited in `public/models/CREDITS.md`. Only add
+CC0 assets, credit them there, and never use assets that imitate another game.
 
 Stack: TypeScript, Vite, three.js (real-time 3D, procedural low-poly models), Canvas 2D for overlays and the HUD, Vitest.
 Desktop: Tauri (macOS Apple Silicon / Universal).
@@ -14,7 +17,7 @@ Desktop: Tauri (macOS Apple Silicon / Universal).
 - `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
 - `npm test` — Vitest unit tests (sim + math; no DOM)
 - `npm run build` — typecheck + production bundle in `dist/`
-- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
+- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?fx=low` no ambient occlusion, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
 
 ## Folder structure
 ```
@@ -47,8 +50,9 @@ tests/       Vitest tests (node env, no DOM)
 5. **Eras are data.** Add eras, per-era names and unlocks in
    `entities/eras.ts`; systems look things up by id, never hard-code an era.
    Entity display names come from `eraName(kind, era, fallback)`.
-6. Art is procedural and original: 3D models are built in code from primitives
-   (`src/render3d`), no imported model or texture files.
+6. Art: CC0 models in `public/models` (staged by `tools/assets/stage.sh`), CC0 textures in
+   `public/textures`. The procedural low-poly shapes in `src/render3d` (kit, buildings3d,
+   units3d, nature) remain as stand-ins while models load.
 
 ## Isometric math (2:1 diamond, TILE_W = 64, TILE_H = 32)
 World = tile coordinates (floats OK). Tile (0,0) is the top corner of the map;
@@ -95,11 +99,19 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `render3d/camera3d.ts`: an orthographic camera at yaw 45°, pitch 30° that matches the 2D
   projection exactly (`project(x, height, z)` = zoom-1 screen px; tested in `tests/camera3d.test.ts`).
   So `render/camera.ts`, picking, minimap and overlays need no 3D code. three X = tile x, Z = tile y, Y = up.
-- Models: `kit.ts` (vertex-coloured flat-shaded parts merged into one geometry), `buildings3d.ts`
-  (per kind and era style, origin at footprint centre), `units3d.ts` (rigs with limb pivots animated
-  per `Anim3`; models face +X), `nature.ts` (trees, mines, bushes, crops as InstancedMesh).
-- Ground is one top-down texture from `bakeGround(map, seed, true)`; one sun with PCF soft shadows
-  whose frustum follows the view.
+- Models: `assets.ts` loads every `.glb` at startup (`Assets.fitted()` scales a copy to a footprint,
+  height or length). `catalog.ts` is the data table: which model, weapon, mount and animation clip
+  each kind/era/faction uses (`buildingSpec`, `unitSpec`, `clipFor`). `models3d.ts` builds animated
+  units (KayKit characters share the Rig_Medium skeleton, so clips in `models/anims` play on all of
+  them; weapons attach to the `handslotr`/`handslotl` bones) and buildings with team banners,
+  scaffolding and rubble. The renderer's forward axis is +X; `rideYaw` turns a model to face it.
+- `scatter.ts`: trees, mines, berries, crops and ground clutter as InstancedMeshes from the packs.
+- `terrain3d.ts`: textured ground (splat maps baked from the map blend grass, forest floor, sand
+  and gravel), animated water surface, sky environment map.
+- Post-processing (`world3d.ts`): GTAO ambient occlusion, bloom, colour grade, SMAA. `?fx=low`
+  skips ambient occlusion for slower machines. One sun with shadows whose frustum follows the view.
+- Fallback: until `Assets.done`, the procedural stand-ins (`kit.ts`, `buildings3d.ts`, `units3d.ts`,
+  `nature.ts`) and the baked ground are shown.
 - Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).
 
 ## Roadmap
@@ -114,3 +126,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
    Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
    unit sprites (`render/units.ts`). Not yet: navy, walls/towers, sound, save/load, difficulty levels.
 7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
+8. ✅ CC0 model packs, textured terrain, water and post-processing.
