@@ -17,6 +17,7 @@ import { Placement } from './ui/placement';
 import { installOrders } from './ui/orders';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
+import { installAudio } from './audio';
 
 import { FACTIONS } from './entities/factions';
 import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
@@ -24,9 +25,11 @@ import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './u
 import { modalOpen } from './ui/modal';
 import { openManual, toggleManual } from './ui/manual';
 import { openControls } from './ui/controls';
+import { confirmQuit } from './ui/quit';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
 import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
+import { StoryIntro } from './ui/storyIntro';
 import { hasScript, startMission } from './systems/mission';
 import { isKey, settings } from './ui/settings';
 import { isTyping } from './ui/input';
@@ -71,6 +74,7 @@ const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMis
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 let missionPanel: MissionPanel | null = null;
+let story: StoryIntro | null = null;
 {
   // The training mission watches the player's orders.
   const push = commands.push.bind(commands);
@@ -108,6 +112,7 @@ const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
 minimap.vis = vis;
 selection.isVisible = vis.canSee;
+const audio = installAudio({ state, cam, commands, selected: selection.selected, player: LOCAL_PLAYER, canvas, canSee: vis.canSee, tileVisible: (x, y) => vis.tile(x, y) === 2 });
 hud.onAttackMove = () => {
   selection.override = {
     click: (wx, wy) => {
@@ -200,6 +205,12 @@ saves.addMenuAction('Skip training', () => {
 }, () => tutorial !== null);
 saves.addMenuAction('Restart chapter', () => navigate({ mission: state.mission!.id, difficulty: state.mission!.vars.level ?? DEFAULT_DIFFICULTY }), () => !!state.mission);
 saves.addMenuAction('Campaign', () => navigate('campaign'), () => !!state.mission);
+saves.addMenuAction('Quit', () =>
+  confirmQuit({
+    save: () => saves.save(saves.suggestedName(), 'manual'),
+    toMenu: () => navigate('menu'),
+  }),
+);
 registerSaveExtra('controlGroups', {
   save: () => [...groups.groups].map(([n, g]) => [n, [...g]]),
   load: (v) => {
@@ -214,6 +225,24 @@ hud.onHelp = () => toggleManual();
 hud.onMenu = gameMenu;
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
 missionPanel = state.mission ? new MissionPanel(state) : null;
+// A fresh story chapter opens with its narrated intro (the sim waits).
+const playStory = () => {
+  if (!state.mission) return;
+  story?.end();
+  // The intro shows the whole land (and the foe's home); the fog returns after.
+  const fog = vis.revealAll;
+  vis.revealAll = true;
+  story = new StoryIntro(state, cam, state.mission.id);
+  void story.finished.then(() => {
+    story = null;
+    vis.revealAll = fog;
+  });
+};
+if (state.mission && !loaded && state.tick === 0 && !params.has('nostory')) playStory();
+saves.addMenuAction('Replay story', () => {
+  saves.toggle();
+  playStory();
+}, () => !!state.mission);
 if (training) tutorial = new Tutorial(state, LOCAL_PLAYER, cam, selected, groups.groups, () => (tutorial = null));
 
 window.addEventListener('keydown', (e) => {
@@ -228,7 +257,7 @@ window.addEventListener('keydown', (e) => {
     gameMenu();
     return;
   }
-  if (modalOpen() || saves.isOpen) return;
+  if (modalOpen() || saves.isOpen || story) return;
   if (e.key === 'Escape') {
     if (selection.override) selection.override.cancel();
     else if (selected.size) selected.clear();
@@ -254,7 +283,7 @@ let minimapTimer = 0;
 let bakeTimer = 0;
 startLoop({
   tick() {
-    if (modalOpen()) return; // paused while a window is open
+    if (modalOpen() || story) return; // paused while a window or the story intro is open
     prev.clear();
     for (const id of state.entities) {
       const p = state.c.position[id];
@@ -272,13 +301,15 @@ startLoop({
   render(alpha, dt) {
     lastAlpha = alpha;
     if (selection.marker) selection.marker.age += dt;
-    input.update(dt);
+    if (!story) input.update(dt);
     cam.update(dt);
+    story?.update();
     if (input.mouse.inside) {
       const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };
       if (hover.x < 0 || hover.y < 0 || hover.x >= state.map.width || hover.y >= state.map.height || vis.tile(hover.x, hover.y) === 0) hover = null;
     }
+    audio.update();
     // Tool cursor for what a right-click would do here (only outside placement/targeting).
     if (!selection.override) {
       let cur = '';
@@ -323,4 +354,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves, groups, selection, get tutorial() { return tutorial; }, navigate };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, audio, saves, groups, selection, get tutorial() { return tutorial; }, navigate };

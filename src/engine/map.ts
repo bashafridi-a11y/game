@@ -149,7 +149,16 @@ const N4: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
  * stone placed near each; every walkable region is linked to the first start
  * (ramps are cut into cliffs where needed).
  */
-export function generateMap(width: number, height: number, seed: number, starts: StartSpot[], type = 'greenvale'): TileMap {
+/** A climate painted around one start, for story maps (each people on its own kind of land). */
+export interface Homeland {
+  /** Index into the start spots. */
+  start: number;
+  biome: Biome;
+  /** How far it reaches: 1 = up to the midline, 0.6 = a smaller region, 1.6 = most of the map. */
+  reach: number;
+}
+
+export function generateMap(width: number, height: number, seed: number, starts: StartSpot[], type = 'greenvale', homelands: Homeland[] = []): TileMap {
   const T = mapTypeOf(type);
   const n = width * height;
   const m: TileMap = {
@@ -179,6 +188,14 @@ export function generateMap(width: number, height: number, seed: number, starts:
         b = temp < 0.3 ? Biome.Snow : temp > 0.68 && wet < 0.5 ? Biome.Desert : temp > 0.5 && wet > 0.52 ? Biome.Jungle : Biome.Temperate;
         if (distToStart(x, y) < 10) b = Biome.Temperate;
       } else b = T.climate;
+      // Homelands: a ragged region round a start, out to `reach` times the distance to the other starts.
+      for (const h of homelands) {
+        const own = starts[h.start];
+        if (!own) continue;
+        const dOwn = Math.hypot(own.x - x, own.y - y);
+        const dOther = Math.min(...starts.filter((_, k) => k !== h.start).map((o) => Math.hypot(o.x - x, o.y - y)));
+        if (dOwn < dOther * h.reach * (0.8 + fbm(x * 1.6, y * 1.6, seed + 700) * 0.4)) b = h.biome;
+      }
       m.biome[idx(m, x, y)] = b;
     }
   }
@@ -297,6 +314,7 @@ export function generateMap(width: number, height: number, seed: number, starts:
   connectRegions(m, starts[0], seed);
 
   // --- Oases: green, wooded rings around desert water.
+  const oasis = new Uint8Array(n);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = idx(m, x, y);
@@ -305,7 +323,10 @@ export function generateMap(width: number, height: number, seed: number, starts:
       for (let dy = -3; dy <= 3; dy++)
         for (let dx = -3; dx <= 3; dx++)
           if (inBounds(m, x + dx, y + dy) && m.terrain[idx(m, x + dx, y + dy)] === Terrain.Water) near = Math.min(near, Math.hypot(dx, dy));
-      if (near <= 3.2 - hash2(x, y, seed + 9) * 0.8) m.biome[i] = Biome.Jungle;
+      if (near <= 3.2 - hash2(x, y, seed + 9) * 0.8) {
+        m.biome[i] = Biome.Jungle;
+        oasis[i] = 1;
+      }
     }
   }
 
@@ -327,7 +348,7 @@ export function generateMap(width: number, height: number, seed: number, starts:
       const edge = Math.min(x, y, width - 1 - x, height - 1 - y);
       const thr = T.forest + (b === Biome.Jungle ? -0.06 : b === Biome.Desert ? 0.12 : 0);
       let forest = v > thr || (edge < 2 && hash2(x, y, seed + 7) < 0.7);
-      if (b === Biome.Jungle && T.climate === Biome.Desert) forest = hash2(x, y, seed + 8) < 0.33;
+      if (oasis[i]) forest = hash2(x, y, seed + 8) < 0.33;
       if (forest && distToStart(x, y) > 7 && m.terrain[i] === Terrain.Grass) place(x, y, ResourceKind.Tree);
     }
   }
