@@ -82,6 +82,11 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - **Counters:** `COUNTERS[attackerRole][targetRole]` multiplier in `entities/types.ts`; `vsBuildings`, `antiAir`, `flying`, `heal`, `regen`, `maxOne` flags on `KindDef`.
 - **Strikes:** silos queue `'strike'` to charge `production.ready`; the `strike` command spends one and adds a pending `Strike` that lands after `STRIKE.warnTicks` (`strikeSystem` in `systems/combat.ts`).
 - **Commander chatter:** `say(s, from, to, text)` appends to `s.messages` (to = -1 means everyone). AI taunts live in the faction data; keep them campy and original.
+- **Soldier upgrades** (`entities/upgrades.ts`, applied via `engine/stats.ts`):
+  - Veterancy: fighting units (not workers) keep `state.c.vet[id] = { xp, rank }`, rank 0..3 (`RANKS`: Recruit, Blooded, Hardened, Storied). XP comes from damage dealt (scaled by the target's worth), kills, damage survived and healing (`gainXp` in `systems/combat.ts`).
+  - Research: per unit line (`LINES`: foot, missile, mounted, siege at the barracks; vehicle at the factory; air at the airfield) players research `'<line>.<stat>'` (attack, armour, vitality, range; 3 levels, era-gated) and `'refit.<line>'`. Levels live in `player.tech`, refit eras in `player.lineEra`. Soldier lines no longer upgrade on era advance: they keep their era until refitted (`unitEra(pl, kind)`); buildings, workers, healers and heroes still follow the player's era.
+  - Always read a unit's max HP, damage, range and armour through `maxHpFor`/`damageFor`/`rangeFor`/`armourFor`, its era through `unitEra`, and its visual upgrade state through `unitLook(s, id)`. Wrap anything that changes max HP in `keepHealthRatio`.
+  - HUD: military buildings get an Upgrades page (B cycles lines); ranked units show chevron badges (`render/rank.ts`).
 - Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
 - AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
 

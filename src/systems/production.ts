@@ -3,7 +3,10 @@ import { SIM_DT, populationOf, say, spawn, type EntityId, type GameState, type R
 import { canAfford, pay, refund } from '../engine/world';
 import { ERAS } from '../entities/eras';
 import { factionOf } from '../entities/factions';
-import { ADVANCE_TIME, KINDS, STRIKE, maxHpOf, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { ADVANCE_TIME, KINDS, STRIKE, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
+import { keepHealthRatio, techLevel, unitEra } from '../engine/stats';
+import type { Player } from '../engine/state';
 import { groupMove, passableFn } from './movement';
 
 export const MAX_QUEUE = 5;
@@ -19,27 +22,72 @@ export function itemCost(s: GameState, building: EntityId, item: ProductionItem)
   const pl = s.players[s.c.owner[building]];
   if (item === 'advance') return ERAS[pl.era + 1]?.advanceCost ?? null;
   if (item === 'strike') return STRIKE.cost;
+  if (isResearch(item)) return researchCost(pl, item);
   return costOf(item, pl.faction);
 }
 
-export function itemTime(item: ProductionItem, faction = ''): number {
+/** Next level a research item would reach for a player (refits: the target era). */
+export function researchLevel(pl: Player, item: ResearchItem): number {
+  const r = parseResearch(item);
+  return r.refit ? pl.era : techLevel(pl, r.line.id, r.stat!) + 1;
+}
+
+export function researchCost(pl: Player, item: ResearchItem): Partial<Resources> | null {
+  const r = parseResearch(item);
+  if (r.refit) return refitCost(r.line, pl.era);
+  const lvl = researchLevel(pl, item);
+  return lvl > TECH_LEVELS ? null : techCost(r.line, r.stat!, lvl);
+}
+
+/** Why a research item can't be started by this player right now (ignoring cost and building), or null. */
+export function researchBlock(s: GameState, player: number, item: ResearchItem): string | null {
+  const pl = s.players[player];
+  const r = parseResearch(item);
+  const queued = s.entities.some((id) => s.c.owner[id] === player && !!s.c.production[id]?.queue.includes(item));
+  if (queued) return 'Already researching';
+  if (r.refit) {
+    if (pl.era < r.line.minEra) return `Requires ${ERAS[r.line.minEra].name}`;
+    if (unitEra(pl, r.line.kinds[0]) >= pl.era) return 'Line is up to date';
+    return null;
+  }
+  const lvl = researchLevel(pl, item);
+  if (lvl > TECH_LEVELS) return 'Fully upgraded';
+  const era = techEra(r.line, lvl);
+  if (pl.era < era) return `Requires ${ERAS[era].name}`;
+  return null;
+}
+
+export function itemTime(item: ProductionItem, faction = '', level = 1): number {
   if (item === 'advance') return ADVANCE_TIME * factionOf(faction).advanceTime;
   if (item === 'strike') return STRIKE.time;
+  if (isResearch(item)) return item.startsWith('refit.') ? REFIT_TIME : techTime(level);
   return KINDS[item].buildTime;
+}
+
+/** Seconds the item at the front of a building's queue takes. */
+export function frontTime(s: GameState, building: EntityId): number {
+  const pl = s.players[s.c.owner[building]];
+  const item = s.c.production[building].queue[0];
+  return itemTime(item, pl.faction, isResearch(item) ? researchLevel(pl, item) : 1);
 }
 
 /** Why an item can't be queued right now, or null if it can. */
 export function blockReason(s: GameState, building: EntityId, item: ProductionItem): string | null {
   const pr = s.c.production[building];
   if (!pr || s.c.construction[building] !== undefined) return 'Not ready';
-  if (!KINDS[s.c.kind[building]].trains?.includes(item)) return 'Not trained here';
+  const research = isResearch(item);
+  if (research ? !researchAt(s.c.kind[building]).includes(item) : !KINDS[s.c.kind[building]].trains?.includes(item)) return 'Not trained here';
   if (pr.queue.length >= MAX_QUEUE) return 'Queue full';
   const player = s.players[s.c.owner[building]];
+  if (research) {
+    const why = researchBlock(s, player.id, item);
+    if (why) return why;
+  }
   const mine = (pred: (id: EntityId) => boolean) => s.entities.some((id) => s.c.owner[id] === player.id && pred(id));
   if (item === 'advance') {
     if (!ERAS[player.era + 1]) return 'Final era reached';
     if (mine((id) => !!s.c.production[id]?.queue.includes('advance'))) return 'Already advancing';
-  } else if (item !== 'strike') {
+  } else if (item !== 'strike' && !research) {
     if (!unlocked(item, player.era)) return `Requires ${ERAS[KINDS[item].minEra ?? 0].name}`;
     if (KINDS[item].maxOne && mine((id) => s.c.kind[id] === item || !!s.c.production[id]?.queue.includes(item))) return 'Only one at a time';
   }
@@ -70,14 +118,9 @@ export function cancelLast(s: GameState, building: EntityId): void {
 function advanceEra(s: GameState, player: number): void {
   const pl = s.players[player];
   if (!ERAS[pl.era + 1]) return;
-  const old = pl.era;
-  pl.era++;
-  // Upgrade existing units/buildings in place, keeping their health ratio.
-  for (const id of s.entities) {
-    if (s.c.owner[id] !== player) continue;
-    const kind = s.c.kind[id];
-    s.c.health[id] = Math.round((s.c.health[id] * maxHpOf(kind, pl.era, pl.faction)) / maxHpOf(kind, old, pl.faction));
-  }
+  // Buildings, workers, healers and heroes upgrade in place (keeping their
+  // health ratio); soldier lines wait for a refit at their building.
+  keepHealthRatio(s, s.entities.filter((id) => s.c.owner[id] === player), () => pl.era++);
   for (const other of s.players) {
     if (other.id === player) continue;
     const taunts = factionOf(pl.faction).taunts;
@@ -86,21 +129,37 @@ function advanceEra(s: GameState, player: number): void {
   }
 }
 
-/** Training queues, era research and silo charging. */
+/** Apply a finished research item to every unit of its line, keeping health ratios. */
+export function completeResearch(s: GameState, player: number, item: ResearchItem): void {
+  const pl = s.players[player];
+  const r = parseResearch(item);
+  const units = s.entities.filter((id) => s.c.owner[id] === player && r.line.kinds.includes(s.c.kind[id]));
+  keepHealthRatio(s, units, () => {
+    if (r.refit) pl.lineEra[r.line.id] = pl.era;
+    else pl.tech[item] = techLevel(pl, r.line.id, r.stat!) + 1;
+  });
+}
+
+/** Training queues, era research, upgrades and silo charging. */
 export function productionSystem(s: GameState): void {
   for (const id of [...s.entities]) {
     const pr = s.c.production[id];
     if (!pr || !pr.queue.length || s.c.construction[id] !== undefined) continue;
     const item = pr.queue[0];
     const owner = s.c.owner[id];
-    if (item !== 'advance' && item !== 'strike') {
+    const research = isResearch(item);
+    if (item !== 'advance' && item !== 'strike' && !research) {
       const pop = populationOf(s, owner);
       if (pop.current + KINDS[item].pop > pop.max) continue; // housed out: wait
     }
     pr.progress += SIM_DT;
-    if (pr.progress < itemTime(item, s.players[owner].faction)) continue;
+    if (pr.progress < frontTime(s, id)) continue;
     pr.progress = 0;
     pr.queue.shift();
+    if (research) {
+      completeResearch(s, owner, item);
+      continue;
+    }
     if (item === 'advance') {
       advanceEra(s, owner);
       continue;

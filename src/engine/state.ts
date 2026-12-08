@@ -1,5 +1,7 @@
 import type { EntityKind, ProductionItem } from '../entities/types';
-import { KINDS, kindDef, maxHpOf } from '../entities/types';
+import { KINDS, kindDef } from '../entities/types';
+import { earnsXp, isResearch } from '../entities/upgrades';
+import { maxHpFor } from './stats';
 import { FACTIONS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
 import { generateMap, idx, inBounds, type StartSpot, type TileMap } from './map';
@@ -36,6 +38,10 @@ export interface Player {
   defeated: boolean;
   /** FactionDef id. */
   faction: string;
+  /** Researched upgrade levels by TechId (e.g. 'foot.attack': 2). */
+  tech: Record<string, number>;
+  /** Era each unit line has been refitted to, by LineId. */
+  lineEra: Record<string, number>;
 }
 
 /** A pending or recent superweapon strike. */
@@ -115,6 +121,13 @@ export interface Combat {
   repath: number;
 }
 
+/** Battle experience of a fighting unit (veterancy). */
+export interface Veteran {
+  xp: number;
+  /** Index into RANKS; only ever goes up. */
+  rank: number;
+}
+
 export interface AiState {
   waves: number;
   nextAttack: number;
@@ -137,6 +150,7 @@ export interface Components {
   /** Present while a building is a construction site: 0..1 complete. */
   construction: Record<EntityId, number>;
   combat: Record<EntityId, Combat>;
+  vet: Record<EntityId, Veteran>;
 }
 
 export interface GameState {
@@ -189,7 +203,8 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
   s.c.owner[id] = owner;
   s.c.position[id] = { x, y };
   const def = KINDS[kind];
-  s.c.health[id] = maxHpOf(kind, s.players[owner]?.era ?? 0, s.players[owner]?.faction ?? '');
+  if (!def.isBuilding && earnsXp(kind)) s.c.vet[id] = { xp: 0, rank: 0 };
+  s.c.health[id] = maxHpFor(s, id);
   if (def.isBuilding) setOccupancy(s, id, id);
   if (def.trains) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   if (def.attack) s.c.combat[id] = { target: 0, cooldown: 0, amX: -1, amY: -1, passive: false, forced: false, lastShot: -999, shotX: 0, shotY: 0, repath: 0 };
@@ -223,7 +238,7 @@ export function populationWithQueued(s: GameState, player: number): number {
   for (const id of s.entities) {
     if (s.c.owner[id] !== player) continue;
     const pr = s.c.production[id];
-    if (pr) for (const q of pr.queue) if (q !== 'advance' && q !== 'strike') n += KINDS[q].pop;
+    if (pr) for (const q of pr.queue) if (q !== 'advance' && q !== 'strike' && !isResearch(q)) n += KINDS[q].pop;
   }
   return n;
 }
@@ -262,12 +277,12 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     rng: createRng(seed),
     map: generateMap(size, size, seed, starts),
     players: [
-      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0] },
-      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1] },
+      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, lineEra: {} },
+      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, lineEra: {} },
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

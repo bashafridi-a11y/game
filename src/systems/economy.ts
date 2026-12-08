@@ -2,7 +2,8 @@ import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds } from '../engine/map';
 import { CARRY_CAP, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
 import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type WorkerJob } from '../engine/state';
 import { distToEntity, distToRect, nearestDropSite, nearestResource } from '../engine/world';
-import { KINDS, maxHpOf } from '../entities/types';
+import { KINDS } from '../entities/types';
+import { maxHpFor } from '../engine/stats';
 import { factionOf } from '../entities/factions';
 import { orderPath } from './movement';
 
@@ -89,7 +90,7 @@ export function economySystem(s: GameState): void {
         w.stuck = 0;
         const def = KINDS[s.c.kind[site]];
         const done = Math.min(1, s.c.construction[site] + SIM_DT / def.buildTime);
-        const max = maxHpOf(s.c.kind[site], s.players[owner].era, s.players[owner].faction);
+        const max = maxHpFor(s, site);
         s.c.health[site] = Math.min(max, s.c.health[site] + (max * SIM_DT) / def.buildTime);
         s.c.construction[site] = done;
         if (done >= 1) {
