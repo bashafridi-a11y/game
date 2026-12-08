@@ -6,7 +6,8 @@ import { openManual } from './manual';
 import { modalOpen } from './modal';
 
 export interface GameSetup {
-  mode: 'skirmish' | 'training';
+  /** 'load': a saved game was picked; the caller already holds it. */
+  mode: 'skirmish' | 'training' | 'load';
   faction: string;
   /** Opponent faction id, or 'random'. */
   opponent: string;
@@ -29,7 +30,7 @@ function store(): Storage | null {
  * difficulty, plus Training, Help and Controls. Resolves when a game starts.
  * Pure DOM; the game is created only after a choice is made.
  */
-export function showSetupMenu(root: HTMLElement): Promise<GameSetup> {
+export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promise<boolean> } = {}): Promise<GameSetup> {
   const saved = (() => {
     try {
       return JSON.parse(store()?.getItem(STORE) ?? 'null') as Partial<GameSetup> | null;
@@ -116,7 +117,16 @@ export function showSetupMenu(root: HTMLElement): Promise<GameSetup> {
     const controls = button('Controls', 'menu-btn');
     const start = button('Start game ▸', 'menu-btn primary');
     start.title = 'Enter';
-    actions.append(training, help, controls, start);
+    actions.append(training, help, controls);
+    if (options.onLoad) {
+      const load = button('Load game', 'menu-btn');
+      load.dataset.tag = 'load';
+      load.addEventListener('click', async () => {
+        if (await options.onLoad!()) go('load');
+      });
+      actions.append(load);
+    }
+    actions.append(start);
     const hint = div('setup-hint', firstTime ? 'New to Epochs? Start with Training: a short guided mission that teaches the basics.' : 'Keys 1 to 4 pick your people · Enter starts');
     if (firstTime) training.classList.add('glow');
 
@@ -141,7 +151,7 @@ export function showSetupMenu(root: HTMLElement): Promise<GameSetup> {
     controls.addEventListener('click', () => openControls());
     start.addEventListener('click', () => go('skirmish'));
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen()) return;
+      if (modalOpen() || document.querySelector('.save-screen')) return;
       const n = Number(e.key);
       if (n >= 1 && n <= FACTIONS.length) {
         pick.faction = FACTIONS[n - 1].id;

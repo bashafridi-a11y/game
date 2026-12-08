@@ -81,7 +81,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Camera (`ui/input.ts`): mouse wheel zooms toward the cursor, pinch zooms, Shift/Alt + wheel pans, middle-drag pans, zoom keys (= / -).
 - **Groups** (`ui/groups.ts`, UI state): Cmd/Ctrl + 1-9 assigns, Shift + number adds, number selects, double-tap centres; `.` next idle worker, `,` all military; Cmd/Ctrl + double-click selects a kind across the map; the unit panel's kind buttons filter the selection. Badges via `Renderer3D.groupBadge`.
 - **Formation:** `move`/`attackMove` commands carry `formation`; `groupMove` then lines units up in ranks (melee front, missile/siege behind, `formationSlots`) and caps everyone at the slowest unit's speed (`Mover.cap`).
-- **Windows** (`ui/modal.ts`): manual (`ui/manual.ts`, content in `ui/manualData.ts`, generated from game data), Controls, game menu (`ui/pause.ts`). While one is open the sim is paused and game keys are ignored (`modalOpen()`).
+- **Windows** (`ui/modal.ts`): manual (`ui/manual.ts`, content in `ui/manualData.ts`, generated from game data), Controls, the game menu (the save/load screen in `src/save`, with Help and Controls added via `saves.addMenuAction`). While one is open the sim is paused and game keys are ignored (`modalOpen()`).
 - **New game** (`ui/menu.ts` `showSetupMenu`): your people, opponent (or random), difficulty, Training. URL: `?difficulty=easy|normal|hard`, `?opponent=<id>`, `?training`.
 - **Difficulty** (`entities/difficulty.ts`, `AiState.level`): think rate, worker targets, first attack and wave gap, wave size, army cap, research habits, and (Hard) fight micro: focus fire and pulling back the wounded. No resource cheats.
 - **Training mission:** `createGame(..., { scenario: 'training' })` (passive raider camp, richer start); script in `ui/tutorialSteps.ts` (pure checks over game/UI state, tested), guide panel in `ui/tutorial.ts` (mentor Maro Thistlewood, HUD glows via `.cmd[data-tag=...]`, map ring).
@@ -100,6 +100,19 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   - HUD: military buildings get an Upgrades page (B cycles lines); ranked units show chevron badges (`render/rank.ts`).
 - Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
 - AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
+
+## Save / load (`src/save`)
+- `format.ts` (pure, tested): a save is `{ magic, version, meta, state: serialize(state), extras }`. Bump
+  `SAVE_VERSION` and add a `MIGRATIONS` step when the layout changes. `normalizeState` fills anything an
+  old save lacks from a fresh `createGame` template, so new plain-data sim state (top-level keys,
+  component tables, player/AI fields, per-entity record fields) is saved and back-filled automatically.
+- UI state that should survive a save (camera, control groups) registers with `registerSaveExtra(key, { save, load })`
+  in `extras.ts`; `load` must accept `undefined` for older saves.
+- `manager.ts`: F5 / Cmd+S quick save, F9 quick load, F10 or the Menu button open the Save/Load screen
+  (pauses the sim), autosave every 3 game minutes into 3 rotating slots. Loading swaps the state into the
+  existing `GameState` object in place (`replaceState`) and calls `onLoaded` so main resets UI memory.
+- `storage.ts`: Tauri app writes `<slot>.sav` + `<slot>.meta.json` under the app data dir via the Rust
+  commands in `src-tauri/src/lib.rs`; the browser uses IndexedDB.
 
 ## Coding conventions
 - TypeScript strict mode, ES modules, no default exports.

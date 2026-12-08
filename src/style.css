@@ -253,7 +253,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 
 /* ---------- Windows (manual, controls, game menu) ---------- */
 .modal-back {
-  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
   background: rgba(4, 5, 7, 0.55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
 }
 .window {

@@ -20,12 +20,14 @@ import { FACTIONS } from './entities/factions';
 import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
 import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './ui/menu';
 import { modalOpen } from './ui/modal';
-import { toggleManual } from './ui/manual';
-import { toggleGameMenu } from './ui/pause';
+import { openManual, toggleManual } from './ui/manual';
+import { openControls } from './ui/controls';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
 import { isKey, settings } from './ui/settings';
 import { isTyping } from './ui/input';
+import { SaveManager, pickSaveFromMenu, applyMenuExtras, type Loaded } from './save/manager';
+import { registerSaveExtra } from './save/extras';
 
 const LOCAL_PLAYER = 0;
 const params = new URLSearchParams(location.search);
@@ -36,20 +38,22 @@ const seed = Number(params.get('seed')) || 1337;
 const spectate = params.has('spectate');
 const preset = params.get('faction');
 installTextures(); // the menu uses the HUD textures too
+// The start menu can also load a saved game instead of starting a new one.
+let loaded = null as Loaded | null;
 const diffParam = DIFFICULTIES.findIndex((d) => d.id === params.get('difficulty'));
 const setup: GameSetup | null = spectate
   ? null
   : FACTIONS.some((f) => f.id === preset) || params.has('training')
     ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY }
-    : await showSetupMenu(document.body);
+    : await showSetupMenu(document.body, { onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
 try {
   localStorage.setItem(TRAINED_KEY, '1'); // Training is offered up front only on the first launch
 } catch {
   /* ignore */
 }
 const training = setup?.mode === 'training';
-const factions: [string, string] | undefined = setup ? [setup.faction, opponentFaction(setup, seed)] : undefined;
-const state: GameState = createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined });
+const factions: [string, string] | undefined = setup && setup.mode !== 'load' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
+const state: GameState = loaded ? loaded.state : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 {
@@ -65,7 +69,8 @@ const canvas = document.getElementById('world') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud')!;
 const cam = new Camera(state.map.width, state.map.height);
 // Real-time 3D by default; ?renderer=2d keeps the pixel-art renderer.
-let renderer: Pick<Renderer, 'render' | 'resize'>;
+let renderer: Pick<Renderer, 'render' | 'resize'> & { reset?(): void };
+const views: HTMLCanvasElement[] = [];
 if (params.get('renderer') === '2d') renderer = new Renderer(canvas);
 else {
   const gl = document.createElement('canvas');
@@ -73,7 +78,9 @@ else {
   document.body.insertBefore(gl, canvas);
   canvas.classList.add('overlay');
   renderer = new Renderer3D(gl, canvas, { fx: params.get('fx') === 'low' ? 'low' : 'high' });
+  views.push(gl);
 }
+views.push(canvas);
 const minimap = new Minimap(state, cam);
 const input = new CameraInput(cam, canvas);
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);
@@ -125,9 +132,36 @@ let hover: { x: number; y: number } | null = null;
 const prev = new Map<EntityId, { x: number; y: number }>();
 let lastAlpha = 0;
 
-const home = state.entities.find((id) => state.c.owner[id] === LOCAL_PLAYER && state.c.kind[id] === 'capital')!;
-const homePos = state.c.position[home];
-cam.centerOnTile(homePos.x + 2.5, homePos.y + 2.5);
+const centerOnHome = () => {
+  const home = state.entities.find((id) => state.c.owner[id] === LOCAL_PLAYER && state.c.kind[id] === 'capital') ?? state.entities.find((id) => state.c.owner[id] === LOCAL_PLAYER);
+  const p = home !== undefined ? state.c.position[home] : { x: state.map.width / 2, y: state.map.height / 2 };
+  cam.centerOnTile(p.x + 2.5, p.y + 2.5);
+};
+centerOnHome();
+
+// Save / load (F5 quick save, F9 quick load, F10 menu, autosave).
+const saves = new SaveManager(state, LOCAL_PLAYER);
+saves.views = views;
+registerSaveExtra('camera', {
+  save: () => ({ x: cam.x, y: cam.y, zoom: cam.targetZoom }),
+  load: (v) => {
+    const c = v as { x: number; y: number; zoom: number } | undefined;
+    if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return centerOnHome();
+    cam.x = c.x;
+    cam.y = c.y;
+    if (Number.isFinite(c.zoom)) cam.zoom = cam.targetZoom = c.zoom;
+  },
+});
+saves.onLoaded = () => {
+  prev.clear();
+  selected.clear();
+  selection.override?.cancel();
+  vis.reset();
+  renderer.reset?.();
+  minimap.bake();
+  announced = false; // a won or lost save shows its banner again on the next frame
+  document.querySelector('#hud .banner')?.classList.remove('show');
+};
 
 const resize = () => renderer.resize(cam);
 window.addEventListener('resize', resize);
@@ -137,7 +171,24 @@ const groups = new ControlGroups(state, selection, cam, LOCAL_PLAYER);
 groups.blocked = modalOpen;
 input.blocked = modalOpen;
 hud.onFilter = (kind, remove) => selection.filterKind(kind, remove);
-const gameMenu = () => toggleGameMenu(tutorial ? [['Skip training', () => tutorial?.end()]] : []);
+// The game menu is the save/load screen, with Help, Controls and (in training) Skip training added.
+const gameMenu = () => saves.toggle();
+saves.addMenuAction('Help', () => openManual());
+saves.addMenuAction('Controls', () => openControls());
+saves.addMenuAction('Skip training', () => {
+  tutorial?.end();
+  saves.toggle();
+}, () => tutorial !== null);
+registerSaveExtra('controlGroups', {
+  save: () => [...groups.groups].map(([n, g]) => [n, [...g]]),
+  load: (v) => {
+    groups.groups.clear();
+    if (!Array.isArray(v)) return;
+    for (const [n, ids] of v as Array<[number, number[]]>) if (Number.isInteger(n) && Array.isArray(ids)) groups.groups.set(n, new Set(ids.filter((id) => Number.isInteger(id))));
+    groups.prune();
+  },
+});
+if (loaded) applyMenuExtras(loaded); // after every UI extra (camera, control groups) is registered
 hud.onHelp = () => toggleManual();
 hud.onMenu = gameMenu;
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
@@ -155,7 +206,7 @@ window.addEventListener('keydown', (e) => {
     gameMenu();
     return;
   }
-  if (modalOpen()) return;
+  if (modalOpen() || saves.isOpen) return;
   if (e.key === 'Escape') {
     if (selection.override) selection.override.cancel();
     else if (selected.size) selected.clear();
@@ -174,7 +225,12 @@ startLoop({
       const p = state.c.position[id];
       prev.set(id, { x: p.x, y: p.y });
     }
+    if (saves.paused) {
+      commands.drain(); // the game menu is open: time stands still
+      return;
+    }
     step(state, commands.drain());
+    saves.afterTick();
     selection.prune();
     groups.prune();
   },
@@ -203,6 +259,7 @@ startLoop({
     } else lastCursor = '?';
     tutorial?.update(performance.now());
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
+    saves.afterRender();
     minimapTimer += dt;
     if (minimapTimer > 100) {
       minimapTimer = 0;
@@ -222,4 +279,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, groups, selection, get tutorial() { return tutorial; } };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves, groups, selection, get tutorial() { return tutorial; } };

@@ -14,6 +14,11 @@ export class Visibility {
 
   constructor(private s: GameState, private player: number) {}
 
+  /** Forget spotted buildings (after loading a save). */
+  reset(): void {
+    this.seen.clear();
+  }
+
   get fog(): Uint8Array | null {
     return this.revealAll ? null : this.s.fog[this.player];
   }
