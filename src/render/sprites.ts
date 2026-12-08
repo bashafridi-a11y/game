@@ -210,11 +210,6 @@ export function keepSprite(color: string): Sprite {
   const ox = w / 2; // screen x of footprint's top corner
   const oy = wallH + towerH + 26; // screen y of footprint's top corner
 
-  // Footprint corners (relative): top, right, bottom, left.
-  const T = { x: ox, y: oy };
-  const R = { x: ox + fw / 2, y: oy + fh / 2 };
-  const B = { x: ox, y: oy + fh };
-  const L = { x: ox - fw / 2, y: oy + fh / 2 };
 
   const inset = 10;
   const isoBox = (cx: number, cy: number, halfW: number, halfH: number, height: number, wallCols: string[], top: string) => {
@@ -267,15 +262,7 @@ export function keepSprite(color: string): Sprite {
     ctx.stroke();
   };
 
-  // Ground: packed dirt courtyard under the footprint.
-  ctx.fillStyle = '#7a6444';
-  ctx.beginPath();
-  ctx.moveTo(T.x, T.y);
-  ctx.lineTo(R.x, R.y);
-  ctx.lineTo(B.x, B.y);
-  ctx.lineTo(L.x, L.y);
-  ctx.closePath();
-  ctx.fill();
+  // (The packed-dirt footprint is drawn by the renderer's ground pass.)
 
   const midY = oy + fh / 2;
   // Curtain wall block.
@@ -374,20 +361,7 @@ export function hearthCampSprite(color: string): Sprite {
   const [c, ctx] = makeCanvas(w, h);
   const ox = w / 2;
   const oy = 70;
-  // Trampled earth.
-  ctx.fillStyle = '#7d6a48';
-  ctx.beginPath();
-  ctx.moveTo(ox, oy);
-  ctx.lineTo(ox + fw / 2, oy + fh / 2);
-  ctx.lineTo(ox, oy + fh);
-  ctx.lineTo(ox - fw / 2, oy + fh / 2);
-  ctx.closePath();
-  ctx.fill();
-  for (let k = 0; k < 160; k++) {
-    const x = ox + (hash2(k, 1, 5) - 0.5) * fw * 0.8;
-    const y = oy + fh / 2 + (hash2(k, 2, 5) - 0.5) * fh * 0.6;
-    px(ctx, x, y, hash2(k, 3, 5) > 0.5 ? '#6a583a' : '#8e7a56');
-  }
+  // (Trampled earth is drawn by the renderer's ground pass.)
   const hut = (cx: number, by: number, r: number, hgt: number, salt: number) => {
     shadow(ctx, cx + 4, by, r + 4, r / 2.4);
     for (let y = 0; y < hgt; y++) {
