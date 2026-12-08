@@ -3,7 +3,7 @@ import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { buildingSpec, clipFor, unitSpec, type Team } from './catalog';
-import { adornRider, dressHorse } from './gear';
+import { adornRank, adornRider, dressHorse, upArmour } from './gear';
 import { makeHuman, makeProp } from './human';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -134,15 +134,18 @@ const steelCache = new Map<string, MeshStandardMaterial>();
  * The rigs' single baked texture holds armour, leather and hide alike. Light, unsaturated texels
  * are armour: make them polished metal so they catch the sky, and leave the rest matte.
  */
-function steelMaterial(src: MeshStandardMaterial): MeshStandardMaterial {
-  let m = steelCache.get(src.uuid);
+function steelMaterial(src: MeshStandardMaterial, grade = 1): MeshStandardMaterial {
+  const ck = `${src.uuid}|${grade}`;
+  let m = steelCache.get(ck);
   if (m) return m;
   m = src.clone();
   m.metalness = 0;
   m.roughness = 0.75;
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGrade = { value: grade };
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
+uniform float uGrade;
 float steelOf(vec3 c) {
   float l = dot(c, vec3(0.333));
   float s = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
@@ -156,26 +159,42 @@ float steelOf(vec3 c) {
     vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * 0.0045;
     e = max(e, abs(steel - steelOf(texture2D(map, vMapUv + o).rgb)));
   }
-  float trim = smoothstep(0.25, 0.6, e) * step(0.2, steel + e);
+  // Upgrades and ranks gild the plate: plain field steel at grade 0, full parade trim at 1.
+  float trim = smoothstep(0.25, 0.6, e) * step(0.2, steel + e) * mix(0.25, 1.0, uGrade);
   // Fluting and an etched band pattern across the plate.
   float flute = 0.5 + 0.5 * sin(vMapUv.x * 900.0 + sin(vMapUv.y * 40.0) * 3.0);
-  float etch = step(0.82, fract(vMapUv.y * 60.0)) * step(0.5, fract(vMapUv.x * 120.0 + vMapUv.y * 120.0));
+  float etch = step(0.82, fract(vMapUv.y * 60.0)) * step(0.5, fract(vMapUv.x * 120.0 + vMapUv.y * 120.0)) * smoothstep(0.3, 0.8, uGrade);
   vec3 plate = diffuseColor.rgb * (0.78 + 0.12 * flute);
   plate = mix(plate, vec3(0.95, 0.74, 0.32), etch * 0.55);
   diffuseColor.rgb = mix(diffuseColor.rgb, plate, steel);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.76, 0.3), trim);
   steel = max(steel, trim);
   float gold = max(trim, etch * steel);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(0.3, 0.22, gold), steel);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(mix(0.42, 0.3, uGrade), 0.22, gold), steel);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.92, steel);');
   };
   m.customProgramCacheKey = () => 'rigsteel';
-  steelCache.set(src.uuid, m);
+  steelCache.set(ck, m);
   return m;
 }
 
-export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string): ModelUnit | null {
-  const spec = unitSpec(kind, era, faction);
+export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string, rank = 0, gear = 0): ModelUnit | null {
+  const spec = { ...unitSpec(kind, era, faction) };
+  // Promotion dress on the hand-dressed mannequins: pauldrons when Blooded, a plume when
+  // Hardened; Storied veterans and fully upgraded lines get heavier armour.
+  if (spec.human && (rank > 0 || gear > 0)) {
+    const o = spec.human.outfit;
+    const kit = { ...o.kit };
+    if (rank >= 1 && (o.armor === 'mail' || o.armor === 'plate' || o.armor === 'leather')) kit.pauldrons = true;
+    if (rank >= 2) kit.plume = true;
+    // Storied veterans and fully researched lines step up a grade of armour.
+    const steps = (rank >= 3 ? 1 : 0) + (gear >= 3 ? 1 : 0);
+    const ladder = ['leather', 'mail', 'plate'] as const;
+    const at = ladder.indexOf(o.armor as (typeof ladder)[number]);
+    const armor = at >= 0 ? ladder[Math.min(2, at + steps)] : o.armor;
+    spec.human = { ...spec.human, outfit: { ...o, armor, kit } };
+  }
+  const elite = /rider-(knight|crusader)/.test(spec.ride ?? '');
   const root = new Group();
   const body = new Group();
   root.add(body);
@@ -210,15 +229,16 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       });
     }
     if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, color, era);
-    if (spec.ride.includes('rider-knight') || spec.ride.includes('rider-crusader')) adornRider(v.children[0].children[0], color);
+    if (elite) adornRider(v.children[0].children[0], color);
+    if (spec.rigH) adornRank(v.children[0].children[0], rank, color, elite, spec.ride.includes('rider-'));
     if (spec.team || spec.rack) {
       v.traverse((o) => {
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
         const mm = mesh.material as MeshStandardMaterial;
         if (/rider-|inf-/.test(spec.ride ?? '')) smoothByPosition(mesh.geometry);
-        if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, /rider-(knight|crusader)/.test(spec.ride ?? '') ? 1 : 0);
-        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm);
+        if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
+        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12));
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
@@ -227,6 +247,22 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     const b = assets.box(spec.ride)!;
     const k = spec.rigH ? spec.rigH / b.size.y : (spec.rideLen ?? 1) / Math.max(b.size.x, b.size.z);
     rideTop = b.size.y * k;
+    if (!spec.rigH && !/horse/i.test(spec.ride) && (rank > 0 || gear > 0)) {
+      const type = kind === 'tank' ? 'tank' : kind === 'aircraft' ? 'air' : /real\/(gaz|uaz)/.test(spec.ride) ? 'car' : kind === 'siege' ? 'siege' : null;
+      if (type) {
+        // Bounds from the asset's own box (hidden helper meshes would skew a scene-graph box),
+        // turned by rideYaw into body space: forward +X, centred, standing on the ground.
+        const yaw = spec.rideYaw ?? 0;
+        const c = Math.abs(Math.cos(yaw)), sn = Math.abs(Math.sin(yaw));
+        const hx = (b.size.x * c + b.size.z * sn) * k / 2, hz = (b.size.x * sn + b.size.z * c) * k / 2;
+        // Some packs model the hull along Z: fit the kit along the long axis.
+        const kitG = new Group();
+        if (hz > hx) kitG.rotation.y = Math.PI / 2;
+        const lx = Math.max(hx, hz), lz = Math.min(hx, hz);
+        upArmour(kitG, { min: new Vector3(-lx, hover, -lz), max: new Vector3(lx, hover + rideTop, lz) }, gear, rank, color, type);
+        body.add(kitG);
+      }
+    }
     if (spec.rack) {
       // Rocket pods: two banks of launch tubes on a tilted frame over the rear deck.
       const len = spec.rideLen ?? 1;
