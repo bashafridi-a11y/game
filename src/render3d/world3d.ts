@@ -37,7 +37,7 @@ import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, type EntityKind } from '../entities/types';
-import { maxHpFor, unitEra } from '../engine/stats';
+import { maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import type { Camera } from '../render/camera';
 import type { ShotStyle } from '../render/effects';
@@ -466,13 +466,14 @@ export class Renderer3D {
 
       // Units.
       const look = { kind, era, faction: owner.faction, team: owner.color };
-      const key = models ? `m|${rigKey(look)}` : `u|${rigKey(look)}`;
+      const ul = unitLook(s, id);
+      const key = models ? `m|${rigKey(look)}|${ul.rank}|${ul.gear}` : `u|${rigKey(look)}`;
       let e = this.ents.get(id);
       if (!e || e.key !== key) {
         const yaw = e?.yaw ?? hash2(id, 1, 9) * Math.PI * 2;
         if (e) this.scene.remove(e.obj);
         const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
-        const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color) : null;
+        const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
           e.mu = mu;
