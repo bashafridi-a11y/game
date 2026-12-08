@@ -30,9 +30,20 @@ export class Camera {
     return { x: (vx - this.viewW / 2) / this.zoom + this.x, y: (vy - this.viewH / 2) / this.zoom + this.y };
   }
 
+  /**
+   * Ground lift in zoom-1 screen px at a world point, set when the renderer
+   * draws terrain height (3D). Picking then finds the raised ground under the cursor.
+   */
+  liftAt: ((x: number, y: number) => number) | null = null;
+
   viewToWorld(vx: number, vy: number): Vec2 {
     const s = this.viewToScreen(vx, vy);
-    return screenToWorld(s.x, s.y);
+    let w = screenToWorld(s.x, s.y);
+    if (this.liftAt) {
+      // Raised ground draws higher on screen: walk the ray until it meets the surface.
+      for (let k = 0; k < 4; k++) w = screenToWorld(s.x, s.y + this.liftAt(w.x, w.y));
+    }
+    return w;
   }
 
   pan(dx: number, dy: number): void {

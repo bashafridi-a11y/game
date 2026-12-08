@@ -1,7 +1,7 @@
-import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds } from '../engine/map';
+import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { CARRY_CAP, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
 import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type WorkerJob } from '../engine/state';
-import { distToEntity, distToRect, nearestDropSite, nearestResource } from '../engine/world';
+import { distToEntity, distToRect, nearestDropSite, nearestResource, canReach } from '../engine/world';
 import { KINDS } from '../entities/types';
 import { maxHpFor } from '../engine/stats';
 import { factionOf } from '../entities/factions';
@@ -85,8 +85,43 @@ export function orderBuild(s: GameState, id: EntityId, site: EntityId): void {
 
 function pathTo(s: GameState, id: EntityId, x0: number, y0: number, size: number, w: WorkerJob): void {
   if (s.c.mover[id]) return;
-  if (!orderPath(s, id, { x0, y0, x1: x0 + size, y1: y0 + size, adjacent: true })) w.stuck += 10;
+  // Walled off (trees, cliffs, buildings): give up now instead of searching the whole map.
+  const at = s.c.position[id];
+  if (!canReach(s, s.c.owner[id], at.x, at.y, x0, y0, x0 + size, y0 + size)) {
+    w.stuck = GIVE_UP_TICKS + 1;
+    return;
+  }
+  if (!orderPath(s, id, { x0, y0, x1: x0 + size, y1: y0 + size, adjacent: true })) {
+    // Already beside the footprint (e.g. diagonally) but not within reach: step up to its edge.
+    const p = s.c.position[id];
+    const cx = Math.max(x0, Math.min(x0 + size, p.x));
+    const cy = Math.max(y0, Math.min(y0 + size, p.y));
+    const d = Math.hypot(p.x - cx, p.y - cy);
+    const tx = d > 0 ? cx + ((p.x - cx) / d) * 0.5 : 0;
+    const ty = d > 0 ? cy + ((p.y - cy) / d) * 0.5 : 0;
+    if (d > 0 && d < 2 && isPassable(s.map, Math.floor(tx), Math.floor(ty), s.c.owner[id])) {
+      s.c.mover[id] = { path: [tx, ty], goalX: tx, goalY: ty, stuckTicks: 0 };
+      w.stuck += 4;
+    } else w.stuck += 10;
+  }
   w.stuck++;
+}
+
+/** Builders look this far for another site to work on after finishing one. */
+const NEXT_SITE_RADIUS = 7;
+
+function nextSite(s: GameState, owner: number, x: number, y: number): EntityId | 0 {
+  let best: EntityId | 0 = 0;
+  let bestD = NEXT_SITE_RADIUS;
+  for (const id of s.entities) {
+    if (s.c.owner[id] !== owner || s.c.construction[id] === undefined) continue;
+    const d = distToEntity(s, x, y, id);
+    if (d < bestD) {
+      bestD = d;
+      best = id;
+    }
+  }
+  return best;
 }
 
 /** Worker state machines: gather -> carry -> drop off -> repeat; build sites. */
@@ -101,7 +136,10 @@ export function economySystem(s: GameState): void {
       const site = w.buildId;
       const repairing = alive(s, site) && s.c.construction[site] === undefined;
       if (!alive(s, site) || (repairing && !needsRepair(s, site))) {
-        setIdle(w);
+        // Done: move on to the next unfinished site close by (wall lines, town blocks).
+        const next = nextSite(s, owner, p.x, p.y);
+        if (next) orderBuild(s, id, next);
+        else setIdle(w);
         continue;
       }
       if (repairing && distToEntity(s, p.x, p.y, site) <= REACH) {
@@ -135,7 +173,11 @@ export function economySystem(s: GameState): void {
           delete s.c.construction[site];
           s.c.health[site] = max;
           if (s.c.kind[site] === 'farm') plantFarm(s, site);
-          else setIdle(w);
+          else {
+            const next = nextSite(s, owner, p.x, p.y);
+            if (next) orderBuild(s, id, next);
+            else setIdle(w);
+          }
         }
       } else {
         const sp = s.c.position[site];
@@ -204,7 +246,7 @@ export function economySystem(s: GameState): void {
       pathTo(s, id, w.resX, w.resY, 1, w);
       if (w.stuck > GIVE_UP_TICKS) {
         // Can't reach this tile (crowded or walled off): try another nearby.
-        const next = nearestResource(s, kind, p.x, p.y, RESEEK_RADIUS);
+        const next = nearestResource(s, kind, p.x, p.y, RESEEK_RADIUS, owner);
         if (next && (next[0] !== w.resX || next[1] !== w.resY)) {
           w.resX = next[0];
           w.resY = next[1];

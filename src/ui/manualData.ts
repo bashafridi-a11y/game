@@ -275,7 +275,8 @@ export function manualPages(): Page[] {
           keys: [
             [`${k('panUp')} ${k('panLeft')} ${k('panDown')} ${k('panRight')} / arrows`, 'Pan the camera (also: push the mouse to a screen edge)'],
             [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
-            [[1, 2, 3, 4, 5, 6, 7, 8].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
+            [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
+            [k('shelter'), 'Shelter: send units into the nearest tower or capital, or let everyone out'],
             [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line)'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('stop'), 'Stop'],

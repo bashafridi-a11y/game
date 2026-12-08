@@ -5,7 +5,8 @@ import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
 import { FACTIONS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
-import { generateMap, idx, inBounds, type StartSpot, type TileMap } from './map';
+import { generateMap, idx, inBounds, isPassable, type StartSpot, type TileMap } from './map';
+import { nearestFreeTiles } from './pathfinding';
 
 /**
  * Centralised, serializable game state. Plain data only: no classes, no
@@ -157,6 +158,12 @@ export interface AiState {
   /** Where the current attack wave is headed (-1 = none). */
   waveX: number;
   waveY: number;
+  /** Has the outer wall been laid out. */
+  walled: boolean;
+  /** Workers are sheltering from a raid. */
+  bell: boolean;
+  /** Tick the raid bell last rang. */
+  bellAt: number;
 }
 
 export interface Components {
@@ -171,6 +178,10 @@ export interface Components {
   construction: Record<EntityId, number>;
   combat: Record<EntityId, Combat>;
   vet: Record<EntityId, Veteran>;
+  /** Unit -> building it is sheltering in (garrisoned units are off the field). */
+  inside: Record<EntityId, EntityId>;
+  /** Unit -> building it is walking to, to garrison. */
+  enter: Record<EntityId, EntityId>;
 }
 
 export interface GameState {
@@ -236,16 +247,50 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
 export function setOccupancy(s: GameState, id: EntityId, value: number): void {
   const p = s.c.position[id];
   const size = KINDS[s.c.kind[id]].size;
+  const gate = s.c.kind[id] === 'gate' && value !== 0 ? s.c.owner[id] + 1 : 0;
   for (let y = p.y; y < p.y + size; y++) {
     for (let x = p.x; x < p.x + size; x++) {
-      if (inBounds(s.map, x, y)) s.map.occupant[idx(s.map, x, y)] = value;
+      if (!inBounds(s.map, x, y)) continue;
+      s.map.occupant[idx(s.map, x, y)] = value;
+      s.map.gate[idx(s.map, x, y)] = gate;
     }
   }
 }
 
+/** Is this unit sheltering inside a building? */
+export function isInside(s: GameState, id: EntityId): boolean {
+  return s.c.inside[id] !== undefined;
+}
+
+/** Units sheltering in a building. */
+export function garrisonOf(s: GameState, building: EntityId): EntityId[] {
+  const out: EntityId[] = [];
+  for (const id of s.entities) if (s.c.inside[id] === building) out.push(id);
+  return out;
+}
+
+/** Let everyone out of a building onto free tiles around it. */
+export function ejectAll(s: GameState, building: EntityId): void {
+  const units = garrisonOf(s, building);
+  if (!units.length) return;
+  const p = s.c.position[building];
+  const size = KINDS[s.c.kind[building]].size;
+  const owner = s.c.owner[building];
+  const spots = nearestFreeTiles(s.map, p.x + size / 2, p.y + size / 2, units.length, (x, y) => isPassable(s.map, x, y, owner), size + 6);
+  units.forEach((u, k) => {
+    delete s.c.inside[u];
+    const spot = spots[k % Math.max(1, spots.length)];
+    if (spot) s.c.position[u] = { x: spot[0] + 0.5 + ((k / spots.length) | 0) * 0.1, y: spot[1] + 0.5 };
+  });
+}
+
 export function removeEntity(s: GameState, id: EntityId): void {
   if (!alive(s, id)) return;
-  if (KINDS[s.c.kind[id]].isBuilding) setOccupancy(s, id, 0);
+  if (KINDS[s.c.kind[id]].isBuilding) {
+    setOccupancy(s, id, 0);
+    ejectAll(s, id);
+  }
+  for (const u of s.entities) if (s.c.enter[u] === id) delete s.c.enter[u];
   const comps = s.c as unknown as Record<string, Record<number, unknown>>;
   for (const k of Object.keys(comps)) delete comps[k][id];
   const i = s.entities.indexOf(id);
@@ -284,6 +329,8 @@ export interface GameOptions {
   difficulty?: number;
   /** 'training': the guided first mission. Player 1 is a passive raider camp (an outpost and a small band), player 0 starts richer. */
   scenario?: 'training';
+  /** MapTypeDef id (default: greenvale). */
+  mapType?: string;
 }
 
 export function createGame(seed: number, size = 64, opts: GameOptions = {}): GameState {
@@ -299,14 +346,14 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     tick: 0,
     seed,
     rng: createRng(seed),
-    map: generateMap(size, size, seed, starts),
+    map: generateMap(size, size, seed, starts, opts.mapType),
     players: [
       { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, lineEra: {} },
       { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, lineEra: {} },
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, inside: {}, enter: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
@@ -316,7 +363,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
   };
   s.players.forEach((p) => {
     const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
-    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1 };
+    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9 };
   });
   if (opts.scenario === 'training') {
     s.players[0].resources = { wood: 500, food: 700, gold: 150, stone: 200 };

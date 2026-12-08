@@ -7,6 +7,8 @@ import { step } from './systems';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
 import { Renderer3D } from './render3d/world3d';
+import { groundY } from './render3d/height';
+import { HEIGHT_PX } from './render3d/camera3d';
 import { Hud } from './ui/hud';
 import { CameraInput } from './ui/input';
 import { Minimap } from './ui/minimap';
@@ -38,22 +40,25 @@ const seed = Number(params.get('seed')) || 1337;
 const spectate = params.has('spectate');
 const preset = params.get('faction');
 installTextures(); // the menu uses the HUD textures too
+// ?map=<id> picks the land (see entities/maptypes.ts); otherwise the menu does.
 // The start menu can also load a saved game instead of starting a new one.
+let mapType = params.get('map') ?? undefined;
 let loaded = null as Loaded | null;
 const diffParam = DIFFICULTIES.findIndex((d) => d.id === params.get('difficulty'));
 const setup: GameSetup | null = spectate
   ? null
   : FACTIONS.some((f) => f.id === preset) || params.has('training')
-    ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY }
-    : await showSetupMenu(document.body, { onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
+    ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY, map: mapType ?? 'greenvale' }
+    : await showSetupMenu(document.body, { initialMap: mapType, onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
 try {
   localStorage.setItem(TRAINED_KEY, '1'); // Training is offered up front only on the first launch
 } catch {
   /* ignore */
 }
+if (setup && setup.mode !== 'load') mapType = setup.map;
 const training = setup?.mode === 'training';
 const factions: [string, string] | undefined = setup && setup.mode !== 'load' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
-const state: GameState = loaded ? loaded.state : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined });
+const state: GameState = loaded ? (loaded as Loaded).state : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 {
@@ -81,6 +86,7 @@ else {
   views.push(gl);
 }
 views.push(canvas);
+if (!(renderer instanceof Renderer)) cam.liftAt = (x, y) => groundY(state.map, x, y) * HEIGHT_PX;
 const minimap = new Minimap(state, cam);
 const input = new CameraInput(cam, canvas);
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);
@@ -215,6 +221,19 @@ window.addEventListener('keydown', (e) => {
 });
 
 let lastCursor = '';
+// Dev builds only: a handle for headless screenshots and debugging (camera, state, fast-forward).
+if (import.meta.env.DEV) {
+  (window as unknown as { __epochs: unknown }).__epochs = {
+    state,
+    cam,
+    commands,
+    renderer,
+    forward: (ticks: number) => {
+      for (let i = 0; i < ticks; i++) step(state, commands.drain());
+    },
+  };
+}
+
 let minimapTimer = 0;
 let bakeTimer = 0;
 startLoop({

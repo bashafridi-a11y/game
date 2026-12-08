@@ -1,7 +1,7 @@
 import type { Command } from '../engine/commands';
 import { ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { RESOURCE_NAME } from '../engine/resources';
-import { populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName } from '../engine/state';
+import { garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName } from '../engine/state';
 import { canAfford, canPlace, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
 import { ERAS } from '../entities/eras';
 import { ARMY_KINDS, KINDS, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
@@ -17,6 +17,9 @@ import { maxHpFor, rangeFor } from '../engine/stats';
  * by issuing the same Commands a human would. How often it thinks and how
  * well it plays come from its difficulty (entities/difficulty.ts).
  */
+/** Workers shelter at most this long per raid, and the bell rests this long between raids. */
+const BELL_MAX = 20 * 30;
+const BELL_COOLDOWN = 20 * 60;
 const SPLIT: Record<ResourceName, number> = { food: 0.48, wood: 0.3, gold: 0.14, stone: 0.08 };
 const KIND_OF: Record<ResourceName, ResourceKind[]> = {
   food: [ResourceKind.Berries, ResourceKind.Crop],
@@ -57,6 +60,76 @@ function findSpot(s: GameState, kind: EntityKind, cx: number, cy: number, minR: 
     }
   }
   return null;
+}
+
+/** Town lots: 5x5 cells around the capital, each a block of four 2x2 lots with a street on two sides. */
+const CELL = 5;
+const LOTS: Array<[number, number]> = [[0, 0], [2, 0], [0, 2], [2, 2]];
+
+/** Next free house lot, nearest the capital first, so houses pack into dense blocks along streets. */
+function townLot(s: GameState, capital: EntityId | undefined, home: [number, number]): [number, number] | null {
+  const ox = capital ? s.c.position[capital].x : Math.floor(home[0]);
+  const oy = capital ? s.c.position[capital].y : Math.floor(home[1]);
+  const cells: Array<[number, number, number]> = [];
+  for (let cy = -3; cy <= 3; cy++) for (let cx = -3; cx <= 3; cx++) cells.push([cx, cy, Math.hypot(cx * CELL + 2 - 1.5, cy * CELL + 2 - 1.5)]);
+  cells.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
+  for (const [cx, cy] of cells) {
+    for (const [lx, ly] of LOTS) {
+      const x = ox + cx * CELL + lx;
+      const y = oy + cy * CELL + ly;
+      // Keep a lane around the capital for workers dropping off.
+      if (x + 2 >= ox - 1 && x <= ox + 3 && y + 2 >= oy - 1 && y <= oy + 3) continue;
+      if (!canPlace(s, 'house', x, y)) continue;
+      // Don't press against non-house buildings (barracks, mills...).
+      let ok = true;
+      for (let yy = y - 1; yy <= y + 2 && ok; yy++)
+        for (let xx = x - 1; xx <= x + 2 && ok; xx++) {
+          if (!inBounds(s.map, xx, yy)) continue;
+          const occ = s.map.occupant[idx(s.map, xx, yy)];
+          if (occ && s.c.kind[occ] !== 'house') ok = false;
+        }
+      if (ok) return [x, y];
+    }
+  }
+  return null;
+}
+
+/** Farm plot in a ring outside the house blocks; fields pack edge to edge (crops are walkable). */
+function farmSpot(s: GameState, home: [number, number]): [number, number] | null {
+  for (let r = 7; r <= 14; r++) {
+    for (let k = 0; k < r * 8; k++) {
+      const side = Math.floor(k / (r * 2));
+      const t = (k % (r * 2)) - r;
+      const [dx, dy] = side === 0 ? [t, -r] : side === 1 ? [r, t] : side === 2 ? [-t, r] : [-r, -t];
+      const x = Math.floor(home[0] + dx - 1);
+      const y = Math.floor(home[1] + dy - 1);
+      if (!canPlace(s, 'farm', x, y)) continue;
+      // Not right against a building (keeps doors and streets open).
+      let ok = true;
+      for (let yy = y - 1; yy <= y + 2 && ok; yy++)
+        for (let xx = x - 1; xx <= x + 2 && ok; xx++) if (inBounds(s.map, xx, yy) && s.map.occupant[idx(s.map, xx, yy)] !== 0) ok = false;
+      if (ok) return [x, y];
+    }
+  }
+  return null;
+}
+
+/** Crop tiles within 15 tiles of home. */
+function countCrops(s: GameState, home: [number, number]): number {
+  let n = 0;
+  const r = 15;
+  for (let y = Math.max(0, Math.floor(home[1] - r)); y < Math.min(s.map.height, home[1] + r); y++)
+    for (let x = Math.max(0, Math.floor(home[0] - r)); x < Math.min(s.map.width, home[0] + r); x++)
+      if (s.map.resource[idx(s.map, x, y)] === ResourceKind.Crop) n++;
+  return n;
+}
+
+/** Unit vector from home toward the nearest enemy capital (or the map centre). */
+function enemyDir(s: GameState, p: number, home: [number, number]): [number, number] {
+  const foe = s.entities.find((id) => s.c.kind[id] === 'capital' && s.c.owner[id] !== p);
+  const [tx, ty] = foe !== undefined ? center(s, foe) : [s.map.width / 2, s.map.height / 2];
+  const d = Math.hypot(tx - home[0], ty - home[1]) || 1;
+  return [(tx - home[0]) / d, (ty - home[1]) / d];
 }
 
 function issue(s: GameState, cmd: Command): void {
@@ -133,7 +206,7 @@ function think(s: GameState, p: number): void {
       if (done) break;
       // Out of food sources: plant a farm.
       if (name === 'food' && canAfford(res, costOf('farm', pl.faction))) {
-        const spot = findSpot(s, 'farm', home[0], home[1], 3, 12);
+        const spot = farmSpot(s, home) ?? findSpot(s, 'farm', home[0], home[1], 3, 14);
         if (spot) {
           issue(s, { type: 'build', player: p, ids: [w], kind: 'farm', x: spot[0], y: spot[1] });
           done = true;
@@ -170,12 +243,29 @@ function think(s: GameState, p: number): void {
 
   // --- Housing.
   const housesBuilding = sites.some((id) => s.c.kind[id] === 'house');
-  if (popQ >= pop.max - 2 && pop.max < 200 && !housesBuilding) build('house', home, 4, 12);
+  // Build ahead of need, and keep adding homes while wood is plentiful: a town should look lived in.
+  const houses = mine(s, p, 'house').length;
+  const growTown = houses < 4 + pl.era * 2 && res.wood > 250 && workers.length >= 8;
+  if ((popQ >= pop.max - 3 - pl.era || growTown) && pop.max < 200 && !housesBuilding && canAfford(res, costOf('house', pl.faction))) {
+    const lot = townLot(s, capital, home);
+    const b = lot && pickBuilder();
+    if (lot && b !== null) issue(s, { type: 'build', player: p, ids: [b], kind: 'house', x: lot[0], y: lot[1] });
+    else build('house', home, 4, 14);
+  }
 
   // --- Workers.
   const workerTarget = Math.min(lv.workers.max, lv.workers.base + pl.era * 2);
   if (capital && workers.length < workerTarget && s.c.production[capital].queue.length < 2 && popQ < pop.max) {
     issue(s, { type: 'train', player: p, ids: [capital], item: 'worker' });
+  }
+
+  // --- Fields: from the Bronze Age, ring the town with farms even before the berries run out.
+  const fields = countCrops(s, home);
+  const farmSites = sites.filter((id) => s.c.kind[id] === 'farm').length;
+  if (pl.era >= 1 && !farmSites && fields < Math.min(40, workers.length * 1.5) && res.wood >= 60 + 80) {
+    const spot = farmSpot(s, home);
+    const b = spot && pickBuilder();
+    if (spot && b !== null) issue(s, { type: 'build', player: p, ids: [b], kind: 'farm', x: spot[0], y: spot[1] });
   }
 
   // --- Drop-off points near distant resources.
@@ -202,6 +292,39 @@ function think(s: GameState, p: number): void {
     if (!unlocked(kind, pl.era) || workers.length < minWorkers) continue;
     if (mine(s, p, kind).length >= count || sites.some((id) => s.c.kind[id] === kind)) continue;
     if (build(kind, home, 5, 16)) break;
+  }
+
+  // --- Defences: towers on the approaches, then a wall with a gate across the enemy's road.
+  const [ex, ey] = enemyDir(s, p, home);
+  const towers = mine(s, p, 'tower');
+  const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
+  if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => s.c.kind[id] === 'tower') && res.stone >= 160) {
+    const ang = [0, 0.8, -0.8, Math.PI][towers.length] ?? 0;
+    const dx = ex * Math.cos(ang) - ey * Math.sin(ang);
+    const dy = ex * Math.sin(ang) + ey * Math.cos(ang);
+    build('tower', [home[0] + dx * 8, home[1] + dy * 8], 0, 4);
+  }
+  if (!ai.walled && pl.era >= 2 && workers.length >= 14 && res.stone >= 150 && res.wood >= 100) {
+    let gx = Math.floor(home[0] + ex * 11);
+    let gy = Math.floor(home[1] + ey * 11);
+    // Nudge the gate onto open ground nearby.
+    for (let r = 0; r <= 2 && !canPlace(s, 'gate', gx, gy); r++)
+      for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r]]) if (canPlace(s, 'gate', gx + dx, gy + dy)) {
+        gx += dx;
+        gy += dy;
+        break;
+      }
+    const b = pickBuilder();
+    if (b !== null && canPlace(s, 'gate', gx, gy)) {
+      ai.walled = true;
+      // Perpendicular to the enemy's direction, 7 tiles each way from the gate.
+      const px = -ey;
+      const py = ex;
+      issue(s, { type: 'build', player: p, ids: [b], kind: 'gate', x: gx, y: gy });
+      issue(s, { type: 'buildLine', player: p, ids: [b], kind: 'wall', x0: gx + px * 7, y0: gy + py * 7, x1: gx + px, y1: gy + py });
+      issue(s, { type: 'buildLine', player: p, ids: [b], kind: 'wall', x0: gx - px * 7, y0: gy - py * 7, x1: gx - px, y1: gy - py });
+      issue(s, { type: 'build', player: p, ids: [b], kind: 'gate', x: gx, y: gy });
+    }
   }
 
   // Save up for the next era once a small guard exists (unless under attack).
@@ -277,7 +400,28 @@ function think(s: GameState, p: number): void {
   }
 
   // --- Defend home.
-  const threats = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].speed > 0 && distToEntity(s, home[0], home[1], id) < 14);
+  const threats = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].speed > 0 && s.c.inside[id] === undefined && distToEntity(s, home[0], home[1], id) < 14);
+  // Raid bell: outnumbered at home, workers run for cover in the capital and towers; out again once clear.
+  const fighters = threats.filter((id) => s.c.kind[id] !== 'worker');
+  const guards = army.filter((id) => distToEntity(s, home[0], home[1], id) < 16);
+  const bellAge = s.tick - ai.bellAt;
+  if (fighters.length >= 3 && fighters.length > guards.length && !ai.bell && bellAge > BELL_COOLDOWN) {
+    const shelters = mine(s, p).filter((id) => (KINDS[s.c.kind[id]].garrison ?? 0) > 0 && s.c.construction[id] === undefined);
+    const free = new Map(shelters.map((id) => [id, (KINDS[s.c.kind[id]].garrison ?? 0) - garrisonOf(s, id).length]));
+    for (const w of workers) {
+      const [wx, wy] = center(s, w);
+      const near = shelters.filter((b) => (free.get(b) ?? 0) > 0 && distToEntity(s, wx, wy, b) < 12).sort((a, b) => distToEntity(s, wx, wy, a) - distToEntity(s, wx, wy, b) || a - b)[0];
+      if (near === undefined) continue;
+      free.set(near, free.get(near)! - 1);
+      issue(s, { type: 'garrison', player: p, ids: [w], target: near });
+    }
+    ai.bell = true;
+    ai.bellAt = s.tick;
+  } else if (ai.bell && (!fighters.length || fighters.length <= guards.length || bellAge > BELL_MAX)) {
+    // All clear, the army is home, or it's been long enough: back to work.
+    ai.bell = false;
+    issue(s, { type: 'ungarrison', player: p, ids: mine(s, p).filter((id) => KINDS[s.c.kind[id]].garrison) });
+  }
   if (lv.micro) micro(s, p, army, home);
   if (threats.length && army.length) {
     const [tx, ty] = center(s, threats[0]);

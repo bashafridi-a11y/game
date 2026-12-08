@@ -17,7 +17,13 @@ export type Command =
   | { type: 'rally'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'attack'; player: number; ids: EntityId[]; target: EntityId }
   | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean }
-  | { type: 'strike'; player: number; ids: EntityId[]; x: number; y: number };
+  | { type: 'strike'; player: number; ids: EntityId[]; x: number; y: number }
+  /** Lay a line of wall (or other 1-tile fortification) sites from (x0, y0) to (x1, y1). */
+  | { type: 'buildLine'; player: number; ids: EntityId[]; kind: EntityKind; x0: number; y0: number; x1: number; y1: number }
+  /** Units walk into a friendly building and shelter there. */
+  | { type: 'garrison'; player: number; ids: EntityId[]; target: EntityId }
+  /** Buildings let out everyone sheltering inside. */
+  | { type: 'ungarrison'; player: number; ids: EntityId[] };
 
 export class CommandQueue {
   private pending: Command[] = [];

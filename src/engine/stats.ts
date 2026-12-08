@@ -1,3 +1,4 @@
+import { Terrain, idx, inBounds } from './map';
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
 import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
 import type { EntityId, GameState, Player } from './state';
@@ -84,11 +85,17 @@ export function armourFor(s: GameState, id: EntityId): number {
   return base;
 }
 
-/** Movement speed in tiles per second (rank and overdrive). */
+/** Speed multiplier while wading a ford. */
+export const FORD_SPEED = 0.6;
+
+/** Movement speed in tiles per second (rank, overdrive, fords). */
 export function speedFor(s: GameState, id: EntityId): number {
   const base = kindDef(s.c.kind[id], owner(s, id).faction).speed;
   if (KINDS[s.c.kind[id]].isBuilding) return base;
-  return base * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1);
+  // Wading through a ford slows ground units.
+  const p = s.c.position[id];
+  const wading = !KINDS[s.c.kind[id]].flying && inBounds(s.map, Math.floor(p.x), Math.floor(p.y)) && s.map.terrain[idx(s.map, Math.floor(p.x), Math.floor(p.y))] === Terrain.Ford;
+  return base * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1) * (wading ? FORD_SPEED : 1);
 }
 
 /** Ticks between attacks (rank and rapid fire). */

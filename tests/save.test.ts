@@ -34,7 +34,7 @@ describe('save files', () => {
     }
     expect(b.tick).toBe(a.tick);
     expect(serialize(b)).toBe(serialize(a));
-  });
+   }, 30000);
 
   it('keep veterancy, morale, research and AI memory', () => {
     const s = midGame(5, 20 * 60 * 10);

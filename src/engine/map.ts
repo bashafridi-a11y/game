@@ -1,9 +1,16 @@
 import { hash2 } from './rng';
+import { Biome, mapTypeOf } from '../entities/maptypes';
 
 export const enum Terrain {
   Grass = 0,
   Water = 1,
   Shore = 2,
+  /** Shallow river crossing: walkable but slow. */
+  Ford = 3,
+  /** Bridge deck over a river. */
+  Bridge = 4,
+  /** Rock face at the rim of a plateau: impassable. */
+  Cliff = 5,
 }
 
 export const enum ResourceKind {
@@ -26,6 +33,14 @@ export interface TileMap {
   amount: Uint16Array;
   /** Building entity id occupying the tile, 0 if none. */
   occupant: Int32Array;
+  /** Ground elevation in half levels: even = flat ground of level h/2, odd = ramp. */
+  elev: Uint8Array;
+  /** Climate per tile (Biome). */
+  biome: Uint8Array;
+  /** Owner + 1 of a gate on the tile (its owner may walk through), 0 if none. */
+  gate: Uint8Array;
+  /** MapTypeDef id. */
+  type: string;
 }
 
 export const RESOURCE_AMOUNT: Record<ResourceKind, number> = {
@@ -45,12 +60,57 @@ export function inBounds(m: TileMap, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < m.width && y < m.height;
 }
 
-export function isPassable(m: TileMap, x: number, y: number): boolean {
+/**
+ * Can a ground unit stand on tile (x, y)? Water and cliffs block, as do trees,
+ * rocks and buildings. Gates let their owner (`player`) through.
+ */
+export function isPassable(m: TileMap, x: number, y: number, player = -1): boolean {
   if (!inBounds(m, x, y)) return false;
   const i = idx(m, x, y);
+  const t = m.terrain[i];
+  if (t === Terrain.Water || t === Terrain.Cliff) return false;
   const r = m.resource[i];
   // Fields (crops) can be walked over; trees, bushes and rocks block.
-  return m.terrain[i] !== Terrain.Water && (r === ResourceKind.None || r === ResourceKind.Crop) && m.occupant[i] === 0;
+  if (r !== ResourceKind.None && r !== ResourceKind.Crop) return false;
+  return m.occupant[i] === 0 || (player >= 0 && m.gate[i] === player + 1);
+}
+
+/** Can buildings stand on this tile's terrain (not water, cliffs, fords or bridges)? */
+export function buildableTerrain(t: number): boolean {
+  return t === Terrain.Grass || t === Terrain.Shore;
+}
+
+/** Elevation level of a tile (ramps count as the lower level). */
+export function levelAt(m: TileMap, x: number, y: number): number {
+  if (!inBounds(m, x, y)) return 0;
+  return m.elev[idx(m, Math.floor(x), Math.floor(y))] >> 1;
+}
+
+/** Height of a tile-grid vertex in half levels: the lowest of the tiles around it, so rims drop as cliffs. */
+export function vertexHeight(m: TileMap, vx: number, vy: number): number {
+  let h = 255;
+  for (let y = vy - 1; y <= vy; y++)
+    for (let x = vx - 1; x <= vx; x++) {
+      const cx = Math.min(m.width - 1, Math.max(0, x));
+      const cy = Math.min(m.height - 1, Math.max(0, y));
+      h = Math.min(h, m.elev[cy * m.width + cx]);
+    }
+  return h;
+}
+
+/** Ground height at a world point in half levels, bilinear between tile vertices. */
+export function surfaceHeight(m: TileMap, x: number, y: number): number {
+  const fx = Math.min(m.width - 1e-3, Math.max(0, x));
+  const fy = Math.min(m.height - 1e-3, Math.max(0, y));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const u = fx - x0;
+  const v = fy - y0;
+  const a = vertexHeight(m, x0, y0);
+  const b = vertexHeight(m, x0 + 1, y0);
+  const c = vertexHeight(m, x0, y0 + 1);
+  const d = vertexHeight(m, x0 + 1, y0 + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
 /** Smooth value noise in [0,1) from integer-lattice hashes. */
@@ -81,11 +141,16 @@ export interface StartSpot {
   y: number;
 }
 
+const N4: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 /**
- * Procedurally generate a map. Pure and deterministic for a given seed.
- * Start spots are kept clear, with berries, gold and stone placed near each.
+ * Procedurally generate a map of the given type. Pure and deterministic for a
+ * given seed. Start spots are kept flat and clear, with berries, gold and
+ * stone placed near each; every walkable region is linked to the first start
+ * (ramps are cut into cliffs where needed).
  */
-export function generateMap(width: number, height: number, seed: number, starts: StartSpot[]): TileMap {
+export function generateMap(width: number, height: number, seed: number, starts: StartSpot[], type = 'greenvale'): TileMap {
+  const T = mapTypeOf(type);
   const n = width * height;
   const m: TileMap = {
     width,
@@ -94,27 +159,134 @@ export function generateMap(width: number, height: number, seed: number, starts:
     resource: new Uint8Array(n),
     amount: new Uint16Array(n),
     occupant: new Int32Array(n),
+    elev: new Uint8Array(n),
+    biome: new Uint8Array(n),
+    gate: new Uint8Array(n),
+    type: T.id,
   };
 
-  const distToStart = (x: number, y: number) =>
-    Math.min(...starts.map((s) => Math.hypot(s.x - x, s.y - y)));
+  const distToStart = (x: number, y: number) => Math.min(...starts.map((s) => Math.hypot(s.x - x, s.y - y)));
 
-  // Lakes.
+  // --- Climate. Mixed maps run cold to hot across the map (perpendicular to
+  // the line between the players, so both starts get mild land) with wet and
+  // dry patches.
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const v = fbm(x, y, seed);
-      if (v > 0.68 && distToStart(x, y) > 9) m.terrain[idx(m, x, y)] = Terrain.Water;
+      let b: Biome;
+      if (T.climate === 'mixed') {
+        const temp = 0.5 + (x - y) / (width * 1.3) + (fbm(x, y, seed + 500) - 0.5) * 0.5;
+        const wet = fbm(x * 1.3, y * 1.3, seed + 600);
+        b = temp < 0.3 ? Biome.Snow : temp > 0.68 && wet < 0.5 ? Biome.Desert : temp > 0.5 && wet > 0.52 ? Biome.Jungle : Biome.Temperate;
+        if (distToStart(x, y) < 10) b = Biome.Temperate;
+      } else b = T.climate;
+      m.biome[idx(m, x, y)] = b;
     }
   }
-  // Shoreline: grass next to water becomes sand.
+
+  // --- River: a meandering band between the players, along the anti-diagonal.
+  const riverOff = (u: number) => (valueNoise(u / 9, 0.5, seed + 400) - 0.5) * 9 + (valueNoise(u / 4, 3.5, seed + 401) - 0.5) * 2.5;
+  const riverDist = (x: number, y: number) => {
+    const u = (x - y) / Math.SQRT2;
+    const d = (x + y - (width - 1)) / Math.SQRT2;
+    return Math.abs(d - riverOff(u));
+  };
+  const riverHalf = (x: number, y: number) => 1.25 + valueNoise((x - y) / 6, 7.5, seed + 402) * 0.9;
+  if (T.river) {
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) if (riverDist(x + 0.5, y + 0.5) < riverHalf(x, y)) m.terrain[idx(m, x, y)] = Terrain.Water;
+  }
+
+  // --- Elevation: plateaus (and second tiers) away from starts and the river.
+  if (T.highlands > 0) {
+    const t1 = T.highlands === 2 ? 0.55 : 0.62;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = idx(m, x, y);
+        if (m.terrain[i] === Terrain.Water || distToStart(x, y) < 11) continue;
+        if (T.river && riverDist(x + 0.5, y + 0.5) < 5) continue;
+        const v = fbm(x * 1.15, y * 1.15, seed + 300);
+        let lv = v > t1 ? 1 : 0;
+        if (T.highlands === 2 && v > t1 + 0.12) lv = 2;
+        m.elev[i] = lv * 2;
+      }
+    }
+    // Drop specks: a plateau tile needs a few same-level neighbours.
+    for (let pass = 0; pass < 2; pass++)
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+          const i = idx(m, x, y);
+          if (!m.elev[i]) continue;
+          let same = 0;
+          for (const [dx, dy] of N4) if (inBounds(m, x + dx, y + dy) && m.elev[idx(m, x + dx, y + dy)] >= m.elev[i]) same++;
+          if (same < 2) m.elev[i] -= 2;
+        }
+  }
+
+  // --- Lakes on low ground.
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = idx(m, x, y);
+      const v = fbm(x, y, seed);
+      if (v > T.lakes && m.elev[i] === 0 && distToStart(x, y) > 9) m.terrain[i] = Terrain.Water;
+    }
+  }
+
+  // --- River crossings: bridges and fords, laid along the x axis.
+  if (T.river) {
+    const span = width * Math.SQRT2;
+    const kinds = T.climate === 'mixed' ? [Terrain.Ford, Terrain.Bridge, Terrain.Ford] : [Terrain.Bridge, Terrain.Ford, Terrain.Bridge];
+    [0.24, 0.5, 0.76].forEach((f, k) => {
+      const u = (f - 0.5) * span * 0.9;
+      const d = riverOff(u);
+      // x - y = u*sqrt2, x + y = (W-1) + d*sqrt2
+      const cx = Math.round((u * Math.SQRT2 + width - 1 + d * Math.SQRT2) / 2);
+      const cy = Math.round((width - 1 + d * Math.SQRT2 - u * Math.SQRT2) / 2);
+      const kind = kinds[k];
+      const rows = kind === Terrain.Bridge ? 2 : 3;
+      for (let r = 0; r < rows; r++) {
+        const y = cy - (rows >> 1) + r;
+        if (y < 1 || y >= height - 1) continue;
+        // Walk out from the centre both ways over the contiguous water.
+        for (const dir of [1, -1]) {
+          for (let x = dir === 1 ? cx : cx - 1; x >= 0 && x < width; x += dir) {
+            const i = idx(m, x, y);
+            if (m.terrain[i] !== Terrain.Water) break;
+            m.terrain[i] = kind;
+          }
+        }
+      }
+    });
+  }
+
+  // --- Cliffs: plateau rims above lower ground.
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = idx(m, x, y);
+      if (!m.elev[i] || m.terrain[i] !== Terrain.Grass) continue;
+      let rim = false;
+      for (let dy = -1; dy <= 1 && !rim; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (inBounds(m, nx, ny) && m.elev[idx(m, nx, ny)] < m.elev[i]) {
+            rim = true;
+            break;
+          }
+        }
+      if (rim) m.terrain[i] = Terrain.Cliff;
+    }
+  }
+
+  // --- Shoreline: dry land next to water becomes sand.
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = idx(m, x, y);
       if (m.terrain[i] !== Terrain.Grass) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const [dx, dy] of N4) {
         const nx = x + dx;
         const ny = y + dy;
-        if (inBounds(m, nx, ny) && m.terrain[idx(m, nx, ny)] === Terrain.Water) {
+        const t = inBounds(m, nx, ny) ? m.terrain[idx(m, nx, ny)] : Terrain.Grass;
+        if (t === Terrain.Water || t === Terrain.Ford) {
           m.terrain[i] = Terrain.Shore;
           break;
         }
@@ -122,32 +294,51 @@ export function generateMap(width: number, height: number, seed: number, starts:
     }
   }
 
+  connectRegions(m, starts[0], seed);
+
+  // --- Oases: green, wooded rings around desert water.
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = idx(m, x, y);
+      if (m.biome[i] !== Biome.Desert || m.terrain[i] === Terrain.Water) continue;
+      let near = 99;
+      for (let dy = -3; dy <= 3; dy++)
+        for (let dx = -3; dx <= 3; dx++)
+          if (inBounds(m, x + dx, y + dy) && m.terrain[idx(m, x + dx, y + dy)] === Terrain.Water) near = Math.min(near, Math.hypot(dx, dy));
+      if (near <= 3.2 - hash2(x, y, seed + 9) * 0.8) m.biome[i] = Biome.Jungle;
+    }
+  }
+
   const place = (x: number, y: number, kind: ResourceKind) => {
     if (!inBounds(m, x, y)) return;
     const i = idx(m, x, y);
-    if (m.terrain[i] === Terrain.Water || m.resource[i] !== ResourceKind.None) return;
+    if (!buildableTerrain(m.terrain[i]) || m.resource[i] !== ResourceKind.None) return;
     m.resource[i] = kind;
     m.amount[i] = RESOURCE_AMOUNT[kind];
   };
 
-  // Forests: a second noise field, kept away from start clearings.
+  // --- Forests: a second noise field, kept away from start clearings.
+  // Jungle grows thicker, desert only near oases.
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
+      const i = idx(m, x, y);
+      const b = m.biome[i] as Biome;
       const v = fbm(x, y, seed + 100);
       const edge = Math.min(x, y, width - 1 - x, height - 1 - y);
-      const forest = v > 0.6 || (edge < 2 && hash2(x, y, seed + 7) < 0.7);
-      if (forest && distToStart(x, y) > 7 && m.terrain[idx(m, x, y)] === Terrain.Grass) {
-        place(x, y, ResourceKind.Tree);
-      }
+      const thr = T.forest + (b === Biome.Jungle ? -0.06 : b === Biome.Desert ? 0.12 : 0);
+      let forest = v > thr || (edge < 2 && hash2(x, y, seed + 7) < 0.7);
+      if (b === Biome.Jungle && T.climate === Biome.Desert) forest = hash2(x, y, seed + 8) < 0.33;
+      if (forest && distToStart(x, y) > 7 && m.terrain[i] === Terrain.Grass) place(x, y, ResourceKind.Tree);
     }
   }
 
-  // Per-start resource clusters (fair, mirrored offsets).
+  // --- Per-start resource clusters (fair, mirrored offsets).
   const cluster = (cx: number, cy: number, kind: ResourceKind, count: number, salt: number) => {
     let placed = 0;
     for (let r = 0; r < 3 && placed < count; r++) {
       for (let dy = -r; dy <= r && placed < count; dy++) {
         for (let dx = -r; dx <= r && placed < count; dx++) {
+          if (!inBounds(m, cx + dx, cy + dy)) continue;
           if (hash2(cx + dx, cy + dy, seed + salt) < 0.85) {
             const before = m.resource[idx(m, cx + dx, cy + dy)];
             place(cx + dx, cy + dy, kind);
@@ -164,8 +355,8 @@ export function generateMap(width: number, height: number, seed: number, starts:
     cluster(s.x + 6 * flip, s.y + 5 * flip, ResourceKind.Stone, 5, 13);
   });
 
-  // A few contested mines and berry patches scattered mid-map.
-  for (let k = 0; k < 6; k++) {
+  // --- Contested mines and berry patches mid-map (plateaus favoured: worth holding).
+  for (let k = 0; k < 8; k++) {
     const x = 8 + Math.floor(hash2(k, 1, seed + 50) * (width - 16));
     const y = 8 + Math.floor(hash2(k, 2, seed + 50) * (height - 16));
     if (distToStart(x, y) < 14) continue;
@@ -174,4 +365,113 @@ export function generateMap(width: number, height: number, seed: number, starts:
   }
 
   return m;
+}
+
+/**
+ * Make every sizeable walkable region reachable from `home`: where a region is
+ * cut off by cliffs, turn a stretch of rim into a ramp (half-level height).
+ */
+function connectRegions(m: TileMap, home: StartSpot, seed: number): void {
+  const n = m.width * m.height;
+  const walk = (i: number) => m.terrain[i] !== Terrain.Water && m.terrain[i] !== Terrain.Cliff;
+  for (let guard = 0; guard < 60; guard++) {
+    const comp = new Int32Array(n).fill(-1);
+    const sizes: number[] = [];
+    const startI = idx(m, home.x, home.y);
+    let c = 0;
+    const order = [startI, ...Array.from({ length: n }, (_, i) => i)];
+    for (const s0 of order) {
+      if (comp[s0] >= 0 || !walk(s0)) continue;
+      const q = [s0];
+      comp[s0] = c;
+      let size = 0;
+      while (q.length) {
+        const cur = q.pop()!;
+        size++;
+        const x = cur % m.width;
+        const y = (cur / m.width) | 0;
+        for (const [dx, dy] of N4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (!inBounds(m, nx, ny)) continue;
+          const ni = idx(m, nx, ny);
+          if (comp[ni] < 0 && walk(ni)) {
+            comp[ni] = c;
+            q.push(ni);
+          }
+        }
+      }
+      sizes.push(size);
+      c++;
+    }
+    // Component 0 holds the home start. Link the largest unlinked one.
+    let target = -1;
+    for (let k = 1; k < c; k++) if (sizes[k] >= 6 && (target < 0 || sizes[k] > sizes[target])) target = k;
+    if (target < 0) {
+      // Leftover pockets too small to matter become rock.
+      for (let i = 0; i < n; i++) if (comp[i] > 0 && m.terrain[i] !== Terrain.Ford && m.terrain[i] !== Terrain.Bridge) m.terrain[i] = Terrain.Cliff;
+      return;
+    }
+    // Rim tiles touching both the home region and the target region.
+    const cands: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (m.terrain[i] !== Terrain.Cliff) continue;
+      const x = i % m.width;
+      const y = (i / m.width) | 0;
+      let home0 = false;
+      let other = false;
+      for (const [dx, dy] of N4) {
+        if (!inBounds(m, x + dx, y + dy)) continue;
+        const k = comp[idx(m, x + dx, y + dy)];
+        if (k === 0) home0 = true;
+        if (k === target) other = true;
+      }
+      if (home0 && other) cands.push(i);
+    }
+    if (!cands.length) {
+      // No single rim tile joins them (e.g. a two-tier step or an island): drop
+      // the whole region's rim one level so the next pass can try again.
+      let changed = false;
+      for (let i = 0; i < n; i++)
+        if (m.terrain[i] === Terrain.Cliff) {
+          const x = i % m.width;
+          const y = (i / m.width) | 0;
+          let touches = false;
+          for (const [dx, dy] of N4) if (inBounds(m, x + dx, y + dy) && comp[idx(m, x + dx, y + dy)] === target) touches = true;
+          if (touches && hash2(x, y, seed + 77) < 0.25) {
+            makeRamp(m, i);
+            changed = true;
+          }
+        }
+      if (!changed) return;
+      continue;
+    }
+    const pick = (list: number[]) => list.reduce((b, i) => (hash2(i, 3, seed + 31) < hash2(b, 3, seed + 31) ? i : b), list[0]);
+    const first = pick(cands);
+    rampAround(m, first);
+    if (sizes[target] > 90) {
+      // Big plateaus get a second way up, far from the first.
+      const fx = first % m.width;
+      const fy = (first / m.width) | 0;
+      const far = cands.filter((i) => Math.hypot((i % m.width) - fx, ((i / m.width) | 0) - fy) > 10);
+      if (far.length) rampAround(m, pick(far));
+    }
+  }
+}
+
+function makeRamp(m: TileMap, i: number): void {
+  m.terrain[i] = Terrain.Grass;
+  m.elev[i] = Math.max(0, m.elev[i] - 1) | 1;
+}
+
+/** Turn a rim tile and its rim neighbours (up to 3 wide) into a ramp. */
+function rampAround(m: TileMap, i: number): void {
+  const x = i % m.width;
+  const y = (i / m.width) | 0;
+  makeRamp(m, i);
+  for (const [dx, dy] of N4) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (inBounds(m, nx, ny) && m.terrain[idx(m, nx, ny)] === Terrain.Cliff) makeRamp(m, idx(m, nx, ny));
+  }
 }

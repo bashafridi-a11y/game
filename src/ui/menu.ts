@@ -4,6 +4,7 @@ import { kindDef } from '../entities/types';
 import { openControls } from './controls';
 import { openManual } from './manual';
 import { modalOpen } from './modal';
+import { MAP_TYPES } from '../entities/maptypes';
 
 export interface GameSetup {
   /** 'load': a saved game was picked; the caller already holds it. */
@@ -12,6 +13,8 @@ export interface GameSetup {
   /** Opponent faction id, or 'random'. */
   opponent: string;
   difficulty: number;
+  /** Land type id (entities/maptypes.ts). */
+  map: string;
 }
 
 const STORE = 'epochs.setup.v1';
@@ -30,7 +33,7 @@ function store(): Storage | null {
  * difficulty, plus Training, Help and Controls. Resolves when a game starts.
  * Pure DOM; the game is created only after a choice is made.
  */
-export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promise<boolean> } = {}): Promise<GameSetup> {
+export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promise<boolean>; initialMap?: string } = {}): Promise<GameSetup> {
   const saved = (() => {
     try {
       return JSON.parse(store()?.getItem(STORE) ?? 'null') as Partial<GameSetup> | null;
@@ -44,6 +47,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     faction: FACTIONS.some((f) => f.id === saved?.faction) ? saved!.faction! : FACTIONS[0].id,
     opponent: saved?.opponent && (saved.opponent === 'random' || FACTIONS.some((f) => f.id === saved.opponent)) ? saved.opponent : 'random',
     difficulty: typeof saved?.difficulty === 'number' && DIFFICULTIES[saved.difficulty] ? saved.difficulty : DEFAULT_DIFFICULTY,
+    map: [options.initialMap, saved?.map].find((m) => MAP_TYPES.some((t) => t.id === m)) ?? MAP_TYPES[0].id,
   };
 
   return new Promise((resolve) => {
@@ -107,7 +111,25 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     });
     const diffBlurb = div('setup-blurb');
     diffRow.append(diffChips);
-    opts.append(oppRow, diffRow, diffBlurb);
+    // Land: one chip per map type, with its description underneath.
+    const landRow = div('setup-row');
+    landRow.append(div('setup-label', 'Land'));
+    const landChips = div('chips');
+    const landEls = new Map<string, HTMLButtonElement>();
+    for (const m of MAP_TYPES) {
+      const b = chip(m.name);
+      b.dataset.map = m.id;
+      b.title = m.blurb;
+      b.addEventListener('click', () => {
+        pick.map = m.id;
+        refresh();
+      });
+      landEls.set(m.id, b);
+      landChips.append(b);
+    }
+    landRow.append(landChips);
+    const landBlurb = div('setup-blurb');
+    opts.append(landRow, landBlurb, oppRow, diffRow, diffBlurb);
 
     // --- Buttons.
     const actions = div('setup-actions');
@@ -139,10 +161,12 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
       }
       diffEls.forEach((el, i) => el.classList.toggle('active', i === pick.difficulty));
       diffBlurb.textContent = DIFFICULTIES[pick.difficulty].blurb;
+      for (const [id, el] of landEls) el.classList.toggle('active', id === pick.map);
+      landBlurb.textContent = MAP_TYPES.find((m) => m.id === pick.map)!.blurb;
     };
     const go = (mode: GameSetup['mode']) => {
       window.removeEventListener('keydown', onKey);
-      store()?.setItem(STORE, JSON.stringify({ faction: pick.faction, opponent: pick.opponent, difficulty: pick.difficulty }));
+      store()?.setItem(STORE, JSON.stringify({ faction: pick.faction, opponent: pick.opponent, difficulty: pick.difficulty, map: pick.map }));
       wrap.remove();
       resolve({ ...pick, mode });
     };

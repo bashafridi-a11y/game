@@ -344,3 +344,121 @@ export function vegetationMaterials() {
   vegMats = { grass: make('#a4ad6c'), wheat: [make('#7f9a46'), make('#a8a650'), make('#c8b264'), make('#d8bc6c')] };
   return vegMats;
 }
+
+/**
+ * A palm: a leaning, ringed trunk and a crown of arching fronds, each a rib
+ * with narrow leaflets down both sides. Height 1.
+ */
+export function palmTree(seed: number): TreeGeo {
+  const r = rng(seed * 4241 + 7);
+  const trunk = new Builder();
+  const lean = new Vector3(r() - 0.5, 0, r() - 0.5).normalize().multiplyScalar(0.12 + r() * 0.12);
+  const pts: Vector3[] = [];
+  const H = 0.78;
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    pts.push(new Vector3(lean.x * t * t, t * H, lean.z * t * t));
+  }
+  tube(trunk, pts, 0.032, 0.022, 7);
+  const top = pts[pts.length - 1];
+  const fronds = new Builder();
+  const n = 9 + Math.floor(r() * 4);
+  for (let f = 0; f < n; f++) {
+    const a = (f / n) * Math.PI * 2 + r() * 0.4;
+    const dir = new Vector3(Math.cos(a), 0, Math.sin(a));
+    const len = 0.34 + r() * 0.12;
+    const rise = 0.1 + r() * 0.14;
+    const side = new Vector3(-dir.z, 0, dir.x);
+    const SEG = 7;
+    let prev: Vector3 | null = null;
+    for (let i = 0; i <= SEG; i++) {
+      const t = i / SEG;
+      // Arch up, then droop.
+      const p = top.clone().addScaledVector(dir, len * t).add(new Vector3(0, rise * Math.sin(t * Math.PI * 0.8) - t * t * 0.18, 0));
+      if (prev) {
+        const w = 0.09 * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 0.012;
+        const droop = new Vector3(0, -w * 0.55, 0);
+        const shade = 0.75 + 0.25 * t;
+        for (const sgn of [1, -1]) {
+          const k = fronds.pos.length / 3;
+          const nrm = new Vector3(0, 1, 0).addScaledVector(side, sgn * 0.4).normalize();
+          fronds.vert(prev, nrm, 0, 0, shade);
+          fronds.vert(p, nrm, 1, 0, shade);
+          fronds.vert(p.clone().addScaledVector(side, sgn * w).add(droop).addScaledVector(dir, -0.02), nrm, 1, 1, shade * 0.9);
+          fronds.vert(prev.clone().addScaledVector(side, sgn * w).add(droop).addScaledVector(dir, -0.04), nrm, 0, 1, shade * 0.9);
+          fronds.idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+        }
+      }
+      prev = p;
+    }
+  }
+  // Coconuts under the crown.
+  for (let c = 0; c < 3; c++) {
+    const a = r() * Math.PI * 2;
+    const p = top.clone().add(new Vector3(Math.cos(a) * 0.03, -0.025, Math.sin(a) * 0.03));
+    tube(trunk, [p, p.clone().add(new Vector3(0, -0.035, 0))], 0.018, 0.012, 5);
+  }
+  return { trunk: trunk.build(), leaves: fronds.build() };
+}
+
+/** A columnar cactus with a couple of arms. Height 1. */
+export function cactus(seed: number): BufferGeometry {
+  const r = rng(seed * 733 + 3);
+  const b = new Builder();
+  tube(b, [new Vector3(0, 0, 0), new Vector3(0, 0.5, 0), new Vector3(0, 0.9, 0), new Vector3(0, 1, 0)], 0.09, 0.07, 8);
+  const arms = 1 + Math.floor(r() * 2);
+  for (let k = 0; k < arms; k++) {
+    const a = r() * Math.PI * 2;
+    const d = new Vector3(Math.cos(a), 0, Math.sin(a));
+    const y0 = 0.3 + r() * 0.25;
+    const out = 0.16 + r() * 0.06;
+    tube(b, [d.clone().multiplyScalar(0.05).setY(y0), d.clone().multiplyScalar(out).setY(y0 + 0.04), d.clone().multiplyScalar(out).setY(y0 + 0.3 + r() * 0.15)], 0.055, 0.045, 7);
+  }
+  return b.build();
+}
+
+let palmMats: { frond: MeshStandardMaterial; cactus: MeshStandardMaterial; snowNeedles: MeshStandardMaterial; snowLeaves: MeshStandardMaterial } | null = null;
+
+/** Palm fronds, cactus skin, and snow-dusted copies of the tree foliage. */
+export function climateMaterials() {
+  if (palmMats) return palmMats;
+  const tm = treeMaterials();
+  const wind = tm.wind;
+  const frond = new MeshStandardMaterial({ color: new Color('#6f8f3a'), side: DoubleSide, roughness: 0.8, vertexColors: true });
+  frond.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = wind;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;').replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+{
+  vec3 o = vec3(0.0);
+  #ifdef USE_INSTANCING
+    o = instanceMatrix[3].xyz;
+  #endif
+  float ph = o.x * 0.8 + o.z * 0.7;
+  float k = smoothstep(0.6, 1.0, position.y) * 0.02 * length(position.xz) * 8.0;
+  transformed.y += sin(uWind * 2.3 + ph + length(position.xz) * 12.0) * k;
+}`,
+    );
+  };
+  frond.customProgramCacheKey = () => 'frond';
+  const cactusMat = new MeshStandardMaterial({ map: pbrTex('bark_pine_c'), color: new Color('#5d7a46'), roughness: 0.7, vertexColors: true });
+  // Snow settles on the upward-facing parts of a crown.
+  const frost = (src: Material, key: string) => {
+    const m = (src as MeshStandardMaterial).clone();
+    const prev = (src as MeshStandardMaterial).onBeforeCompile;
+    m.onBeforeCompile = (sh, gl) => {
+      prev.call(m, sh, gl);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vUp;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvUp = normal.y * 0.6 + position.y * 0.5;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vUp;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), smoothstep(0.25, 0.75, vUp) * 0.85);');
+    };
+    m.customProgramCacheKey = () => key;
+    return m;
+  };
+  palmMats = { frond, cactus: cactusMat, snowNeedles: frost(tm.needles, 'snowNeedles'), snowLeaves: frost(tm.leaves, 'snowLeaves') };
+  return palmMats;
+}

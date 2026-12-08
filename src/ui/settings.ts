@@ -6,8 +6,8 @@
 export type Scheme = 'classic' | 'alternate' | 'trackpad';
 
 export type KeyAction =
-  | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'slot6' | 'slot7' | 'slot8'
-  | 'attackMove' | 'stop' | 'cancel' | 'strike' | 'upgrades'
+  | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'slot6' | 'slot7' | 'slot8' | 'slot9' | 'slot10'
+  | 'attackMove' | 'stop' | 'cancel' | 'strike' | 'upgrades' | 'shelter'
   | 'panUp' | 'panDown' | 'panLeft' | 'panRight' | 'zoomIn' | 'zoomOut'
   | 'idleWorker' | 'allArmy' | 'formation'
   | 'help' | 'menu';
@@ -38,11 +38,14 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
   ['slot6', 'Command button 6'],
   ['slot7', 'Command button 7'],
   ['slot8', 'Command button 8'],
+  ['slot9', 'Command button 9'],
+  ['slot10', 'Command button 10'],
   ['attackMove', 'Attack-move'],
   ['stop', 'Stop'],
   ['cancel', 'Cancel last queued'],
   ['strike', 'Launch strike'],
   ['upgrades', 'Upgrades page'],
+  ['shelter', 'Shelter in / let out'],
   ['panUp', 'Pan up'],
   ['panDown', 'Pan down'],
   ['panLeft', 'Pan left'],
@@ -57,8 +60,8 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
 ];
 
 export const DEFAULT_KEYS: Record<KeyAction, string> = {
-  slot1: 'q', slot2: 'e', slot3: 'r', slot4: 't', slot5: 'g', slot6: 'z', slot7: 'c', slot8: 'v',
-  attackMove: 'f', stop: 'h', cancel: 'x', strike: 'l', upgrades: 'b',
+  slot1: 'q', slot2: 'e', slot3: 'r', slot4: 't', slot5: 'g', slot6: 'z', slot7: 'c', slot8: 'v', slot9: 'n', slot10: 'm',
+  attackMove: 'f', stop: 'h', cancel: 'x', strike: 'l', upgrades: 'b', shelter: 'u',
   panUp: 'w', panDown: 's', panLeft: 'a', panRight: 'd', zoomIn: '=', zoomOut: '-',
   idleWorker: '.', allArmy: ',', formation: 'k',
   help: 'f1', menu: 'f10',

@@ -173,7 +173,7 @@ export function productionSystem(s: GameState): void {
     }
     const bp = s.c.position[id];
     const size = KINDS[s.c.kind[id]].size;
-    const pass = KINDS[item].flying ? () => true : passableFn(s);
+    const pass = KINDS[item].flying ? () => true : passableFn(s, owner);
     const spot = nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size + 0.5, 1, pass)[0];
     if (!spot) continue;
     const unit = spawn(s, item, owner, spot[0] + 0.5, spot[1] + 0.5);

@@ -391,3 +391,12 @@ kbd { font-family: var(--ui-font); font-size: 12px; color: #fff3d0; background: 
 .tut-ring.edge { border-radius: 0; border: none; box-shadow: none; width: 0; height: 0; left: -14px; top: -14px; border-top: 14px solid transparent; border-bottom: 14px solid transparent; border-left: 26px solid #f1d27a; filter: drop-shadow(0 0 8px rgba(241, 210, 122, 0.9)); animation: none; }
 @keyframes ring { 50% { width: 44px; height: 44px; left: -22px; top: -22px; opacity: 0.7; } }
 .tut-glow { box-shadow: 0 0 0 2px #f1d27a, 0 0 18px rgba(241, 210, 122, 0.85) !important; animation: pulse 1s infinite; }
+/* Start menu: land picker. */
+.menu-lands { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 6px; }
+.menu-land {
+  font-family: var(--ui-font); font-size: 14px; letter-spacing: 1px; color: #d8cfb8; cursor: pointer;
+  background: rgba(20, 22, 26, 0.75); border: 1px solid rgba(241, 222, 168, 0.25); border-radius: 16px; padding: 6px 14px;
+}
+.menu-land:hover { border-color: rgba(241, 222, 168, 0.6); }
+.menu-land.on { color: #1a1408; background: #e9d18c; border-color: #f1dea8; }
+.menu-land-blurb { font-family: var(--ui-font); color: #b9b1a0; font-size: 13px; margin-bottom: 18px; min-height: 18px; }

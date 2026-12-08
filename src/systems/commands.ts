@@ -1,7 +1,7 @@
 import type { Command } from '../engine/commands';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
-import { say, spawn, type EntityId, type GameState } from '../engine/state';
+import { defOf, ejectAll, say, spawn, type EntityId, type GameState } from '../engine/state';
 import { canAfford, canPlace, pay } from '../engine/world';
 import { KINDS, STRIKE, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
@@ -18,7 +18,7 @@ function evictUnits(s: GameState, building: EntityId): void {
     if (KINDS[s.c.kind[id]].isBuilding || KINDS[s.c.kind[id]].flying) continue;
     const u = s.c.position[id];
     if (u.x >= p.x && u.y >= p.y && u.x < p.x + size && u.y < p.y + size) {
-      const spot = nearestFreeTiles(s.map, u.x, u.y, 1, passableFn(s))[0];
+      const spot = nearestFreeTiles(s.map, u.x, u.y, 1, passableFn(s, s.c.owner[id]))[0];
       if (spot) {
         u.x = spot[0] + 0.5;
         u.y = spot[1] + 0.5;
@@ -30,6 +30,7 @@ function evictUnits(s: GameState, building: EntityId): void {
 
 function clearOrders(s: GameState, id: EntityId): void {
   delete s.c.mover[id];
+  delete s.c.enter[id];
   const w = s.c.worker[id];
   if (w) setIdle(w);
   const cb = s.c.combat[id];
@@ -41,8 +42,8 @@ function clearOrders(s: GameState, id: EntityId): void {
 
 /** Apply one player command. Ignores orders for entities the player doesn't own. */
 export function applyCommand(s: GameState, cmd: Command): void {
-  // Routing units ignore orders until they rally.
-  const owned = cmd.ids.filter((id) => s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && !(s.c.vet[id]?.rout > 0));
+  // Routing units ignore orders until they rally; sheltering units until let out.
+  const owned = cmd.ids.filter((id) => s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && !(s.c.vet[id]?.rout > 0) && s.c.inside[id] === undefined);
   const player = s.players[cmd.player];
   switch (cmd.type) {
     case 'move':
@@ -98,6 +99,39 @@ export function applyCommand(s: GameState, cmd: Command): void {
       for (const id of workers) orderBuild(s, id, site);
       break;
     }
+    case 'buildLine': {
+      const def = KINDS[cmd.kind];
+      const workers = owned.filter((id) => s.c.worker[id]);
+      if (!def.buildable || def.size !== 1 || !unlocked(cmd.kind, player.era) || !workers.length) break;
+      const cost = costOf(cmd.kind, player.faction);
+      let first: EntityId = 0;
+      for (const [x, y] of lineTiles(cmd.x0, cmd.y0, cmd.x1, cmd.y1).slice(0, MAX_LINE)) {
+        if (!canPlace(s, cmd.kind, x, y) || !canAfford(player.resources, cost)) continue;
+        pay(player.resources, cost);
+        const site = spawn(s, cmd.kind, cmd.player, x, y);
+        s.c.construction[site] = 0;
+        s.c.health[site] = 1;
+        evictUnits(s, site);
+        if (!first) first = site;
+      }
+      // Builders start at the first segment and work along the line.
+      if (first) for (const id of workers) orderBuild(s, id, first);
+      break;
+    }
+    case 'garrison': {
+      const b = cmd.target;
+      const cap = s.c.kind[b] !== undefined ? defOf(s, b).garrison ?? 0 : 0;
+      if (!cap || s.c.owner[b] !== cmd.player || s.c.construction[b] !== undefined) break;
+      for (const id of owned) {
+        if (!canShelter(s, id)) continue;
+        clearOrders(s, id);
+        s.c.enter[id] = b;
+      }
+      break;
+    }
+    case 'ungarrison':
+      for (const id of cmd.ids) if (s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && KINDS[s.c.kind[id]].isBuilding) ejectAll(s, id);
+      break;
     case 'help': {
       // Workers on an own building: build it, repair it, or drop off what they carry.
       if (s.c.owner[cmd.target] !== cmd.player || s.c.kind[cmd.target] === undefined) break;
@@ -125,6 +159,30 @@ export function applyCommand(s: GameState, cmd: Command): void {
       }
       break;
   }
+}
+
+/** Longest wall line one order can lay. */
+const MAX_LINE = 40;
+
+/** Tiles on a line between two tiles (8-connected; diagonal steps still block movement). */
+export function lineTiles(x0: number, y0: number, x1: number, y1: number): Array<[number, number]> {
+  x0 = Math.floor(x0);
+  y0 = Math.floor(y0);
+  x1 = Math.floor(x1);
+  y1 = Math.floor(y1);
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  const out: Array<[number, number]> = [];
+  for (let k = 0; k <= n; k++) {
+    const t = n ? k / n : 0;
+    out.push([Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t)]);
+  }
+  return out;
+}
+
+/** Foot soldiers, workers, healers and heroes can shelter; machines and riders can't. */
+export function canShelter(s: GameState, id: EntityId): boolean {
+  const role = defOf(s, id).role;
+  return !KINDS[s.c.kind[id]].isBuilding && (role === 'infantry' || role === 'archer' || role === 'civilian' || role === 'support');
 }
 
 export function commandSystem(s: GameState, cmds: Command[]): void {
