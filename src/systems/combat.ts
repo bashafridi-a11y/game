@@ -6,6 +6,8 @@ import { abilityOf, armourFor, cooldownTicks, damageFor, keepHealthRatio, maxHpF
 import { eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { orderPath } from './movement';
+import { moraleOnDeath, shake } from './morale';
+import { MORALE } from '../entities/upgrades';
 
 /** Units are discs of this radius when measuring melee reach. */
 const BODY = 0.3;
@@ -186,17 +188,22 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
   if (attacker && alive(s, attacker) && s.c.vet[attacker]) {
     const share = Math.min(amount, Math.max(0, before)) / maxHpFor(s, target);
     gainXp(s, attacker, worth(s, target) * (share + (dead ? XP.killBonus : 0)));
+    if (dead && !KINDS[s.c.kind[target]].isBuilding) shake(s, attacker, -MORALE.kill);
   }
   if (dead) {
+    moraleOnDeath(s, target);
     kill(s, target);
     return;
   }
   if (!attacker) return;
   if (s.c.vet[target]) {
     gainXp(s, target, (XP.taken * amount) / maxHpFor(s, target));
+    s.c.vet[target].hitAt = s.tick;
     // Defensive moves kick in when badly hurt.
     const ab = abilityOf(s, target);
     if ((ab === 'shieldWall' || ab === 'overdrive') && moveReady(s, target, ab) && s.c.health[target] < 0.6 * maxHpFor(s, target)) useMove(s, target, ab);
+    shake(s, target, (MORALE.perDamage * amount) / maxHpFor(s, target));
+    if (s.c.vet[target].rout) return; // broke and ran: no retaliation
   }
   // Retaliate if idle (and not a worker busy with a job).
   const cb = s.c.combat[target];
@@ -233,6 +240,7 @@ export function combatSystem(s: GameState): void {
     if (vet) {
       if (vet.cd > 0) vet.cd--;
       if (vet.active > 0) vet.active--;
+      if (vet.rout > 0) continue; // fleeing: no fighting or healing
     }
     if (!cb) continue;
     if (def.heal) {

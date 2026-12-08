@@ -100,6 +100,48 @@ export function earnsXp(kind: EntityKind): boolean {
   return kind !== 'worker' && !['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo'].includes(kind);
 }
 
+// ---------------------------------------------------------------- Morale
+
+/**
+ * Morale (0..100) of fighting units. Heavy losses and comrades falling nearby
+ * shake it; quiet moments, kills and a nearby hero restore it. Below
+ * `waver` a unit hits softer; below `rout` it breaks and flees home for a
+ * while, ignoring orders, then rallies. Veterans lose less per blow.
+ */
+export const MORALE = {
+  max: 100,
+  waver: 40,
+  rout: 18,
+  /** Attack multiplier while wavering. */
+  waverDamage: 0.85,
+  /** Morale lost per full max HP of damage taken. */
+  perDamage: 60,
+  /** Lost when an ally falls within `nearby` tiles; gained when an enemy does. */
+  allyDeath: 7,
+  enemyDeath: 3,
+  nearby: 4,
+  kill: 8,
+  /** Recovery per second when not hit for `calmTicks`. */
+  recover: 4,
+  calmTicks: 60,
+  /** Each rank shrugs off this much of every loss. */
+  rankResist: 0.15,
+  /** A hero within `heroRadius` tiles halves losses and doubles recovery. */
+  heroRadius: 5,
+  /** How long a rout lasts and the morale a unit rallies with. */
+  routTicks: 120,
+  rallyAt: 45,
+};
+
+/** Kinds that never rout (heroes are fearless; vehicle and aircraft crews are sealed in). */
+export function fearless(kind: EntityKind): boolean {
+  return kind === 'hero' || kind === 'tank' || kind === 'aircraft';
+}
+
+export function moraleState(morale: number, routing: boolean): 'Steady' | 'Wavering' | 'Routing' {
+  return routing ? 'Routing' : morale < MORALE.waver ? 'Wavering' : 'Steady';
+}
+
 // ---------------------------------------------------------------- Research
 
 export type LineId = 'foot' | 'missile' | 'mounted' | 'siege' | 'vehicle' | 'air';

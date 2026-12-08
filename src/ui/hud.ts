@@ -4,7 +4,7 @@ import { populationOf, type EntityId, type GameState, type Resources } from '../
 import { canAfford } from '../engine/world';
 import { ERAS } from '../entities/eras';
 import { KINDS, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
-import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, damageFor, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
@@ -168,7 +168,7 @@ export class Hud {
       this.renderActions(actions);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -391,6 +391,10 @@ export class Hud {
         this.status.append(next
           ? this.progress(`${RANKS[vet.rank].name} → ${next.name} (${perks})`, (vet.xp - rb.xp) / (next.xp - rb.xp))
           : el('div', 'status-stats', `${RANKS[MAX_RANK].name}: ${perks}`));
+        const st = moraleState(vet.morale, vet.rout > 0);
+        const mWrap = this.progress(`Morale: ${st}${fearless(kind) ? ' (never routs)' : ''}${st === 'Wavering' ? ` · ${Math.round((1 - MORALE.waverDamage) * 100)}% less attack` : st === 'Routing' ? ' · fleeing, ignores orders' : ''}`, vet.morale / MORALE.max);
+        mWrap.classList.add(`morale-${st.toLowerCase()}`);
+        this.status.append(mWrap);
         const ab = abilityOf(s, id);
         const role = def.role ? ABILITY_BY_ROLE[def.role] : undefined;
         if (ab) {

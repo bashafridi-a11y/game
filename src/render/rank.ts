@@ -137,3 +137,23 @@ export function techIcon(stat: TechStat | 'refit', level: number, size = 30): HT
   }
   return c;
 }
+
+/** A small fluttering white flag over a routing unit (pole foot at x, y). */
+export function drawRoutFlag(ctx: CanvasRenderingContext2D, x: number, y: number, timeMs: number): void {
+  const w = Math.sin(timeMs / 110) * 1.2;
+  ctx.save();
+  ctx.fillStyle = '#140c06';
+  ctx.fillRect(x - 0.5, y - 13, 2, 13);
+  ctx.beginPath();
+  ctx.moveTo(x + 1, y - 13);
+  ctx.quadraticCurveTo(x + 5, y - 14 + w, x + 9, y - 12 + w);
+  ctx.lineTo(x + 9, y - 7 + w);
+  ctx.quadraticCurveTo(x + 5, y - 9 + w, x + 1, y - 8);
+  ctx.closePath();
+  ctx.fillStyle = '#f4f0e6';
+  ctx.strokeStyle = '#140c06';
+  ctx.lineWidth = 1;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}

@@ -1,5 +1,5 @@
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
-import { ABILITY_BY_ROLE, ABILITY_RANK, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
+import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
 import type { EntityId, GameState, Player } from './state';
 
 /**
@@ -46,7 +46,8 @@ export function damageFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
   if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction);
-  return damageOf(kind, unitEra(pl, kind), pl.faction) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage);
+  const shaken = (s.c.vet[id]?.morale ?? 100) < MORALE.waver ? MORALE.waverDamage : 1;
+  return damageOf(kind, unitEra(pl, kind), pl.faction) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
 }
 
 /** Attack reach in tiles (ranged lines can research more; melee never changes). */
@@ -54,6 +55,11 @@ export function rangeFor(s: GameState, id: EntityId): number {
   const pl = owner(s, id);
   const base = kindDef(s.c.kind[id], pl.faction).attack?.range ?? 0;
   return base >= 2 ? base + techBonus(pl, s.c.kind[id], 'range') : base;
+}
+
+/** Is the unit fleeing after its morale broke? */
+export function routing(s: GameState, id: EntityId): boolean {
+  return (s.c.vet[id]?.rout ?? 0) > 0;
 }
 
 /** The battle move a unit has learned (from ABILITY_RANK on), if any. */

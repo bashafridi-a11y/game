@@ -38,7 +38,7 @@ import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, type EntityKind } from '../entities/types';
 import { maxHpFor, unitEra } from '../engine/stats';
-import { drawRankBadge } from '../render/rank';
+import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import type { Camera } from '../render/camera';
 import type { ShotStyle } from '../render/effects';
 import { Effects3D } from './effects3d';
@@ -346,7 +346,7 @@ export class Renderer3D {
 
     const dt = Math.min(0.1, dtMs / 1000);
     const shots3: Parameters<Effects3D['projectiles']>[0] = [];
-    const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean }> = [];
+    const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean }> = [];
     const alive = new Set<EntityId>();
 
     for (const id of s.entities) {
@@ -363,6 +363,7 @@ export class Renderer3D {
       const rank = s.c.vet[id]?.rank ?? 0;
       // A battle move in use makes the badge flare.
       const flare = !!s.c.vet[id] && (s.c.vet[id].active > 0 || s.tick - s.c.vet[id].used < 15);
+      const fleeing = (s.c.vet[id]?.rout ?? 0) > 0;
       const sel = selected.has(id);
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
@@ -545,10 +546,10 @@ export class Renderer3D {
       }
       e.ring.visible = sel;
       const carry = w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined;
-      if (sel || hpRatio < 1 || carry || rank) {
+      if (sel || hpRatio < 1 || carry || rank || fleeing) {
         const top = project(ix, e.height + 0.1, iz);
         const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
-        bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare });
+        bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing });
       }
     }
 
@@ -694,7 +695,7 @@ export class Renderer3D {
     hover: { x: number; y: number } | null,
     overlay: OverlayState,
     vis: Vis,
-    bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean }>,
+    bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean }>,
   ): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = this.ctx;
@@ -747,6 +748,7 @@ export class Renderer3D {
         b.fillRect(bx, by, Math.max(1, Math.round(d.w * d.hp)), 2);
       }
       if (d.rank) drawRankBadge(b, bx - 6, by + 1, d.rank, 1.3, d.flare);
+      if (d.fleeing) drawRoutFlag(b, bx + d.w / 2, by - 3, this.time);
       if (d.carry) {
         b.fillStyle = '#1a1410';
         b.fillRect(bx + d.w + 2, by - 2, 5, 5);

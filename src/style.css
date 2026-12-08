@@ -235,3 +235,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .menu-card-name { font-family: var(--hud-font); color: #f1dea8; }
 
 .res { white-space: nowrap; flex-shrink: 0; }
+
+/* Morale bar (unit status). */
+.progress.morale-steady .progress-fill { background: linear-gradient(#6ab0f0, #2f6fd6); }
+.progress.morale-wavering .progress-fill { background: linear-gradient(#f0c050, #c08020); }
+.progress.morale-routing .progress-fill { background: linear-gradient(#f07050, #b02a1a); }
+/* Unit status can hold rank, morale and move rows: keep them compact. */
+.status .progress + .progress { margin-top: 4px; }
+.status { overflow-y: auto; }

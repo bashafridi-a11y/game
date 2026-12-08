@@ -132,6 +132,12 @@ export interface Veteran {
   active: number;
   /** Tick the move was last used (for effects). */
   used: number;
+  /** Morale 0..100 (see MORALE). */
+  morale: number;
+  /** Ticks left fleeing after breaking (0 = holding). */
+  rout: number;
+  /** Tick the unit was last hit. */
+  hitAt: number;
 }
 
 export interface AiState {
@@ -209,7 +215,7 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
   s.c.owner[id] = owner;
   s.c.position[id] = { x, y };
   const def = KINDS[kind];
-  if (!def.isBuilding && earnsXp(kind)) s.c.vet[id] = { xp: 0, rank: 0, cd: 0, active: 0, used: -999 };
+  if (!def.isBuilding && earnsXp(kind)) s.c.vet[id] = { xp: 0, rank: 0, cd: 0, active: 0, used: -999, morale: 100, rout: 0, hitAt: -999 };
   s.c.health[id] = maxHpFor(s, id);
   if (def.isBuilding) setOccupancy(s, id, id);
   if (def.trains) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
