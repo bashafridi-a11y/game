@@ -14,6 +14,7 @@ import { Placement } from './ui/placement';
 import { installOrders } from './ui/orders';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
+import { installAudio } from './audio';
 
 import { FACTIONS } from './entities/factions';
 import { showFactionMenu } from './ui/menu';
@@ -56,6 +57,7 @@ const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
 minimap.vis = vis;
 selection.isVisible = vis.canSee;
+const audio = installAudio({ state, cam, commands, selected: selection.selected, player: LOCAL_PLAYER, canvas, canSee: vis.canSee, tileVisible: (x, y) => vis.tile(x, y) === 2 });
 hud.onAttackMove = () => {
   selection.override = {
     click: (wx, wy) => {
@@ -133,6 +135,7 @@ startLoop({
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };
       if (hover.x < 0 || hover.y < 0 || hover.x >= state.map.width || hover.y >= state.map.height || vis.tile(hover.x, hover.y) === 0) hover = null;
     }
+    audio.update();
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     minimapTimer += dt;
     if (minimapTimer > 100) {
@@ -153,4 +156,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, audio };
