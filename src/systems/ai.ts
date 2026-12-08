@@ -7,6 +7,7 @@ import { ERAS } from '../entities/eras';
 import { ARMY_KINDS, KINDS, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost } from './production';
+import { isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
 import { applyCommand } from './commands';
 
 /**
@@ -215,6 +216,27 @@ function think(s: GameState, p: number): void {
     return opts;
   };
   const producers = mine(s, p).filter((id) => ['barracks', 'factory', 'airfield'].includes(s.c.kind[id]));
+
+  // --- Upgrades: refit outdated lines right away; buy stat upgrades for lines
+  // in use when there is money to spare. One research per building at a time.
+  const inUse = new Set(army.map((id) => lineOf(s.c.kind[id])?.id));
+  for (const b of producers) {
+    const pr = s.c.production[b];
+    if (s.c.construction[b] !== undefined || pr.queue.length >= 2 || pr.queue.some((q) => isResearch(q))) continue;
+    const kinds = roster(b);
+    const options = researchAt(s.c.kind[b]).filter((it) => {
+      const r = parseResearch(it);
+      return (inUse.has(r.line.id) || r.line.kinds.some((k) => kinds.includes(k))) && !blockReason(s, b, it);
+    });
+    const refit = options.find((it) => it.startsWith('refit.'));
+    const techs = options.filter((it) => !it.startsWith('refit.'));
+    let pick = refit;
+    if (!pick && !saving && army.length >= 5 && techs.length) pick = techs[(ai.thinkCount + b) % techs.length];
+    if (!pick) continue;
+    const cost = itemCost(s, b, pick)!;
+    const reserve = refit ? 50 : 200;
+    if (res.food - (cost.food ?? 0) >= reserve && res.gold - (cost.gold ?? 0) >= (refit ? 0 : 60)) issue(s, { type: 'train', player: p, ids: [b], item: pick });
+  }
   for (const b of producers) {
     if (saving) break;
     if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= 2 || popQ >= pop.max - 1 || army.length >= 45) continue;

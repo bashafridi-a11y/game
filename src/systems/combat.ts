@@ -1,9 +1,13 @@
 import { SIM_DT, alive, defOf, removeEntity, say, type EntityId, type GameState } from '../engine/state';
 import { distToEntity, distToRect } from '../engine/world';
-import { COUNTERS, KINDS, STRIKE, damageOf, maxHpOf } from '../entities/types';
+import { COUNTERS, KINDS, STRIKE } from '../entities/types';
+import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
+import { abilityOf, armourFor, cooldownTicks, damageFor, keepHealthRatio, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { orderPath } from './movement';
+import { moraleOnDeath, shake } from './morale';
+import { MORALE } from '../entities/upgrades';
 
 /** Units are discs of this radius when measuring melee reach. */
 const BODY = 0.3;
@@ -60,15 +64,78 @@ export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
   return true;
 }
 
-/** Damage `a` deals to `b` per hit, with era scaling, counters and building bonuses. */
+/**
+ * Damage `a` deals to `b` per hit: era scaling, upgrades and rank of the
+ * attacker, counters, building bonuses, then the target's armour.
+ */
 export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
-  const pa = s.players[s.c.owner[a]];
   const da = defOf(s, a);
   const db = defOf(s, b);
-  let dmg = damageOf(s.c.kind[a], pa.era, pa.faction);
+  let dmg = damageFor(s, a);
   if (db.isBuilding) dmg *= da.vsBuildings ?? (da.role === 'archer' ? 0.5 : 1);
   else if (da.role && db.role) dmg *= COUNTERS[da.role]?.[db.role] ?? 1;
-  return dmg;
+  return dmg * (1 - armourFor(s, b));
+}
+
+/** Add experience; promotes (keeping the health ratio) when a threshold is crossed. */
+export function gainXp(s: GameState, id: EntityId, amount: number): void {
+  const v = s.c.vet[id];
+  if (!v || amount <= 0) return;
+  v.xp += amount;
+  const r = rankForXp(v.xp);
+  if (r <= v.rank) return;
+  keepHealthRatio(s, [id], () => (v.rank = r));
+  if (r === MAX_RANK) {
+    const pl = s.players[s.c.owner[id]];
+    const kind = s.c.kind[id];
+    say(s, -1, pl.id, `A ${eraName(kind, unitEra(pl, kind), KINDS[kind].name)} has become ${RANKS[r].name}!`);
+  }
+}
+
+/** Is this unit's battle move `ab` learned and recharged? */
+function moveReady(s: GameState, id: EntityId, ab: AbilityId): boolean {
+  const v = s.c.vet[id];
+  return !!v && v.cd <= 0 && abilityOf(s, id) === ab;
+}
+
+/** Use the unit's battle move: start its recharge and any lasting effect. */
+export function useMove(s: GameState, id: EntityId, ab: AbilityId): void {
+  const v = s.c.vet[id];
+  const def = ABILITIES[ab];
+  v.cd = Math.round(def.cooldown * 20 * (v.rank >= MAX_RANK ? TOP_RANK_RECHARGE : 1));
+  v.active = Math.round(def.duration * 20);
+  v.used = s.tick;
+}
+
+/** Enemies (other than `target`) within `radius` of the target, nearest first. */
+function besides(s: GameState, attacker: EntityId, target: EntityId, radius: number): EntityId[] {
+  const tp = s.c.position[target];
+  return s.entities
+    .filter((o) => o !== target && isEnemy(s, attacker, o) && !KINDS[s.c.kind[o]].isBuilding && canHit(s, attacker, o))
+    .map((o) => [o, Math.hypot(s.c.position[o].x - tp.x, s.c.position[o].y - tp.y)] as const)
+    .filter(([, d]) => d <= radius)
+    .sort((a, b) => a[1] - b[1] || a[0] - b[0])
+    .map(([o]) => o);
+}
+
+/** One attack from `id` on `target`, including offensive battle moves. */
+function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
+  let dmg = hitDamage(s, id, target);
+  if (moveReady(s, id, 'charge')) {
+    useMove(s, id, 'charge');
+    dmg *= 2;
+  }
+  const extra = moveReady(s, id, 'volley') ? besides(s, id, target, 1.5).slice(0, 2) : moveReady(s, id, 'bombard') ? besides(s, id, target, 1.2) : [];
+  if (extra.length) useMove(s, id, abilityOf(s, id)!);
+  const splash = abilityOf(s, id) === 'bombard' ? 0.6 : 1;
+  damage(s, id, target, dmg);
+  for (const o of extra) if (alive(s, o) && alive(s, id)) damage(s, id, o, hitDamage(s, id, o) * splash);
+}
+
+/** What an entity is worth as a foe, in "equal units" (its population; buildings 1, workers 0.5). */
+function worth(s: GameState, id: EntityId): number {
+  const d = KINDS[s.c.kind[id]];
+  return d.isBuilding ? 1 : s.c.kind[id] === 'worker' ? 0.5 : d.pop;
 }
 
 /** Closest enemy within `radius` (edge distance). Units are preferred over buildings. */
@@ -115,12 +182,29 @@ export function kill(s: GameState, target: EntityId): void {
 }
 
 export function damage(s: GameState, attacker: EntityId, target: EntityId, amount: number): void {
+  const before = s.c.health[target];
   s.c.health[target] -= amount;
-  if (s.c.health[target] <= 0) {
+  const dead = s.c.health[target] <= 0;
+  if (attacker && alive(s, attacker) && s.c.vet[attacker]) {
+    const share = Math.min(amount, Math.max(0, before)) / maxHpFor(s, target);
+    gainXp(s, attacker, worth(s, target) * (share + (dead ? XP.killBonus : 0)));
+    if (dead && !KINDS[s.c.kind[target]].isBuilding) shake(s, attacker, -MORALE.kill);
+  }
+  if (dead) {
+    moraleOnDeath(s, target);
     kill(s, target);
     return;
   }
   if (!attacker) return;
+  if (s.c.vet[target]) {
+    gainXp(s, target, (XP.taken * amount) / maxHpFor(s, target));
+    s.c.vet[target].hitAt = s.tick;
+    // Defensive moves kick in when badly hurt.
+    const ab = abilityOf(s, target);
+    if ((ab === 'shieldWall' || ab === 'overdrive') && moveReady(s, target, ab) && s.c.health[target] < 0.6 * maxHpFor(s, target)) useMove(s, target, ab);
+    shake(s, target, (MORALE.perDamage * amount) / maxHpFor(s, target));
+    if (s.c.vet[target].rout) return; // broke and ran: no retaliation
+  }
   // Retaliate if idle (and not a worker busy with a job).
   const cb = s.c.combat[target];
   const w = s.c.worker[target];
@@ -146,17 +230,24 @@ export function combatSystem(s: GameState): void {
     if (!alive(s, id)) continue;
     const cb = s.c.combat[id];
     const def = defOf(s, id);
-    // Regeneration (heroes, berserkers).
-    if (def.regen && s.c.construction[id] === undefined) {
-      const owner = s.players[s.c.owner[id]];
-      s.c.health[id] = Math.min(maxHpOf(s.c.kind[id], owner.era, owner.faction), s.c.health[id] + def.regen * SIM_DT);
+    // Regeneration (heroes, berserkers, Storied veterans).
+    const vetRegen = RANKS[s.c.vet[id]?.rank ?? 0].regen;
+    if ((def.regen || vetRegen) && s.c.construction[id] === undefined) {
+      const max = maxHpFor(s, id);
+      if (s.c.health[id] < max) s.c.health[id] = Math.min(max, s.c.health[id] + ((def.regen ?? 0) + vetRegen * max) * SIM_DT);
+    }
+    const vet = s.c.vet[id];
+    if (vet) {
+      if (vet.cd > 0) vet.cd--;
+      if (vet.active > 0) vet.active--;
+      if (vet.rout > 0) continue; // fleeing: no fighting or healing
     }
     if (!cb) continue;
     if (def.heal) {
       healer(s, id, def.heal, def.attack!.range, def.sight);
       continue;
     }
-    const atk = def.attack!;
+    const reach = rangeFor(s, id);
     const mobile = def.speed > 0;
     if (cb.cooldown > 0) cb.cooldown--;
     if (s.c.construction[id] !== undefined) continue;
@@ -171,7 +262,7 @@ export function combatSystem(s: GameState): void {
     // Look for trouble.
     if (!cb.target && !cb.passive && !busyWorker && (s.tick + id) % SCAN_EVERY === 0) {
       const idleOrAm = !s.c.mover[id] || cb.amX >= 0;
-      if (!mobile) cb.target = scan(s, id, atk.range);
+      if (!mobile) cb.target = scan(s, id, reach);
       else if (idleOrAm && !w) cb.target = scan(s, id, def.sight);
       else if (w && !s.c.mover[id]) cb.target = scan(s, id, 1.2); // workers only defend themselves up close
     }
@@ -189,16 +280,16 @@ export function combatSystem(s: GameState): void {
     }
     const target = cb.target;
     const d = gap(s, id, target);
-    if (d <= atk.range) {
+    if (d <= reach) {
       if (mobile) delete s.c.mover[id];
       if (cb.cooldown <= 0) {
-        cb.cooldown = Math.round(atk.cooldown * 20);
+        cb.cooldown = cooldownTicks(s, id);
         const tp = s.c.position[target];
         const td = KINDS[s.c.kind[target]];
         cb.lastShot = s.tick;
         cb.shotX = tp.x + (td.isBuilding ? td.size / 2 : 0);
         cb.shotY = tp.y + (td.isBuilding ? td.size / 2 : 0);
-        damage(s, id, target, hitDamage(s, id, target));
+        attackOnce(s, id, target);
         if (!alive(s, target)) cb.target = 0;
       }
       continue;
@@ -229,7 +320,7 @@ function healer(s: GameState, id: EntityId, rate: number, range: number, sight: 
   let bestNeed = 0;
   for (const other of s.entities) {
     if (other === id || s.c.owner[other] !== owner.id || KINDS[s.c.kind[other]].isBuilding) continue;
-    const need = maxHpOf(s.c.kind[other], owner.era, owner.faction) - s.c.health[other];
+    const need = maxHpFor(s, other) - s.c.health[other];
     if (need <= 0.5) continue;
     const o = s.c.position[other];
     const d = Math.hypot(o.x - p.x, o.y - p.y);
@@ -241,11 +332,27 @@ function healer(s: GameState, id: EntityId, rate: number, range: number, sight: 
     }
   }
   if (!best) return;
+  if (moveReady(s, id, 'triage')) {
+    useMove(s, id, 'triage');
+    for (const ally of s.entities) {
+      if (s.c.owner[ally] !== owner.id || KINDS[s.c.kind[ally]].isBuilding) continue;
+      const a = s.c.position[ally];
+      if (Math.hypot(a.x - p.x, a.y - p.y) > 3) continue;
+      const max = maxHpFor(s, ally);
+      const healed = Math.min(max - s.c.health[ally], max * 0.25);
+      if (healed > 0) {
+        s.c.health[ally] += healed;
+        gainXp(s, id, (XP.healed * healed) / max);
+      }
+    }
+  }
   const o = s.c.position[best];
   if (Math.hypot(o.x - p.x, o.y - p.y) <= range) {
     if (!s.c.combat[id].passive) delete s.c.mover[id];
-    const max = maxHpOf(s.c.kind[best], owner.era, owner.faction);
-    s.c.health[best] = Math.min(max, s.c.health[best] + rate * SIM_DT);
+    const max = maxHpFor(s, best);
+    const healed = Math.min(max - s.c.health[best], rate * SIM_DT);
+    s.c.health[best] += healed;
+    gainXp(s, id, (XP.healed * healed) / max);
     const cb = s.c.combat[id];
     if (s.tick - cb.lastShot > 20) {
       cb.lastShot = s.tick;

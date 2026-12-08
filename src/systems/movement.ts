@@ -1,6 +1,7 @@
+import { speedFor } from '../engine/stats';
 import { idx, inBounds, isPassable } from '../engine/map';
 import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
-import { SIM_DT, defOf, type EntityId, type GameState } from '../engine/state';
+import { SIM_DT, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 
 const ARRIVE_EPS = 0.06;
@@ -81,7 +82,7 @@ export function movementSystem(s: GameState): void {
     const mv = s.c.mover[id];
     if (!mv) continue;
     const p = s.c.position[id];
-    let budget = defOf(s, id).speed * SIM_DT;
+    let budget = speedFor(s, id) * SIM_DT;
     const flies = !!KINDS[s.c.kind[id]].flying;
     while (budget > 0 && mv.path.length) {
       const tx = mv.path[0];

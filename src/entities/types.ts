@@ -1,4 +1,5 @@
 import type { Resources } from '../engine/state';
+import type { ResearchItem } from './upgrades';
 
 /**
  * Entity kinds and their static stats. Data only, no behaviour.
@@ -8,7 +9,8 @@ import type { Resources } from '../engine/state';
 export type EntityKind =
   | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero';
-export type ProductionItem = EntityKind | 'advance' | 'strike';
+/** What a building can queue: units, era advancement, strikes and research (see upgrades.ts). */
+export type ProductionItem = EntityKind | 'advance' | 'strike' | ResearchItem;
 
 export interface AttackDef {
   damage: number;

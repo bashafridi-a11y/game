@@ -41,7 +41,8 @@ function clearOrders(s: GameState, id: EntityId): void {
 
 /** Apply one player command. Ignores orders for entities the player doesn't own. */
 export function applyCommand(s: GameState, cmd: Command): void {
-  const owned = cmd.ids.filter((id) => s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined);
+  // Routing units ignore orders until they rally.
+  const owned = cmd.ids.filter((id) => s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && !(s.c.vet[id]?.rout > 0));
   const player = s.players[cmd.player];
   switch (cmd.type) {
     case 'move':

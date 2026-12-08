@@ -3,7 +3,8 @@ import { ResourceKind, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
-import { KINDS, STRIKE, maxHpOf, type EntityKind } from '../entities/types';
+import { KINDS, STRIKE, type EntityKind } from '../entities/types';
+import { maxHpFor, unitEra } from '../engine/stats';
 import { buildingSprite, finishBuilding, footprintSprite, type BuildingArt } from './buildings';
 import { bakeGround, drawWaterGlints, type Ground } from './ground';
 import { SoftFog } from './fog';
@@ -211,7 +212,7 @@ export class Renderer {
       const kind = s.c.kind[id];
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
-      const era = s.players[s.c.owner[id]].era;
+      const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
       if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = kind === 'siege' ? 12 : era >= 4 && kind !== 'capital' ? 3 : 6;
@@ -231,7 +232,7 @@ export class Renderer {
       const owner = s.players[s.c.owner[id]];
       const def = KINDS[kind];
       const style = eraStyle(owner.era);
-      const maxHp = maxHpOf(kind, owner.era, owner.faction);
+      const maxHp = maxHpFor(s, id);
       const hpRatio = s.c.health[id] / maxHp;
       if (def.isBuilding) {
         const sp = this.buildingArt(kind, style, owner.color);
@@ -294,7 +295,7 @@ export class Renderer {
             tool = rk === ResourceKind.Tree ? 'axe' : rk === ResourceKind.Gold || rk === ResourceKind.Stone ? 'pick' : 'basket';
           }
         }
-        const look = { kind, era: owner.era, faction: owner.faction, color: owner.color, tool };
+        const look = { kind, era, faction: owner.faction, color: owner.color, tool };
         const flick = kind === 'aircraft' ? Math.floor(this.time / 60) % 2 : 0;
         const key = `f|${lookKey(look)}|${owner.color}|${anim}|${frame}|${face}|${flick}`;
         const sp = this.cached(key, () => {

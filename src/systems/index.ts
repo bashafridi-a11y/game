@@ -5,6 +5,7 @@ import { combatSystem, strikeSystem } from './combat';
 import { commandSystem } from './commands';
 import { economySystem } from './economy';
 import { fogSystem } from './fog';
+import { moraleSystem } from './morale';
 import { movementSystem } from './movement';
 import { productionSystem } from './production';
 import { victorySystem } from './victory';
@@ -25,6 +26,7 @@ export const SYSTEMS: System[] = [
   (s) => productionSystem(s),
   (s) => combatSystem(s),
   (s) => strikeSystem(s),
+  (s) => moraleSystem(s),
   (s) => movementSystem(s),
   (s) => fogSystem(s),
   (s) => victorySystem(s),
