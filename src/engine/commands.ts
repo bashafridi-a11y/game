@@ -7,7 +7,7 @@ import type { EntityId } from './state';
  * sim deterministic (and later, replayable / lockstep-networkable).
  */
 export type Command =
-  | { type: 'move'; player: number; ids: EntityId[]; x: number; y: number }
+  | { type: 'move'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean }
   | { type: 'stop'; player: number; ids: EntityId[] }
   | { type: 'gather'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'build'; player: number; ids: EntityId[]; kind: EntityKind; x: number; y: number }
@@ -16,7 +16,7 @@ export type Command =
   | { type: 'cancel'; player: number; ids: EntityId[] }
   | { type: 'rally'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'attack'; player: number; ids: EntityId[]; target: EntityId }
-  | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number }
+  | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean }
   | { type: 'strike'; player: number; ids: EntityId[]; x: number; y: number };
 
 export class CommandQueue {

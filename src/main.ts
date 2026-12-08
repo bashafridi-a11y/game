@@ -17,22 +17,49 @@ import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
 
 import { FACTIONS } from './entities/factions';
-import { showFactionMenu } from './ui/menu';
+import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
+import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './ui/menu';
+import { modalOpen } from './ui/modal';
+import { toggleManual } from './ui/manual';
+import { toggleGameMenu } from './ui/pause';
+import { ControlGroups } from './ui/groups';
+import { Tutorial } from './ui/tutorial';
+import { isKey, settings } from './ui/settings';
+import { isTyping } from './ui/input';
 
 const LOCAL_PLAYER = 0;
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 1337;
 // ?spectate: watch two computer players with the map revealed. ?speed=N: fast-forward.
-// ?faction=ashen|tide|sun|iron skips the start menu.
+// ?faction=ashen|tide|sun|iron skips the start menu (with ?opponent=..., ?difficulty=easy|normal|hard);
+// ?training starts the training mission.
 const spectate = params.has('spectate');
 const preset = params.get('faction');
 installTextures(); // the menu uses the HUD textures too
-const chosen = spectate ? null : FACTIONS.some((f) => f.id === preset) ? preset : await showFactionMenu(document.body);
-// The opponent gets a different faction, picked from the seed.
-const others = FACTIONS.filter((f) => f.id !== chosen);
-const factions: [string, string] | undefined = chosen ? [chosen, others[seed % others.length].id] : undefined;
-const state: GameState = createGame(seed, 64, { ai: [spectate, true], factions });
+const diffParam = DIFFICULTIES.findIndex((d) => d.id === params.get('difficulty'));
+const setup: GameSetup | null = spectate
+  ? null
+  : FACTIONS.some((f) => f.id === preset) || params.has('training')
+    ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY }
+    : await showSetupMenu(document.body);
+try {
+  localStorage.setItem(TRAINED_KEY, '1'); // Training is offered up front only on the first launch
+} catch {
+  /* ignore */
+}
+const training = setup?.mode === 'training';
+const factions: [string, string] | undefined = setup ? [setup.faction, opponentFaction(setup, seed)] : undefined;
+const state: GameState = createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined });
 const commands = new CommandQueue();
+let tutorial: Tutorial | null = null;
+{
+  // The training mission watches the player's orders.
+  const push = commands.push.bind(commands);
+  commands.push = (cmd) => {
+    tutorial?.saw(cmd);
+    push(cmd);
+  };
+}
 
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud')!;
@@ -62,7 +89,7 @@ hud.onAttackMove = () => {
   selection.override = {
     click: (wx, wy) => {
       const army = selection.ownSelected().filter((id) => state.c.combat[id] && !state.c.worker[id]);
-      if (army.length) commands.push({ type: 'attackMove', player: LOCAL_PLAYER, ids: army, x: wx, y: wy });
+      if (army.length) commands.push({ type: 'attackMove', player: LOCAL_PLAYER, ids: army, x: wx, y: wy, formation: settings().formation });
       selection.marker = { x: wx, y: wy, age: 0 };
       selection.override = null;
       canvas.style.cursor = '';
@@ -106,10 +133,33 @@ const resize = () => renderer.resize(cam);
 window.addEventListener('resize', resize);
 resize();
 
+const groups = new ControlGroups(state, selection, cam, LOCAL_PLAYER);
+groups.blocked = modalOpen;
+input.blocked = modalOpen;
+hud.onFilter = (kind, remove) => selection.filterKind(kind, remove);
+const gameMenu = () => toggleGameMenu(tutorial ? [['Skip training', () => tutorial?.end()]] : []);
+hud.onHelp = () => toggleManual();
+hud.onMenu = gameMenu;
+if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
+if (training) tutorial = new Tutorial(state, LOCAL_PLAYER, cam, selected, groups.groups, () => (tutorial = null));
+
 window.addEventListener('keydown', (e) => {
+  if (isTyping(e)) return;
+  if (isKey(e, 'help')) {
+    e.preventDefault();
+    toggleManual();
+    return;
+  }
+  if (isKey(e, 'menu')) {
+    e.preventDefault();
+    gameMenu();
+    return;
+  }
+  if (modalOpen()) return;
   if (e.key === 'Escape') {
     if (selection.override) selection.override.cancel();
-    else selected.clear();
+    else if (selected.size) selected.clear();
+    else gameMenu();
   }
 });
 
@@ -118,6 +168,7 @@ let minimapTimer = 0;
 let bakeTimer = 0;
 startLoop({
   tick() {
+    if (modalOpen()) return; // paused while a window is open
     prev.clear();
     for (const id of state.entities) {
       const p = state.c.position[id];
@@ -125,6 +176,7 @@ startLoop({
     }
     step(state, commands.drain());
     selection.prune();
+    groups.prune();
   },
   render(alpha, dt) {
     lastAlpha = alpha;
@@ -149,6 +201,7 @@ startLoop({
         canvas.style.cursor = cur;
       }
     } else lastCursor = '?';
+    tutorial?.update(performance.now());
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     minimapTimer += dt;
     if (minimapTimer > 100) {
@@ -169,4 +222,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, groups, selection, get tutorial() { return tutorial; } };

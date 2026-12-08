@@ -47,7 +47,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
   switch (cmd.type) {
     case 'move':
       for (const id of owned) clearOrders(s, id);
-      groupMove(s, owned, cmd.x, cmd.y);
+      groupMove(s, owned, cmd.x, cmd.y, !!cmd.formation);
       // Moving units ignore enemies until they arrive.
       for (const id of owned) setPassive(s, id);
       break;
@@ -71,7 +71,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'attackMove': {
       const army = owned.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
       for (const id of army) clearOrders(s, id);
-      groupMove(s, army, cmd.x, cmd.y);
+      groupMove(s, army, cmd.x, cmd.y, !!cmd.formation);
       for (const id of army) orderAttackMove(s, id, cmd.x, cmd.y);
       break;
     }

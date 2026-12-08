@@ -11,6 +11,9 @@ import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
 import { portrait } from './portrait';
 import { ICONS } from './icons';
+import { modalOpen } from './modal';
+import { isTyping } from './input';
+import { keyLabel, keyOf, saveSettings, settings, slotKey } from './settings';
 import type { Minimap } from './minimap';
 import type { Placement } from './placement';
 
@@ -20,15 +23,15 @@ const TERRAIN_NAME: Record<number, string> = {
   [Terrain.Shore]: 'Shoreline',
 };
 /** Train/queue hotkeys by button position (avoids the WASD camera keys and F/H/X/L). */
-const TRAIN_KEYS = ['q', 'e', 'r', 't', 'g', 'z', 'c', 'v'];
-const BUILDS: [EntityKind, string, string][] = [
-  ['house', 'q', '+5 population'],
-  ['storehouse', 'e', 'resource drop-off'],
-  ['barracks', 'r', 'trains soldiers, cavalry and siege'],
-  ['farm', 't', 'becomes crop tiles to harvest for food'],
-  ['factory', 'g', 'builds armoured vehicles'],
-  ['airfield', 'z', 'builds aircraft'],
-  ['silo', 'c', 'charges and launches area strikes'],
+// Bindings live in settings.ts (Controls screen); slotKey(i) is the i-th button's key.
+const BUILDS: [EntityKind, number, string][] = [
+  ['house', 0, '+5 population'],
+  ['storehouse', 1, 'resource drop-off'],
+  ['barracks', 2, 'trains soldiers, cavalry and siege'],
+  ['farm', 3, 'becomes crop tiles to harvest for food'],
+  ['factory', 4, 'builds armoured vehicles'],
+  ['airfield', 5, 'builds aircraft'],
+  ['silo', 6, 'charges and launches area strikes'],
 ];
 const RES_NAME: Record<number, [string, string]> = {
   [ResourceKind.Tree]: ['Forest', 'Wood'],
@@ -39,6 +42,8 @@ const RES_NAME: Record<number, [string, string]> = {
 
 interface Action {
   key: string;
+  /** What the button does (item or kind), for the training mission's highlights. */
+  tag?: string;
   label: string;
   cost?: Partial<Resources>;
   hint: string;
@@ -55,6 +60,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 }
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV'];
+
+const portraitCache = new Map<string, string>();
+function portraitUrl(kind: EntityKind, era: number, faction: string, color: string): string {
+  const key = `${kind}|${era}|${faction}|${color}`;
+  let url = portraitCache.get(key);
+  if (!url) {
+    url = portrait(kind, era, faction, color, 30).toDataURL();
+    portraitCache.set(key, url);
+  }
+  return url;
+}
 
 function costText(c: Partial<Resources>): string {
   return (['food', 'wood', 'gold', 'stone'] as const)
@@ -94,6 +110,10 @@ export class Hud {
   private armoryFor = 0;
   /** Starts attack-move targeting (wired by main). */
   onAttackMove: (() => void) | null = null;
+  /** Unit panel filter: keep only (or with remove, drop) one kind from the selection. */
+  onFilter: ((kind: string, remove: boolean) => void) | null = null;
+  onHelp: (() => void) | null = null;
+  onMenu: (() => void) | null = null;
   /** Starts strike targeting for the selected silo (wired by main). */
   onStrike: (() => void) | null = null;
 
@@ -118,7 +138,15 @@ export class Hud {
       this.res[k] = v;
     });
     const title = el('div', 'game-title', 'EPOCHS');
-    top.append(resWrap, this.era, title, this.clock);
+    const help = el('button', 'top-btn', 'Help');
+    help.title = `User manual (${keyLabel(keyOf('help'))})`;
+    help.dataset.tag = 'help';
+    help.addEventListener('click', () => this.onHelp?.());
+    const menu = el('button', 'top-btn', 'Menu');
+    menu.title = `Pause, controls and options (${keyLabel(keyOf('menu'))})`;
+    menu.dataset.tag = 'menu';
+    menu.addEventListener('click', () => this.onMenu?.());
+    top.append(resWrap, this.era, title, this.clock, help, menu);
 
     const bottom = el('div', 'hud-bottom');
     const left = el('div', 'panel panel-actions');
@@ -134,7 +162,7 @@ export class Hud {
     root.append(top, bottom, this.banner, this.feed);
 
     window.addEventListener('keydown', (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || modalOpen() || isTyping(e)) return;
       const a = this.current.find((x) => x.key === e.key.toLowerCase());
       if (a && a.enabled) {
         e.preventDefault();
@@ -161,7 +189,7 @@ export class Hud {
     this.updateFeed(s);
     const sel = selected.filter((id) => s.c.kind[id] !== undefined);
     const actions = this.buildActions(s, sel);
-    const actionKey = actions.map((a) => `${a.label}:${a.enabled}`).join('|') + `|${this.placement.kind}`;
+    const actionKey = actions.map((a) => `${a.label}:${a.key}:${a.enabled}`).join('|') + `|${this.placement.kind}`;
     this.current = actions;
     if (actionKey !== this.lastActionKey) {
       this.lastActionKey = actionKey;
@@ -201,6 +229,7 @@ export class Hud {
       else if (item === 'healer') blurb = ' · Heals nearby wounded units';
       return {
         key,
+        tag: item,
         label,
         cost,
         hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' ? label : `Train ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
@@ -222,10 +251,11 @@ export class Hud {
       const line = lines[this.armory];
       this.actionsTitle.textContent = `Upgrades · ${line.name} line`;
       const items: ResearchItem[] = [...line.stats.map((st) => `${line.id}.${st}` as ResearchItem), `refit.${line.id}`];
-      items.forEach((it, i) => out.push(train(first, it, TRAIN_KEYS[i])));
+      items.forEach((it, i) => out.push(train(first, it, slotKey(i))));
       const nextLine = lines[this.armory + 1];
       out.push({
-        key: 'b',
+        key: keyOf('upgrades'),
+        tag: 'upgrades',
         label: nextLine ? `${nextLine.name} ▸` : 'Training',
         hint: nextLine ? `Show ${nextLine.name} line upgrades` : 'Back to training',
         enabled: true,
@@ -239,18 +269,19 @@ export class Hud {
     if (def.trains) {
       def.trains
         .filter((item) => item === 'advance' || item === 'strike' || unlocked(item as EntityKind, pl.era + 1))
-        .forEach((item, i) => out.push(train(first, item, TRAIN_KEYS[i])));
+        .forEach((item, i) => out.push(train(first, item, slotKey(i))));
       if (kind === 'silo') {
         const ready = s.c.production[first]?.ready ?? 0;
         out.push({
-          key: 'l', label: `Launch strike (${ready})`, hint: 'Pick a target anywhere on the map. Impact after a 3 second warning.', enabled: ready > 0,
+          key: keyOf('strike'), tag: 'strike', label: `Launch strike (${ready})`, hint: 'Pick a target anywhere on the map. Impact after a 3 second warning.', enabled: ready > 0,
           run: () => this.onStrike?.(),
         });
       }
       if (lines.length && own.length === 1) {
         const refits = lines.filter((l) => unitEra(pl, l.kinds[0]) < pl.era);
         out.push({
-          key: 'b',
+          key: keyOf('upgrades'),
+          tag: 'upgrades',
           label: refits.length ? 'Upgrades ★' : 'Upgrades',
           hint: `Research attack, armour, vitality and range for ${lines.map((l) => l.name).join(', ')} units, or refit a line to the ${ERAS[pl.era].name}${refits.length ? ` (refit ready: ${refits.map((l) => l.name).join(', ')})` : ''}`,
           enabled: true,
@@ -262,15 +293,17 @@ export class Hud {
         });
       }
       if (s.c.production[first]?.queue.length)
-        out.push({ key: 'x', label: 'Cancel last', hint: 'Cancel the last queued item (full refund)', enabled: true, run: () => this.cmds.push({ type: 'cancel', player: this.player, ids: [first] }) });
+        out.push({ key: keyOf('cancel'), tag: 'cancel', label: 'Cancel last', hint: 'Cancel the last queued item (full refund)', enabled: true, run: () => this.cmds.push({ type: 'cancel', player: this.player, ids: [first] }) });
     }
     if (own.some((id) => s.c.worker[id])) {
-      for (const [k, key, what] of BUILDS) {
+      for (const [k, slot, what] of BUILDS) {
+        const key = slotKey(slot);
         if (!unlocked(k, pl.era)) continue;
         const name = displayName(k, pl.era, pl.faction);
         const cost = costOf(k, pl.faction);
         out.push({
           key,
+          tag: k,
           label: name,
           cost,
           hint: `Build ${name}: ${costText(cost)} · ${what}`,
@@ -281,9 +314,20 @@ export class Hud {
       }
     }
     if (own.some((id) => s.c.combat[id] && kindDef(s.c.kind[id], pl.faction).speed > 0 && !s.c.worker[id]))
-      out.push({ key: 'f', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
+      out.push({ key: keyOf('attackMove'), tag: 'attackMove', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
+    if (own.filter((id) => KINDS[s.c.kind[id]].speed > 0 && !s.c.worker[id]).length > 1) {
+      const on = settings().formation;
+      out.push({
+        key: keyOf('formation'), tag: 'formation', label: on ? 'Formation ✓' : 'Formation', enabled: true,
+        hint: on ? 'Formation march is on: groups move in ranks (melee in front) at the pace of their slowest unit. Click to turn off.' : 'Formation march is off: units move at their own speed. Click to march in ranks at the slowest unit\'s pace.',
+        run: () => {
+          saveSettings({ ...settings(), formation: !on });
+          this.lastActionKey = '';
+        },
+      });
+    }
     if (own.some((id) => KINDS[s.c.kind[id]].speed > 0))
-      out.push({ key: 'h', label: 'Stop', hint: 'Stop current orders', enabled: true, run: () => this.cmds.push({ type: 'stop', player: this.player, ids: own }) });
+      out.push({ key: keyOf('stop'), tag: 'stop', label: 'Stop', hint: 'Stop current orders', enabled: true, run: () => this.cmds.push({ type: 'stop', player: this.player, ids: own }) });
     return out;
   }
 
@@ -335,9 +379,10 @@ export class Hud {
           b.append(img);
           b.classList.add('has-icon');
         }
-        b.append(el('span', 'cmd-label', a.label), el('span', 'cmd-key', a.key.toUpperCase()));
+        b.append(el('span', 'cmd-label', a.label), el('span', 'cmd-key', keyLabel(a.key)));
         if (a.cost) b.append(el('span', 'cmd-cost', shortCost(a.cost)));
         b.title = a.hint;
+        if (a.tag) b.dataset.tag = a.tag;
         b.disabled = !a.enabled;
         b.addEventListener('click', () => a.enabled && a.run());
         if (this.placement.kind && a.label === displayName(this.placement.kind, this.lastPl.era, this.lastPl.faction)) b.classList.add('active');
@@ -424,14 +469,34 @@ export class Hud {
       return;
     }
     if (selected.length > 1) {
-      const counts = new Map<string, number>();
+      // One button per kind: click keeps only that kind, Shift-click removes it.
+      const counts = new Map<string, { n: number; id: EntityId }>();
       for (const id of selected) {
-        const o = s.players[s.c.owner[id]];
-        const n = displayName(s.c.kind[id], unitEra(o, s.c.kind[id]), o.faction);
-        counts.set(n, (counts.get(n) ?? 0) + 1);
+        const k = s.c.kind[id];
+        const c = counts.get(k);
+        if (c) c.n++;
+        else counts.set(k, { n: 1, id });
       }
       this.status.append(el('div', 'status-name', `${selected.length} selected`));
-      this.status.append(el('div', 'status-stats', [...counts].map(([n, c]) => `${c} × ${n}`).join('   ·   ')));
+      const row = el('div', 'sel-kinds');
+      for (const [k, { n, id }] of counts) {
+        const o = s.players[s.c.owner[id]];
+        const era = KINDS[k as EntityKind].isBuilding ? o.era : unitEra(o, k as EntityKind);
+        const name = displayName(k as EntityKind, era, o.faction);
+        const btn = el('button', 'sel-kind');
+        btn.dataset.kind = k;
+        btn.title = `${name}: click to keep only these, Shift-click to drop them`;
+        const img = el('img');
+        img.src = portraitUrl(k as EntityKind, era, o.faction, o.color);
+        img.alt = '';
+        btn.append(img, el('span', 'sel-kind-n', String(n)), el('span', 'sel-kind-name', name));
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          this.onFilter?.(k, e.shiftKey);
+        });
+        row.append(btn);
+      }
+      this.status.append(row);
       return;
     }
     if (hover && inBounds(s.map, hover.x, hover.y)) {

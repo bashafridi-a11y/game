@@ -1,6 +1,6 @@
 import { HALF_H, HALF_W, screenToWorld, worldToScreen, type Vec2 } from '../engine/iso';
 
-export const MIN_ZOOM = 0.5;
+export const MIN_ZOOM = 0.45;
 export const MAX_ZOOM = 3;
 
 /**

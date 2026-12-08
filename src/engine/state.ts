@@ -2,6 +2,7 @@ import type { EntityKind, ProductionItem } from '../entities/types';
 import { KINDS, kindDef } from '../entities/types';
 import { earnsXp, isResearch } from '../entities/upgrades';
 import { maxHpFor } from './stats';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
 import { FACTIONS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
 import { generateMap, idx, inBounds, type StartSpot, type TileMap } from './map';
@@ -69,6 +70,8 @@ export interface Mover {
   goalY: number;
   /** Tick at which to recompute the path if blocked. */
   stuckTicks: number;
+  /** March speed cap (tiles/s) while moving in formation: the group's slowest unit. */
+  cap?: number;
 }
 
 export type ResourceName = 'wood' | 'food' | 'gold' | 'stone';
@@ -149,6 +152,11 @@ export interface AiState {
   lastGrumble: number;
   /** Has the commander introduced themselves. */
   greeted: boolean;
+  /** Difficulty index into DIFFICULTIES (0 easy, 1 normal, 2 hard). */
+  level: number;
+  /** Where the current attack wave is headed (-1 = none). */
+  waveX: number;
+  waveY: number;
 }
 
 export interface Components {
@@ -272,6 +280,10 @@ export interface GameOptions {
   ai?: boolean[];
   /** Faction ids per player (default: picked from the seed). */
   factions?: string[];
+  /** AI difficulty, index into DIFFICULTIES (default Normal). */
+  difficulty?: number;
+  /** 'training': the guided first mission. Player 1 is a passive raider camp (an outpost and a small band), player 0 starts richer. */
+  scenario?: 'training';
 }
 
 export function createGame(seed: number, size = 64, opts: GameOptions = {}): GameState {
@@ -303,9 +315,24 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     messages: [],
   };
   s.players.forEach((p) => {
-    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: 20 * 60 * 6, thinkCount: 0, lastGrumble: -1e9, greeted: false };
+    const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
+    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1 };
   });
+  if (opts.scenario === 'training') {
+    s.players[0].resources = { wood: 500, food: 700, gold: 150, stone: 200 };
+    s.players[1].ai = false;
+    s.players[1].name = 'Raider Camp';
+    delete s.ai[1];
+  }
   starts.forEach((st, p) => {
+    if (opts.scenario === 'training' && p === 1) {
+      // The raiders: an outpost and a small band camped beside it.
+      spawn(s, 'house', p, st.x, st.y);
+      spawn(s, 'melee', p, st.x - 1.5, st.y + 0.5);
+      spawn(s, 'melee', p, st.x + 0.5, st.y - 1.5);
+      spawn(s, 'ranged', p, st.x - 1.5, st.y - 1.5);
+      return;
+    }
     spawn(s, 'capital', p, st.x - 1, st.y - 1);
     spawn(s, 'worker', p, st.x + 2.5, st.y + 0.5);
     spawn(s, 'worker', p, st.x + 0.5, st.y + 2.5);

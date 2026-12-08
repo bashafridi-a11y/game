@@ -3,10 +3,11 @@ import { worldToScreen } from '../engine/iso';
 import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
+import { settings } from './settings';
 
 const DRAG_THRESHOLD = 5;
 /** On a Mac, Control-click is a right-click (one-button mice, trackpads). */
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Is this mouse event a secondary (right) click: right button, two-finger tap, or Control-click on a Mac? */
 export function isSecondary(e: { button: number; ctrlKey: boolean }): boolean {
   return e.button === 2 || (e.button === 0 && e.ctrlKey && IS_MAC);
@@ -18,6 +19,11 @@ export interface MoveMarker {
   age: number;
 }
 
+/** Cmd on a Mac, Ctrl elsewhere (Ctrl-click is a right-click on a Mac). */
+export function isCmd(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
+  return IS_MAC ? e.metaKey : e.ctrlKey;
+}
+
 /**
  * Mouse orders, classic RTS style. Left: click selects (Shift adds/removes),
  * drag draws a selection box (Shift adds), double-click selects every own unit
@@ -25,12 +31,16 @@ export interface MoveMarker {
  * two-finger click / Control-click on a Mac): context order, see orders.ts;
  * with only buildings selected it sets their rally point; during placement or
  * targeting it cancels. Selection is UI state; orders become Commands.
+ * Cmd/Ctrl + double-click selects that kind across the whole map. With the
+ * Alternate scheme, left-click also gives the context order (clicking your
+ * own unit or building still selects it) and right-click clears the selection.
  */
 export class SelectionController {
   readonly selected = new Set<EntityId>();
   box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   marker: MoveMarker | null = null;
-  private down: { x: number; y: number; shift: boolean } | null = null;
+  private down: { x: number; y: number; shift: boolean; cmd: boolean } | null = null;
+  private lastClick = { t: -1e9, x: 0, y: 0 };
   /** When set, left/right clicks are routed here instead (e.g. building placement). */
   override: { click(wx: number, wy: number, shift: boolean): void; cancel(): void } | null = null;
   /** Called on right-click when the default move order doesn't apply. */
@@ -49,7 +59,8 @@ export class SelectionController {
           this.override.cancel();
           return;
         }
-        this.rightClick(e.clientX, e.clientY);
+        if (settings().scheme === 'alternate') this.selected.clear();
+        else this.rightClick(e.clientX, e.clientY);
         return;
       }
       if (e.button === 0) {
@@ -58,7 +69,7 @@ export class SelectionController {
           this.override.click(w.x, w.y, e.shiftKey);
           return;
         }
-        this.down = { x: e.clientX, y: e.clientY, shift: e.shiftKey };
+        this.down = { x: e.clientX, y: e.clientY, shift: e.shiftKey, cmd: isCmd(e) };
       }
     });
     window.addEventListener('mousemove', (e) => {
@@ -69,9 +80,14 @@ export class SelectionController {
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button !== 0 || !this.down) return;
+      const now = performance.now();
+      const dbl = now - this.lastClick.t <= settings().dblClickMs && Math.hypot(e.clientX - this.lastClick.x, e.clientY - this.lastClick.y) < 8;
+      this.lastClick = dbl ? { t: -1e9, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
       if (this.box) this.boxSelect(this.box, this.down.shift);
-      else if (e.detail >= 2) this.selectSameType(e.clientX, e.clientY, this.down.shift);
-      else this.clickSelect(e.clientX, e.clientY, this.down.shift);
+      else if (dbl) this.selectSameType(e.clientX, e.clientY, this.down.shift, this.down.cmd);
+      else if (!this.down.shift && settings().scheme === 'alternate' && this.altOrder(e.clientX, e.clientY)) {
+        /* order given */
+      } else this.clickSelect(e.clientX, e.clientY, this.down.shift);
       this.box = null;
       this.down = null;
     });
@@ -120,21 +136,73 @@ export class SelectionController {
     else this.selected.add(id);
   }
 
-  /** Double-click: every own unit (or building) of the clicked kind that is on screen. */
-  private selectSameType(vx: number, vy: number, shift: boolean): void {
+  /** Alternate scheme: a left-click with own units selected gives the context order, unless it lands on something of ours. */
+  private altOrder(vx: number, vy: number): boolean {
+    const own = this.ownSelected().filter((id) => KINDS[this.s.c.kind[id]].speed > 0);
+    if (!own.length) return false;
+    const w = this.cam.viewToWorld(vx, vy);
+    const target = this.pick(w.x, w.y);
+    // Clicking our own unit or building selects it, unless the selection can act on it (build, repair, drop off).
+    if (target !== null && this.s.c.owner[target] === this.player) {
+      if (!this.rightClickHandler?.(w.x, w.y, target)) return false;
+      this.marker = { x: w.x, y: w.y, age: 0 };
+      return true;
+    }
+    this.orderAt(w.x, w.y, target);
+    return true;
+  }
+
+  /** Is an entity on screen? */
+  onScreen(id: EntityId): boolean {
+    const p = this.s.c.position[id];
+    const sp = worldToScreen(p.x, p.y);
+    const ox = (sp.x - this.cam.x) * this.cam.zoom + this.cam.viewW / 2;
+    const oy = (sp.y - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
+    return ox >= 0 && ox <= this.cam.viewW && oy >= 0 && oy <= this.cam.viewH;
+  }
+
+  /** Double-click: every own unit (or building) of the clicked kind on screen, or on the whole map with Cmd/Ctrl. */
+  private selectSameType(vx: number, vy: number, shift: boolean, wholeMap: boolean): void {
     const w = this.cam.viewToWorld(vx, vy);
     const id = this.pick(w.x, w.y);
     if (id === null || this.s.c.owner[id] !== this.player) return this.clickSelect(vx, vy, shift);
-    const kind = this.s.c.kind[id];
-    if (!shift) this.selected.clear();
+    this.selectKind(this.s.c.kind[id], wholeMap ? 'map' : 'screen', shift);
+  }
+
+  /** Select own entities of one kind, on screen or across the map. */
+  selectKind(kind: string, scope: 'screen' | 'map', add = false): void {
+    if (!add) this.selected.clear();
     for (const o of this.s.entities) {
-      if (this.s.c.owner[o] !== this.player || this.s.c.kind[o] !== kind || !this.isVisible(o)) continue;
-      const p = this.s.c.position[o];
-      const sp = worldToScreen(p.x, p.y);
-      const ox = (sp.x - this.cam.x) * this.cam.zoom + this.cam.viewW / 2;
-      const oy = (sp.y - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
-      if (ox >= 0 && ox <= this.cam.viewW && oy >= 0 && oy <= this.cam.viewH) this.selected.add(o);
+      if (this.s.c.owner[o] !== this.player || this.s.c.kind[o] !== kind) continue;
+      if (this.s.c.construction[o] !== undefined) continue;
+      if (scope === 'map' || this.onScreen(o)) this.selected.add(o);
     }
+  }
+
+  /** Keep only (or, with remove, drop) one kind from the selection: the unit panel's filter. */
+  filterKind(kind: string, remove = false): void {
+    for (const id of [...this.selected]) if ((this.s.c.kind[id] === kind) === remove) this.selected.delete(id);
+  }
+
+  /** Every own fighting unit (not workers), across the map. */
+  selectArmy(): void {
+    this.selected.clear();
+    for (const id of this.s.entities) {
+      if (this.s.c.owner[id] !== this.player || KINDS[this.s.c.kind[id]].isBuilding || this.s.c.worker[id]) continue;
+      if (this.s.c.combat[id] || this.s.c.kind[id] === 'healer') this.selected.add(id);
+    }
+  }
+
+  private idleCursor = -1;
+  /** Next idle worker (cycles on repeat). Returns it so the camera can jump there. */
+  nextIdleWorker(): EntityId | null {
+    const idle = this.s.entities.filter((id) => this.s.c.owner[id] === this.player && this.s.c.worker[id]?.task === 'idle' && !this.s.c.mover[id]?.path.length);
+    if (!idle.length) return null;
+    const next = idle.find((id) => id > this.idleCursor) ?? idle[0];
+    this.idleCursor = next;
+    this.selected.clear();
+    this.selected.add(next);
+    return next;
   }
 
   private boxSelect(b: { x0: number; y0: number; x1: number; y1: number }, shift: boolean): void {
@@ -180,7 +248,7 @@ export class SelectionController {
       this.marker = { x: w.x, y: w.y, age: 0 };
       return;
     }
-    this.cmds.push({ type: 'move', player: this.player, ids: units, x: w.x, y: w.y });
+    this.cmds.push({ type: 'move', player: this.player, ids: units, x: w.x, y: w.y, formation: settings().formation });
     this.marker = { x: w.x, y: w.y, age: 0 };
   }
 }
