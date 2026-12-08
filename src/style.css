@@ -243,3 +243,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 /* Unit status can hold rank, morale and move rows: keep them compact. */
 .status .progress + .progress { margin-top: 4px; }
 .status { overflow-y: auto; }
+
+/* Start menu: land picker. */
+.menu-lands { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 6px; }
+.menu-land {
+  font-family: var(--ui-font); font-size: 14px; letter-spacing: 1px; color: #d8cfb8; cursor: pointer;
+  background: rgba(20, 22, 26, 0.75); border: 1px solid rgba(241, 222, 168, 0.25); border-radius: 16px; padding: 6px 14px;
+}
+.menu-land:hover { border-color: rgba(241, 222, 168, 0.6); }
+.menu-land.on { color: #1a1408; background: #e9d18c; border-color: #f1dea8; }
+.menu-land-blurb { font-family: var(--ui-font); color: #b9b1a0; font-size: 13px; margin-bottom: 18px; min-height: 18px; }

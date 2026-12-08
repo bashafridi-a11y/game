@@ -18,7 +18,8 @@ export class SoftFog {
   private last = -1e9;
   private vals = new Float32Array(0);
 
-  update(m: TileMap, fog: Uint8Array, time: number): void {
+  /** `lift` (optional): screen px the ground is raised at a world point, so fog sits on plateaus. */
+  update(m: TileMap, fog: Uint8Array, time: number, lift?: (x: number, y: number) => number): void {
     if (time - this.last < 120 && this.canvas) return;
     this.last = time;
     const w = m.width;
@@ -38,8 +39,15 @@ export class SoftFog {
       for (let px = 0; px < W; px++) {
         const sx = px * SCALE + SCALE / 2 - this.offsetX;
         const sy = py * SCALE + SCALE / 2;
-        const x = sy / TILE_H + sx / TILE_W;
-        const y = sy / TILE_H - sx / TILE_W;
+        let x = sy / TILE_H + sx / TILE_W;
+        let y = sy / TILE_H - sx / TILE_W;
+        if (lift && x >= 0 && y >= 0 && x < w && y < h) {
+          for (let k = 0; k < 2; k++) {
+            const ly = sy + lift(x, y);
+            x = ly / TILE_H + sx / TILE_W;
+            y = ly / TILE_H - sx / TILE_W;
+          }
+        }
         const o = (py * W + px) * 4;
         let a = 1;
         if (x >= -0.5 && y >= -0.5 && x < w + 0.5 && y < h + 0.5) a = this.sample(w, h, x, y);

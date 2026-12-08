@@ -47,7 +47,7 @@ import { bakeGround, type Ground } from '../render/ground';
 import { tileFill, tileOutline } from '../render/sprites';
 import { Assets } from './assets';
 import { buildingGeometry } from './buildings3d';
-import { aimCamera, makeCamera, project } from './camera3d';
+import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
 import { allModels, teamOf } from './catalog';
 import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
@@ -55,13 +55,15 @@ import { Nature } from './nature';
 import { Scatter } from './scatter';
 import { Wildlife } from './wildlife';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
+import { groundY } from './height';
+import { makeBridges, makeFort, wallMask } from './fort3d';
 import { AIR_ALT, makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
 type Interp = { prev: Map<EntityId, { x: number; y: number }>; alpha: number };
 type OverlayState = {
   box: { x0: number; y0: number; x1: number; y1: number } | null;
   marker: { x: number; y: number; age: number } | null;
-  ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
+  ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; line?: Array<[number, number, boolean]> } | null;
 };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
 
@@ -86,6 +88,8 @@ interface Dying {
   building: boolean;
   spin: number;
   mu?: ModelUnit;
+  /** Ground height where it fell. */
+  y0?: number;
 }
 
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
@@ -158,6 +162,7 @@ export class Renderer3D {
   private terrain: TerrainMeshes | null = null;
   private nature: Nature | null = null;
   private scatter: Scatter | null = null;
+  private bridges: Group | null = null;
   private wildlife: Wildlife | null = null;
   private blocked = new Set<number>();
   private seed = -1;
@@ -240,7 +245,8 @@ export class Renderer3D {
   }
 
   private clearWorld(): void {
-    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root]) if (o) this.scene.remove(o);
+    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root, this.bridges]) if (o) this.scene.remove(o);
+    this.bridges = null;
     this.groundMesh = null;
     this.terrain = null;
     this.nature = null;
@@ -257,6 +263,8 @@ export class Renderer3D {
     const m = s.map;
     this.clearWorld();
     this.ground = bakeGround(m, s.seed, true);
+    this.bridges = makeBridges(m);
+    this.scene.add(this.bridges);
     if (this.assets.done) {
       this.mode = 'model';
       this.terrain = makeTerrain(m, s.seed);
@@ -318,6 +326,7 @@ export class Renderer3D {
   ): void {
     this.time += dtMs;
     const t = this.time / 1000;
+    const gy = (x: number, z: number) => groundY(s.map, x, z);
     if (this.seed !== s.seed || this.mode === 'none' || (this.mode === 'basic' && this.assets.done)) this.setup(s);
     const models = this.mode === 'model';
     if (this.nature) this.nature.update();
@@ -350,7 +359,7 @@ export class Renderer3D {
     const alive = new Set<EntityId>();
 
     for (const id of s.entities) {
-      if (!vis.canSee(id)) continue;
+      if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
       alive.add(id);
       const kind = s.c.kind[id];
       const def = KINDS[kind];
@@ -380,9 +389,11 @@ export class Renderer3D {
             : kind === 'ranged' && era === 0 ? 'stone'
             : kind === 'ranged' && era === 6 ? 'rocket'
             : era >= 4 && kind !== 'capital' ? (era >= 7 ? 'beam' : 'bullet') : 'arrow';
-          const h0 = def.flying ? AIR_ALT : def.isBuilding ? 1.1 : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45;
+          const g0 = gy(sx, sy);
+          const g1 = gy(cb.shotX, cb.shotY);
+          const h0 = g0 + (def.flying ? AIR_ALT : def.isBuilding ? (kind === 'tower' ? 2.0 : 1.1) : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
           const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
-          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: 0.3, t: age / dur, arc, style });
+          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: g1 + 0.3, t: age / dur, arc, style });
           // Muzzle flash as a gun fires; impact effects once, when the shot lands.
           const key = `${id}:${cb.lastShot}`;
           if (age < 1 && (style === 'bullet' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
@@ -392,13 +403,13 @@ export class Renderer3D {
           }
           if (age >= dur - 1 && !this.impacts.has(key)) {
             this.impacts.add(key);
-            if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' ? 0.8 : 0.55);
+            if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' ? 0.8 : 0.55, g1);
             else if (style === 'stone') {
-              this.fx3.emit('dust', cb.shotX, 0, cb.shotY, 8, 1.2);
-              this.fx3.emit('debris', cb.shotX, 0.1, cb.shotY, 8, 0.6);
-            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, 0.3, cb.shotY, 2, 0.4);
-            else if (style === 'heal') this.fx3.emit('heal', cb.shotX, 0.2, cb.shotY, 6);
-            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, 0.3, cb.shotY, 5, 0.6);
+              this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 8, 1.2);
+              this.fx3.emit('debris', cb.shotX, g1 + 0.1, cb.shotY, 8, 0.6);
+            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 2, 0.4);
+            else if (style === 'heal') this.fx3.emit('heal', cb.shotX, g1 + 0.2, cb.shotY, 6);
+            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 5, 0.6);
           }
         }
       }
@@ -407,11 +418,13 @@ export class Renderer3D {
         const style = eraStyle(era);
         const team = teamOf(owner.color);
         const variant = Math.floor(hash2(id, 5, 5) * 7);
-        const key = models ? `m|${kind}|${era}|${team}|${variant}` : `b|${kind}|${style}|${owner.color}`;
+        const fort = kind === 'wall' || kind === 'gate' || kind === 'tower';
+        const mask = fort && kind !== 'tower' ? wallMask(s.map, pos.x, pos.y, (o) => s.c.owner[o] === s.c.owner[id] && (s.c.kind[o] === 'wall' || s.c.kind[o] === 'gate' || s.c.kind[o] === 'tower')) : 0;
+        const key = fort ? `f|${kind}|${era}|${team}|${mask}` : models ? `m|${kind}|${era}|${team}|${variant}` : `b|${kind}|${style}|${owner.color}`;
         let e = this.ents.get(id);
         if (!e || e.key !== key) {
           if (e) this.scene.remove(e.obj);
-          const mb = models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant) : null;
+          const mb = fort ? makeFort(kind, era, team, mask, id) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant) : null;
           if (mb) {
             e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
             e.mb = mb;
@@ -430,7 +443,8 @@ export class Renderer3D {
         const cz = pos.y + def.size / 2;
         e.x = cx;
         e.z = cz;
-        e.obj.position.set(cx, 0, cz);
+        const by = gy(cx, cz);
+        e.obj.position.set(cx, by, cz);
         const cons = s.c.construction[id];
         const k = cons !== undefined ? 0.08 + 0.92 * cons : 1;
         if (e.mb) {
@@ -438,7 +452,7 @@ export class Renderer3D {
           if (e.mb.scaffold) e.mb.scaffold.visible = cons !== undefined && cons < 0.95;
         } else e.obj.children[0].scale.y = cons !== undefined ? 0.12 + 0.88 * cons : 1;
         e.ring.visible = sel;
-        const top = e.height * k;
+        const top = e.height * k + by;
         if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') {
           // Burning: flames licking over the roof, a column of black smoke, a flickering glow.
           const heat = 1 - hpRatio / 0.6;
@@ -456,9 +470,9 @@ export class Renderer3D {
         } else if (cons === undefined && eraStyle(era) === 2 && kind === 'factory' && Math.random() < dt * 2) {
           this.fx3.emit('smoke', cx - def.size * 0.2, top * 1.0, cz - def.size * 0.25, 1, 0.8);
         }
-        if (cons !== undefined && Math.random() < dt * 1.2) this.fx3.emit('dust', cx + (Math.random() - 0.5) * def.size, 0, cz + (Math.random() - 0.5) * def.size, 1, 0.6);
+        if (cons !== undefined && Math.random() < dt * 1.2) this.fx3.emit('dust', cx + (Math.random() - 0.5) * def.size, by, cz + (Math.random() - 0.5) * def.size, 1, 0.6);
         if (sel || hpRatio < 1) {
-          const tp = project(cx, Math.max(0.3, e.height * k), cz);
+          const tp = project(cx, by + Math.max(0.3, e.height * k), cz);
           bars.push({ x: tp.x, y: tp.y - 8, w: Math.min(60, def.size * 16), hp: hpRatio });
         }
         continue;
@@ -491,7 +505,8 @@ export class Renderer3D {
       const iz = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
       e.x = ix;
       e.z = iz;
-      e.obj.position.set(ix, 0, iz);
+      const uy = def.flying ? 0 : gy(ix, iz);
+      e.obj.position.set(ix, uy, iz);
 
       // Animation and facing come from the sim state each frame.
       const w = s.c.worker[id];
@@ -526,7 +541,7 @@ export class Renderer3D {
       }
       if (moving) {
         const heavy = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
-        if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, 0, iz, 1, heavy ? 0.6 : 0.3);
+        if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
       }
       let tool: Tool3 = 'none';
       if (w) {
@@ -547,7 +562,7 @@ export class Renderer3D {
       e.ring.visible = sel;
       const carry = w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined;
       if (sel || hpRatio < 1 || carry || rank || fleeing) {
-        const top = project(ix, e.height + 0.1, iz);
+        const top = project(ix, uy + e.height + 0.1, iz);
         const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing });
       }
@@ -566,17 +581,18 @@ export class Renderer3D {
       e.obj.children.forEach((c) => {
         if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
       });
-      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu });
+      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y });
       e.mu?.die();
-      if (!e.building) this.fx3.emit('dust', e.x, 0, e.z, 3, 0.4);
+      const ey = gy(e.x, e.z);
+      if (!e.building) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
       if (e.building) {
         // Collapse: a burst of dust and debris, then smoke over the ruin.
-        this.fx3.emit('dust', e.x, 0, e.z, 14 + 8 * e.size, 0.6 + e.size * 0.45);
-        this.fx3.emit('debris', e.x, 0.4, e.z, 12 + 6 * e.size, 0.5 + e.size * 0.2);
-        this.fx3.emit('blacksmoke', e.x, 0.5, e.z, 6, 0.6 + e.size * 0.25);
+        this.fx3.emit('dust', e.x, ey, e.z, 14 + 8 * e.size, 0.6 + e.size * 0.45);
+        this.fx3.emit('debris', e.x, ey + 0.4, e.z, 12 + 6 * e.size, 0.5 + e.size * 0.2);
+        this.fx3.emit('blacksmoke', e.x, ey + 0.5, e.z, 6, 0.6 + e.size * 0.25);
         const rb = models ? makeRubble(this.assets, e.size) : null;
         if (rb) {
-          rb.position.set(e.x, 0, e.z);
+          rb.position.set(e.x, ey, e.z);
           const g = new Group();
           g.add(rb);
           this.scene.add(g);
@@ -606,7 +622,7 @@ export class Renderer3D {
         if (d.mu.root.children.length && !d.mu.root.getObjectByProperty('isSkinnedMesh', true)) {
           inner.rotation.z = -0.25 * Math.min(1, age / 0.6); // vehicles slump
         }
-        d.obj.position.y = -Math.max(0, age - 2.2) * 0.4;
+        d.obj.position.y = (d.y0 ?? 0) - Math.max(0, age - 2.2) * 0.4;
       } else {
         const fall = Math.min(1, age / 0.45);
         inner.rotation.x = d.spin * (Math.PI / 2) * fall * fall;
@@ -624,7 +640,8 @@ export class Renderer3D {
       const key = `${models}|${g.kind}|${owner.era}|${owner.color}`;
       if (!this.ghost || this.ghost.key !== key) {
         if (this.ghost) this.scene.remove(this.ghost.obj);
-        const mb = models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0) : null;
+        const fortKind = g.kind === 'wall' || g.kind === 'gate' || g.kind === 'tower';
+        const mb = fortKind ? makeFort(g.kind, owner.era, teamOf(owner.color), g.kind === 'wall' ? 0b00010001 : 0b00010001, 0) : models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0) : null;
         let obj: Object3D;
         if (mb) {
           obj = mb.root;
@@ -647,7 +664,7 @@ export class Renderer3D {
         this.ghost = { key, obj };
         this.scene.add(obj);
       }
-      this.ghost.obj.position.set(g.x + size / 2, 0, g.y + size / 2);
+      this.ghost.obj.position.set(g.x + size / 2, gy(g.x + size / 2, g.y + size / 2), g.y + size / 2);
       this.ghost.obj.visible = true;
     } else if (this.ghost) this.ghost.obj.visible = false;
 
@@ -657,10 +674,14 @@ export class Renderer3D {
       const tt = (s.tick - k.impact) / 20;
       if (!this.blastsSeen.has(key)) {
         this.blastsSeen.add(key);
-        this.fx3.explode(k.x, k.y, 3);
-        for (let i = 0; i < 6; i++) this.fx3.explode(k.x + (Math.random() - 0.5) * STRIKE.radius, k.y + (Math.random() - 0.5) * STRIKE.radius, 1.2);
+        this.fx3.explode(k.x, k.y, 3, gy(k.x, k.y));
+        for (let i = 0; i < 6; i++) {
+          const ex = k.x + (Math.random() - 0.5) * STRIKE.radius;
+          const ez = k.y + (Math.random() - 0.5) * STRIKE.radius;
+          this.fx3.explode(ex, ez, 1.2, gy(ex, ez));
+        }
       }
-      if (tt < 2.5 && Math.random() < dt * 20) this.fx3.emit('blacksmoke', k.x, 0.5 + tt * 1.5, k.y, 1, 2.2);
+      if (tt < 2.5 && Math.random() < dt * 20) this.fx3.emit('blacksmoke', k.x, gy(k.x, k.y) + 0.5 + tt * 1.5, k.y, 1, 2.2);
     }
     if (this.impacts.size > 4000) this.impacts.clear();
     this.fx3.projectiles(shots3);
@@ -734,7 +755,7 @@ export class Renderer3D {
 
 
     if (vis.fog) {
-      this.fog.update(m, vis.fog, this.time);
+      this.fog.update(m, vis.fog, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
       this.fog.draw(b, left, top, bw, bh);
     }
 
@@ -776,10 +797,18 @@ export class Renderer3D {
     if (overlay.ghost) {
       const g = overlay.ghost;
       const size = KINDS[g.kind].size;
-      for (let ty = g.y; ty < g.y + size; ty++) {
-        for (let tx = g.x; tx < g.x + size; tx++) {
+      const lift = (tx: number, ty: number) => groundY(s.map, tx + 0.5, ty + 0.5) * HEIGHT_PX;
+      if (g.line) {
+        for (const [tx, ty, ok] of g.line) {
           const p = worldToScreen(tx, ty);
-          b.drawImage(g.valid ? this.okTile : this.badTile, p.x - HALF_W - left, p.y - top);
+          b.drawImage(ok ? this.okTile : this.badTile, p.x - HALF_W - left, p.y - top - lift(tx, ty));
+        }
+      } else {
+        for (let ty = g.y; ty < g.y + size; ty++) {
+          for (let tx = g.x; tx < g.x + size; tx++) {
+            const p = worldToScreen(tx, ty);
+            b.drawImage(g.valid ? this.okTile : this.badTile, p.x - HALF_W - left, p.y - top - lift(tx, ty));
+          }
         }
       }
     }

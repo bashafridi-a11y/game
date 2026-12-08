@@ -63,7 +63,7 @@ export function moraleOnDeath(s: GameState, dead: EntityId): void {
   const p = s.c.position[dead];
   const owner = s.c.owner[dead];
   for (const o of s.entities) {
-    if (o === dead || !s.c.vet[o]) continue;
+    if (o === dead || !s.c.vet[o] || s.c.inside[o] !== undefined) continue;
     const q = s.c.position[o];
     if (Math.hypot(q.x - p.x, q.y - p.y) > MORALE.nearby) continue;
     shake(s, o, s.c.owner[o] === owner ? MORALE.allyDeath : -MORALE.enemyDeath);

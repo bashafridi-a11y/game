@@ -19,8 +19,10 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
+import { ResourceKind, Terrain, idx, vertexHeight, type TileMap } from '../engine/map';
 import { hash2 } from '../engine/rng';
+import { Biome } from '../entities/maptypes';
+import { HSTEP } from './height';
 
 /**
  * Textured terrain: CC0 photo textures (ambientCG, Poly Haven) blended per
@@ -86,10 +88,15 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
       }
     return out;
   };
-  const water = field((i) => (m.terrain[i] === Terrain.Water ? 1 : m.terrain[i] === Terrain.Shore ? 0.45 : 0));
-  const deep = field((i) => (m.terrain[i] === Terrain.Water ? 1 : 0));
+  const wet = (t: number) => t === Terrain.Water || t === Terrain.Bridge;
+  const water = field((i) => (wet(m.terrain[i]) ? 1 : m.terrain[i] === Terrain.Ford ? 0.95 : m.terrain[i] === Terrain.Shore ? 0.45 : 0));
+  const deep = field((i) => (wet(m.terrain[i]) ? 1 : 0));
   const forest = field((i) => (m.resource[i] === ResourceKind.Tree ? 1 : 0));
-  const rock = field((i) => (m.resource[i] === ResourceKind.Gold || m.resource[i] === ResourceKind.Stone ? 1 : 0));
+  const rock = field((i) => (m.resource[i] === ResourceKind.Gold || m.resource[i] === ResourceKind.Stone || m.terrain[i] === Terrain.Ford ? 1 : 0));
+  const snow = field((i) => (m.biome[i] === Biome.Snow ? 1 : 0));
+  const desert = field((i) => (m.biome[i] === Biome.Desert ? 1 : 0));
+  const jungle = field((i) => (m.biome[i] === Biome.Jungle ? 1 : 0));
+  const ramp = field((i) => (m.elev[i] & 1 ? 1 : 0));
   const sample = (f: Float32Array, x: number, y: number) => {
     const u = Math.min(w - 1, Math.max(0, x - 0.5));
     const v = Math.min(h - 1, Math.max(0, y - 0.5));
@@ -112,6 +119,7 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
   const H = h * RES;
   const splat = new Uint8Array(W * H * 4);
   const splat2 = new Uint8Array(W * H * 4);
+  const splat3 = new Uint8Array(W * H * 4);
   for (let py = 0; py < H; py++) {
     for (let px = 0; px < W; px++) {
       const x = (px + 0.5) / RES;
@@ -133,8 +141,13 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
       const dv = sample(deep, x, y);
       splat2[o] = smooth(0.25, 0.5, wv + fine * 0.1) * 255; // water surface alpha
       splat2[o + 1] = smooth(0.3, 0.95, dv) * 255; // depth
-      splat2[o + 2] = 0;
+      splat2[o + 2] = smooth(0.3, 0.7, sample(ramp, wx, wy) + fine * 0.3) * 255; // trodden ramps
       splat2[o + 3] = 255;
+      const coarse = n2(x * 0.5 + 11, y * 0.5) - 0.5;
+      splat3[o] = smooth(0.3, 0.7, sample(snow, wx, wy) + coarse * 0.35) * 255;
+      splat3[o + 1] = smooth(0.3, 0.7, sample(desert, wx, wy) + coarse * 0.35) * 255;
+      splat3[o + 2] = smooth(0.3, 0.7, sample(jungle, wx, wy) + coarse * 0.35) * 255;
+      splat3[o + 3] = smooth(0.55, 0.85, n1(x * 0.07 + 2, y * 0.07 + 9)) * 255; // dry patches
     }
   }
   const mk = (data: Uint8Array) => {
@@ -147,6 +160,7 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
   };
   const uSplat = mk(splat);
   const uSplat2 = mk(splat2);
+  const uSplat3 = mk(splat3);
   const loader = new TextureLoader();
   const tex = (name: string, srgb = true): Texture => {
     const t = loader.load(TEX + name + '.jpg');
@@ -166,20 +180,42 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
     uSand: { value: tex('sand') },
     uPeb: { value: tex('pebbles') },
     uNormal: { value: tex('grass_n', false) },
+    uSplat3: { value: uSplat3 },
+    uSnow: { value: tex('snow') },
+    uSnowN: { value: tex('snow_n', false) },
+    uDesert: { value: tex('desert') },
+    uArid: { value: tex('arid') },
+    uJungle: { value: tex('jungle') },
+    uPath: { value: tex('path') },
+    uCliff: { value: tex('cliff') },
+    uCliffN: { value: tex('cliff_n', false) },
+    uCliffW: { value: tex('cliff_warm') },
   };
 
   const groundMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, metalness: 0 });
   groundMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;\nvarying vec3 vWP;\nvarying vec3 vWN;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);',
+      );
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 varying vec2 vWXZ;
+varying vec3 vWP;
+varying vec3 vWN;
 uniform sampler2D uSplat, uSplat2, uGrass, uGrass2, uDirt, uSand, uPeb, uNormal;
+uniform sampler2D uSplat3, uSnow, uSnowN, uDesert, uArid, uJungle, uPath, uCliff, uCliffN, uCliffW;
+float gCliff;
+vec3 cliffTri(sampler2D t, vec3 p, vec3 n) {
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= (w.x + w.y + w.z);
+  return texture2D(t, p.zy * 0.33).rgb * w.x + texture2D(t, p.xz * 0.33).rgb * w.y + texture2D(t, p.xy * 0.33).rgb * w.z;
+}
 uniform vec2 uMapSize;
 vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return mix(vec3(l), c, s); }`,
       )
@@ -207,6 +243,26 @@ col = mix(col, cs, sp.g);
 // Wet sand at the waterline, dark silt below.
 col *= mix(1.0, 0.72, smoothstep(0.0, 0.6, sp2.r));
 col = mix(col, col * vec3(0.35, 0.45, 0.48), sp2.g);
+// Climate: jungle, desert and snow ground over the temperate base.
+vec4 sp3 = texture2D(uSplat3, suv);
+vec3 cj = mix(texture2D(uJungle, vWXZ * 0.5).rgb, texture2D(uJungle, rot * vWXZ * 0.17 + 0.2).rgb, 0.4) * vec3(0.95, 1.12, 0.85);
+cj = mix(cj, cd * vec3(0.8, 0.85, 0.7), sp.r * 0.75);
+col = mix(col, cj, sp3.b * (1.0 - sp.g));
+vec3 cdes = mix(texture2D(uDesert, vWXZ * 0.22).rgb, texture2D(uDesert, rot * vWXZ * 0.07 + 0.5).rgb, 0.5) * vec3(1.06, 0.98, 0.86);
+cdes = mix(cdes, texture2D(uArid, vWXZ * 0.35).rgb * vec3(1.05, 0.95, 0.85), sp3.a * 0.65);
+cdes = mix(cdes, cp * vec3(1.1, 1.0, 0.85), sp.b * 0.8);
+col = mix(col, cdes, sp3.g * (1.0 - sp2.g));
+vec3 csn = mix(texture2D(uSnow, vWXZ * 0.3).rgb, texture2D(uSnow, rot * vWXZ * 0.09 + 0.7).rgb, 0.5) * vec3(0.93, 0.96, 1.04);
+csn = mix(csn, mix(csn, cd, 0.45), sp.r * 0.5 + sp.b * 0.4);
+col = mix(col, csn, sp3.r * (1.0 - sp2.g * 0.8));
+// Worn earth on ramps.
+col = mix(col, texture2D(uPath, vWXZ * 0.45).rgb * vec3(1.0, 0.95, 0.85), sp2.b * 0.75);
+// Rock on steep slopes (cliffs), warm sandstone in the desert; snow settles on top.
+vec3 nG = normalize(vWN);
+gCliff = smoothstep(0.42, 0.62, 1.0 - nG.y);
+vec3 crock = mix(cliffTri(uCliff, vWP, nG), cliffTri(uCliffW, vWP, nG) * vec3(1.1, 0.95, 0.8), sp3.g);
+crock *= mix(0.75, 1.05, smoothstep(0.0, 1.4, vWP.y));
+col = mix(col, crock, gCliff);
 diffuseColor.rgb *= col;`,
       )
       .replace(
@@ -214,14 +270,46 @@ diffuseColor.rgb *= col;`,
         `#include <normal_fragment_maps>
 {
   vec3 tn = texture2D(uNormal, vWXZ * 0.45).xyz * 2.0 - 1.0;
-  vec3 nW = normalize(vec3(tn.x * 0.6, 1.0, -tn.y * 0.6));
+  vec3 nG = normalize(vWN);
+  vec3 nW = normalize(nG + vec3(tn.x * 0.6, 0.0, -tn.y * 0.6) * (1.0 - gCliff));
+  // Cliff faces: rock normal map on the dominant side plane.
+  vec3 an = abs(nG);
+  vec3 rn = (an.x > an.z ? texture2D(uCliffN, vWP.zy * 0.33).xyz : texture2D(uCliffN, vWP.xy * 0.33).xyz) * 2.0 - 1.0;
+  vec3 tA = an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 bA = vec3(0.0, 1.0, 0.0);
+  nW = normalize(mix(nW, normalize(nG + (tA * rn.x + bA * rn.y) * 0.9), gCliff));
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
 }`,
       );
   };
-  const geo = new PlaneGeometry(w + 24, h + 24).rotateX(-Math.PI / 2);
+  // Ground mesh, two quads per tile, lifted to the elevation map. Slopes get
+  // a little rocky jitter so cliffs don't read as clean ramps.
+  const SUB = 2;
+  const geo = new PlaneGeometry(w + 24, h + 24, (w + 24) * SUB, (h + 24) * SUB).rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const vh = (vx: number, vy: number) => vertexHeight(m, Math.max(0, Math.min(w, vx)), Math.max(0, Math.min(h, vy)));
+  for (let k = 0; k < pos.count; k++) {
+    const x = pos.getX(k) + w / 2;
+    const z = pos.getZ(k) + h / 2;
+    const cx = Math.max(0, Math.min(w, x));
+    const cz = Math.max(0, Math.min(h, z));
+    const x0 = Math.floor(cx);
+    const z0 = Math.floor(cz);
+    const u = cx - x0;
+    const v = cz - z0;
+    const a = vh(x0, z0);
+    const b = vh(x0 + 1, z0);
+    const c = vh(x0, z0 + 1);
+    const d = vh(x0 + 1, z0 + 1);
+    let y = (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * HSTEP;
+    const steep = Math.max(a, b, c, d) - Math.min(a, b, c, d) >= 2;
+    if (steep) y += (n3(x * 2.3, z * 2.3) - 0.5) * 0.28 + (n1(x * 5.1, z * 5.1) - 0.5) * 0.12;
+    pos.setY(k, y);
+  }
+  geo.computeVertexNormals();
   const ground = new Mesh(geo, groundMat);
   ground.position.set(w / 2, 0, h / 2);
+  ground.castShadow = true;
   ground.receiveShadow = true;
 
   // Water: transparent, glossy, with animated ripples in the normal.

@@ -244,14 +244,14 @@ export class Effects3D {
   }
 
   /** A full explosion: flash, fireball, sparks, debris, dust and lingering smoke, plus a flash of light. */
-  explode(x: number, z: number, scale = 1): void {
-    this.emit('flash', x, 0.3 * scale, z, 1, scale);
-    this.emit('fire', x, 0.15, z, Math.round(14 * scale), scale * 1.6);
-    this.emit('spark', x, 0.2, z, Math.round(16 * scale), scale);
-    this.emit('debris', x, 0.1, z, Math.round(10 * scale), scale);
-    this.emit('dust', x, 0, z, Math.round(8 * scale), scale * 1.4);
-    this.emit('blacksmoke', x, 0.3, z, Math.round(5 * scale), scale);
-    this.light(x, 0.8 * scale, z, 0.5, 30 * scale);
+  explode(x: number, z: number, scale = 1, y = 0): void {
+    this.emit('flash', x, y + 0.3 * scale, z, 1, scale);
+    this.emit('fire', x, y + 0.15, z, Math.round(14 * scale), scale * 1.6);
+    this.emit('spark', x, y + 0.2, z, Math.round(16 * scale), scale);
+    this.emit('debris', x, y + 0.1, z, Math.round(10 * scale), scale);
+    this.emit('dust', x, y, z, Math.round(8 * scale), scale * 1.4);
+    this.emit('blacksmoke', x, y + 0.3, z, Math.round(5 * scale), scale);
+    this.light(x, y + 0.8 * scale, z, 0.5, 30 * scale);
   }
 
   /** Borrow a pooled point light for a short flash or a fire's glow. */

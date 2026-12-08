@@ -2,6 +2,8 @@ import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import type { SelectionController } from './selection';
+import { KINDS } from '../entities/types';
+import { canShelter } from '../systems/commands';
 
 /**
  * Context-sensitive right-click: workers gather resources and help build
@@ -26,6 +28,14 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
       cmds.push({ type: 'gather', player, ids: workers, x: tx, y: ty });
       moveOthers();
       return true;
+    }
+    // Own tower or capital: shelter inside (workers only take cover in towers; at the capital they drop off).
+    if (target !== null && s.c.owner[target] === player && (KINDS[s.c.kind[target]]?.garrison ?? 0) > 0 && s.c.construction[target] === undefined) {
+      const go = own.filter((id) => canShelter(s, id) && (!s.c.worker[id] || s.c.kind[target] === 'tower'));
+      if (go.length) {
+        cmds.push({ type: 'garrison', player, ids: go, target });
+        return true;
+      }
     }
     // Enemy under the cursor: attack it.
     if (target !== null && s.c.owner[target] !== player) {

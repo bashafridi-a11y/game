@@ -66,8 +66,36 @@ export function orderBuild(s: GameState, id: EntityId, site: EntityId): void {
 
 function pathTo(s: GameState, id: EntityId, x0: number, y0: number, size: number, w: WorkerJob): void {
   if (s.c.mover[id]) return;
-  if (!orderPath(s, id, { x0, y0, x1: x0 + size, y1: y0 + size, adjacent: true })) w.stuck += 10;
+  if (!orderPath(s, id, { x0, y0, x1: x0 + size, y1: y0 + size, adjacent: true })) {
+    // Already beside the footprint (e.g. diagonally) but not within reach: step up to its edge.
+    const p = s.c.position[id];
+    const cx = Math.max(x0, Math.min(x0 + size, p.x));
+    const cy = Math.max(y0, Math.min(y0 + size, p.y));
+    const d = Math.hypot(p.x - cx, p.y - cy);
+    if (d > 0 && d < 2) {
+      const tx = cx + ((p.x - cx) / d) * 0.5;
+      const ty = cy + ((p.y - cy) / d) * 0.5;
+      s.c.mover[id] = { path: [tx, ty], goalX: tx, goalY: ty, stuckTicks: 0 };
+    } else w.stuck += 10;
+  }
   w.stuck++;
+}
+
+/** Builders look this far for another site to work on after finishing one. */
+const NEXT_SITE_RADIUS = 7;
+
+function nextSite(s: GameState, owner: number, x: number, y: number): EntityId | 0 {
+  let best: EntityId | 0 = 0;
+  let bestD = NEXT_SITE_RADIUS;
+  for (const id of s.entities) {
+    if (s.c.owner[id] !== owner || s.c.construction[id] === undefined) continue;
+    const d = distToEntity(s, x, y, id);
+    if (d < bestD) {
+      bestD = d;
+      best = id;
+    }
+  }
+  return best;
 }
 
 /** Worker state machines: gather -> carry -> drop off -> repeat; build sites. */
@@ -81,7 +109,10 @@ export function economySystem(s: GameState): void {
     if (w.task === 'build') {
       const site = w.buildId;
       if (!alive(s, site) || s.c.construction[site] === undefined) {
-        setIdle(w);
+        // Done: move on to the next unfinished site close by (wall lines, town blocks).
+        const next = nextSite(s, owner, p.x, p.y);
+        if (next) orderBuild(s, id, next);
+        else setIdle(w);
         continue;
       }
       if (distToEntity(s, p.x, p.y, site) <= REACH) {
@@ -97,7 +128,11 @@ export function economySystem(s: GameState): void {
           delete s.c.construction[site];
           s.c.health[site] = max;
           if (s.c.kind[site] === 'farm') plantFarm(s, site);
-          else setIdle(w);
+          else {
+            const next = nextSite(s, owner, p.x, p.y);
+            if (next) orderBuild(s, id, next);
+            else setIdle(w);
+          }
         }
       } else {
         const sp = s.c.position[site];

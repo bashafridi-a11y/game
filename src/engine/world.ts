@@ -1,6 +1,6 @@
 import { KINDS, type EntityKind } from '../entities/types';
 import { RESOURCE_NAME } from './resources';
-import { ResourceKind, Terrain, idx, inBounds, isPassable } from './map';
+import { ResourceKind, buildableTerrain, idx, inBounds, isPassable } from './map';
 import type { EntityId, GameState, Resources } from './state';
 
 /** Read-only world queries shared by systems, AI and UI. */
@@ -34,11 +34,15 @@ export function refund(r: Resources, cost: Partial<Resources>): void {
 /** Can a building of `kind` be placed with its top tile at (x, y)? */
 export function canPlace(s: GameState, kind: EntityKind, x: number, y: number): boolean {
   const size = KINDS[kind].size;
+  if (!inBounds(s.map, x, y)) return false;
+  // Level ground only: no cliffs, ramps, water, fords or bridges.
+  const h = s.map.elev[idx(s.map, x, y)];
+  if (h & 1) return false;
   for (let ty = y; ty < y + size; ty++) {
     for (let tx = x; tx < x + size; tx++) {
       if (!inBounds(s.map, tx, ty)) return false;
       const i = idx(s.map, tx, ty);
-      if (s.map.terrain[i] === Terrain.Water || s.map.resource[i] !== ResourceKind.None || s.map.occupant[i] !== 0) return false;
+      if (!buildableTerrain(s.map.terrain[i]) || s.map.elev[i] !== h || s.map.resource[i] !== ResourceKind.None || s.map.occupant[i] !== 0) return false;
     }
   }
   return true;
