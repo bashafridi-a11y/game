@@ -17,6 +17,7 @@ from, or made to look like, another game.
 | `rts/` | Ultimate Fantasy RTS | Quaternius ([quaternius.com](https://quaternius.com)) | CC0 1.0 |
 | `vehicles/siege-*.glb` | Castle Kit 2.0 | Kenney ([kenney.nl](https://kenney.nl)) | CC0 1.0 |
 | `real/horse-*.glb`, `real/bison.glb`, `real/caribou.glb`, `real/fox.glb`, `real/bomber.glb`, `real/stealth.glb` | models-realistic-cc0 (realistic rigged animals and aircraft; the horses' trot and fall clips are copied from its rigged cavalry horse) | civ-clone ([github.com/civ-clone/models-realistic-cc0](https://github.com/civ-clone/models-realistic-cc0)), made with Meshy | CC0 1.0 |
+| `real/rider-knight.glb`, `real/rider-crusader.glb`, `real/rider-dragoon.glb`, `real/rider-cavalry.glb` | models-realistic-cc0 rigged riders on horses (one skin; idle, move, fight, die) | civ-clone, made with Meshy | CC0 1.0 |
 | `real/deer.glb` | Deer Female (mesh, idle, run, die) | Čestmír Dammer (kelgar.org), via OpenGameArt | CC0 1.0 |
 | `real/t12.glb` | T-12 soviet light tank lowpoly | OpenGameArt | CC0 1.0 |
 | `real/abrams.glb` | Abrams tank (repainted olive) | OpenGameArt | CC0 1.0 |

@@ -1,4 +1,4 @@
-import { AnimationMixer, CircleGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
+import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
@@ -36,6 +36,102 @@ export interface ModelUnit {
   height: number;
   update: (anim: Anim3, dt: number, tool: Tool3, carrying?: boolean) => void;
   die: () => void;
+}
+
+const ownerCache = new Map<string, MeshStandardMaterial>();
+/**
+ * Owner-colour parts of the realistic rigs: their texture is a lifted grey whose alpha is 0 where
+ * the owner's colour goes, drawn as rgb * mix(owner, white, alpha).
+ */
+function ownerMaterial(src: MeshStandardMaterial, color: string): MeshStandardMaterial {
+  const key = `${src.uuid}|${color}`;
+  let m = ownerCache.get(key);
+  if (m) return m;
+  m = src.clone();
+  m.transparent = false;
+  m.alphaTest = 0;
+  const owner = { value: new Color(color) };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uOwner = owner;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uOwner;')
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec4 ownTex = texture2D(map, vMapUv);
+  diffuseColor.rgb *= ownTex.rgb * mix(uOwner * 0.78, vec3(1.0), ownTex.a);
+  diffuseColor.a = 1.0;
+#endif`);
+  };
+  m.customProgramCacheKey = () => 'owner';
+  ownerCache.set(key, m);
+  return m;
+}
+
+/**
+ * Smooth shading for the decimated rigs: average face normals over every vertex that shares a
+ * position (UV seams split vertices, so plain computeVertexNormals would leave facets).
+ */
+function smoothByPosition(g: BufferGeometry): void {
+  if (g.userData.smoothed) return;
+  g.userData.smoothed = true;
+  const pos = g.attributes.position;
+  const idx = g.index;
+  const n = new Float32Array(pos.count * 3);
+  const key = (i: number) => `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;
+  const groups = new Map<string, number[]>();
+  for (let i = 0; i < pos.count; i++) {
+    const k = key(i);
+    const l = groups.get(k);
+    if (l) l.push(i);
+    else groups.set(k, [i]);
+  }
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), f = new Vector3();
+  const tri = idx ? idx.count / 3 : pos.count / 3;
+  for (let t = 0; t < tri; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    f.subVectors(c, b).cross(a.sub(b));
+    for (const i of [i0, i1, i2]) {
+      n[i * 3] += f.x;
+      n[i * 3 + 1] += f.y;
+      n[i * 3 + 2] += f.z;
+    }
+  }
+  const out = new Float32Array(pos.count * 3);
+  for (const list of groups.values()) {
+    f.set(0, 0, 0);
+    for (const i of list) f.x += n[i * 3], f.y += n[i * 3 + 1], f.z += n[i * 3 + 2];
+    f.normalize();
+    for (const i of list) out.set([f.x, f.y, f.z], i * 3);
+  }
+  g.setAttribute('normal', new BufferAttribute(out, 3));
+}
+
+const steelCache = new Map<string, MeshStandardMaterial>();
+/**
+ * The rigs' single baked texture holds armour, leather and hide alike. Light, unsaturated texels
+ * are armour: make them polished metal so they catch the sky, and leave the rest matte.
+ */
+function steelMaterial(src: MeshStandardMaterial): MeshStandardMaterial {
+  let m = steelCache.get(src.uuid);
+  if (m) return m;
+  m = src.clone();
+  m.metalness = 0;
+  m.roughness = 0.75;
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  float stL = dot(diffuseColor.rgb, vec3(0.333));
+  float stS = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+  float steel = (1.0 - smoothstep(0.04, 0.12, stS)) * smoothstep(0.18, 0.45, stL);
+  diffuseColor.rgb *= mix(1.0, 0.82, steel);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.32, steel);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.9, steel);');
+  };
+  m.customProgramCacheKey = () => 'rigsteel';
+  steelCache.set(src.uuid, m);
+  return m;
 }
 
 export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string): ModelUnit | null {
@@ -79,11 +175,9 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
         const mm = mesh.material as MeshStandardMaterial;
-        if (spec.team && /owner/.test(mm.name)) {
-          const m = mm.clone();
-          m.color.set(color);
-          mesh.material = m;
-        }
+        if (spec.ride?.includes('rider-')) smoothByPosition(mesh.geometry);
+        if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color);
+        else if (spec.ride?.includes('rider-') && mm.map) mesh.material = steelMaterial(mm);
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
@@ -123,7 +217,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         ['idle', spec.tack ? undefined : find(/\|Idle$|^idle$/)],
         ['walk', find(/\|Walk$|Tank_Forward|^move$/)],
         ['run', find(/Gallop$|Tank_Forward|^move$/)],
-        ['attack', find(/Attack_Kick|Tank_Forward/)],
+        ['attack', find(/Attack_Kick|Tank_Forward|^fight$/)],
         ['die', find(/^die$/)],
       ];
       rideActions = Object.fromEntries(entries.filter(([, c]) => c).map(([n, c]) => [n, rideMixer!.clipAction(c!)]));

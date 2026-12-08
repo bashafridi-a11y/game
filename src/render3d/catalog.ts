@@ -153,6 +153,8 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
         man({ ...workman, helmet: 'none' }, 'staff'),
       ], era);
     case 'cavalry':
+      // Sculpted, rigged rider-and-horse models (one skin, their own idle/move/fight/die clips).
+      if (era === 3) return { ride: 'real/rider-knight', rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true };
       if (era >= 6) return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
       return {
         ride: faction === 'sun' ? 'real/horse-grey' : (['real/horse-bay', 'real/horse-chestnut'] as const)[era % 2], rideLen: 0.84, rideYaw: FACE_Z, seat: 0.7,
