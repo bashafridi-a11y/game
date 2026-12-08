@@ -1,30 +1,29 @@
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
-import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
+import { ResourceKind, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, maxHpOf, type EntityKind } from '../entities/types';
-import { buildingSprite, type BuildingArt } from './buildings';
-import { ALTITUDE, unitSpriteFor, unitSpriteKey } from './units';
+import { buildingSprite, finishBuilding, footprintSprite, type BuildingArt } from './buildings';
+import { bakeGround, drawWaterGlints, type Ground } from './ground';
+import { SoftFog } from './fog';
+import { drawFire, drawRemains, drawShots, drawVignette, type Remains, type Shot, type ShotStyle } from './effects';
+import { ALTITUDE, lookKey, mirror, unitFrame, type Anim, type Tool } from './figure';
 import { MIN_ZOOM, type Camera } from './camera';
 import {
   berrySprite,
   goldSprite,
-  grassTile,
   hearthCampSprite,
   keepSprite,
-  shoreTile,
   stoneSprite,
   cropTile,
   tileFill,
   tileOutline,
   treeSprite,
-  waterTile,
   type Sprite,
 } from './sprites';
 
 const VARIANTS = 4;
-const WATER_FRAMES = 8;
 
 interface Drawable {
   depth: number;
@@ -41,6 +40,7 @@ interface Drawable {
   /** Health ratio to draw a bar for. */
   hp?: number;
   barY?: number;
+  barW?: number;
   /** Colour of a carried resource bundle. */
   carry?: string;
   alpha?: number;
@@ -55,34 +55,32 @@ export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private back = document.createElement('canvas');
   private bctx: CanvasRenderingContext2D;
-  private grass: HTMLCanvasElement[] = [];
-  private shore: HTMLCanvasElement[] = [];
-  private water: HTMLCanvasElement[] = [];
   private trees: Sprite[] = [];
   private berries: Sprite[] = [];
   private golds: Sprite[] = [];
   private stones: Sprite[] = [];
   private sprites = new Map<string, Sprite>();
   private okTile = tileFill('rgba(90,220,90,0.35)');
-  private shroud = tileFill('rgba(8,6,4,0.5)');
-  private black = tileFill('#0d0b08');
   private crops = [0, 1, 2, 3].map((k) => cropTile(k));
   private badTile = tileFill('rgba(230,60,50,0.4)');
   private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
   private time = 0;
+  private ground: Ground | null = null;
+  private groundSeed = -1;
+  private fog = new SoftFog();
+  private facing = new Map<EntityId, number>();
+  private seen = new Map<EntityId, Remains>();
+  private remains: Remains[] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
     this.bctx = this.back.getContext('2d')!;
     for (let v = 0; v < VARIANTS; v++) {
-      this.grass.push(grassTile(v));
-      this.shore.push(shoreTile(v));
       this.trees.push(treeSprite(v));
       this.berries.push(berrySprite(v));
       this.golds.push(goldSprite(v));
       this.stones.push(stoneSprite(v));
     }
-    for (let f = 0; f < WATER_FRAMES; f++) this.water.push(waterTile(f));
   }
 
   resize(cam: Camera): void {
@@ -96,6 +94,19 @@ export class Renderer {
     // Big enough for the most zoomed-out view.
     this.back.width = Math.ceil(w / MIN_ZOOM) + 2;
     this.back.height = Math.ceil(h / MIN_ZOOM) + 2;
+  }
+
+  /** Finished (outlined, shadow-casting) building sprite for a kind/era style/colour. */
+  private buildingArt(kind: EntityKind, style: number, color: string): Sprite {
+    return this.cached(`b|${kind}|${style}|${color}`, () => {
+      const size = KINDS[kind].size;
+      const raw =
+        kind === 'capital' && style === 0 ? hearthCampSprite(color)
+        : kind === 'capital' && style === 1 ? keepSprite(color)
+        : buildingSprite(kind as BuildingArt, style, color, size);
+      const flat = kind === 'farm' || kind === 'airfield' || kind === 'silo';
+      return finishBuilding(raw, raw.ay + size * TILE_H, !flat);
+    });
   }
 
   private cached(key: string, make: () => Sprite): Sprite {
@@ -145,23 +156,31 @@ export class Renderer {
     const minY = Math.max(0, Math.floor(Math.min(...corners.map((c) => c.y))) - 2);
     const maxY = Math.min(m.height - 1, Math.ceil(Math.max(...corners.map((c) => c.y))) + 1);
 
-    const waterFrame = Math.floor(this.time / 220) % WATER_FRAMES;
     const drawables: Drawable[] = [];
 
-    // Ground pass.
+    // Ground: one baked canvas for the whole map, plus animated water glints.
+    if (!this.ground || this.groundSeed !== s.seed) {
+      this.ground = bakeGround(m, s.seed);
+      this.groundSeed = s.seed;
+    }
+    const g0 = this.ground;
+    {
+      const sx0 = left + g0.offsetX;
+      const cx0 = Math.max(0, sx0);
+      const cy0 = Math.max(0, top);
+      const cx1 = Math.min(g0.canvas.width, sx0 + bw);
+      const cy1 = Math.min(g0.canvas.height, top + bh);
+      if (cx1 > cx0 && cy1 > cy0) b.drawImage(g0.canvas, cx0, cy0, cx1 - cx0, cy1 - cy0, cx0 - sx0, cy0 - top, cx1 - cx0, cy1 - cy0);
+    }
+    drawWaterGlints(b, g0, this.time, left, top, bw, bh);
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
+        const i = idx(m, x, y);
+        if (vis.fog && vis.fog[i] === 0) continue; // unexplored: nothing to show
+        const v = Math.floor(hash2(x, y, s.seed) * VARIANTS);
         const p = worldToScreen(x, y);
         const dx = p.x - HALF_W - left;
         const dy = p.y - top;
-        if (dx > bw || dy > bh || dx < -HALF_W * 2 || dy < -TILE_H) continue;
-        const i = idx(m, x, y);
-        if (vis.fog && vis.fog[i] === 0) continue; // unexplored: stays black
-        const v = Math.floor(hash2(x, y, s.seed) * VARIANTS);
-        const t = m.terrain[i];
-        const tile = t === Terrain.Water ? this.water[(waterFrame + ((x + y) & 3)) % WATER_FRAMES] : t === Terrain.Shore ? this.shore[v] : this.grass[v];
-        b.drawImage(tile, dx, dy);
-
         const r = m.resource[i] as ResourceKind;
         if (r === ResourceKind.Crop) {
           b.drawImage(this.crops[Math.min(3, Math.floor((m.amount[i] / 176) * 4))], dx, dy);
@@ -173,20 +192,40 @@ export class Renderer {
       }
     }
 
+    // Remains of anything that died since last frame (drawn on the ground, under the living).
+    for (const [id, r] of this.seen) {
+      if (s.c.kind[id] === undefined) {
+        this.remains.push({ ...r, t0: this.time });
+        this.facing.delete(id);
+      }
+    }
+    this.remains = drawRemains(b, this.remains, this.time, left, top);
+
     // Entities.
     const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
-    const shots: Array<[number, number, number, number, number]> = [];
+    const shots: Shot[] = [];
+    const seen = new Map<EntityId, Remains>();
+    const fires: Array<[number, number, number, number, number]> = [];
     for (const id of s.entities) {
       if (!vis.canSee(id)) continue;
       const kind = s.c.kind[id];
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
-      if (cb && KINDS[kind].attack!.range >= 2) {
+      const era = s.players[s.c.owner[id]].era;
+      if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal)) {
         const age = s.tick - cb.lastShot + interp.alpha;
-        if (age >= 0 && age < 6) {
+        const dur = kind === 'siege' ? 12 : era >= 4 && kind !== 'capital' ? 3 : 6;
+        if (age >= 0 && age < dur) {
           const sx = KINDS[kind].isBuilding ? pos.x + KINDS[kind].size / 2 : pos.x;
           const sy = KINDS[kind].isBuilding ? pos.y + KINDS[kind].size / 2 : pos.y;
-          shots.push([sx, sy, cb.shotX, cb.shotY, age / 6]);
+          const style: ShotStyle = KINDS[kind].heal ? 'heal'
+            : kind === 'siege' ? (era <= 3 ? 'stone' : era >= 6 ? 'rocket' : 'shell')
+            : kind === 'tank' ? (era >= 7 ? 'beam' : 'shell')
+            : kind === 'aircraft' ? (era >= 7 ? 'beam' : 'bullet')
+            : kind === 'ranged' && era === 0 ? 'stone'
+            : kind === 'ranged' && era === 6 ? 'rocket'
+            : era >= 4 && kind !== 'capital' ? (era >= 7 ? 'beam' : 'bullet') : 'arrow';
+          shots.push({ x0: sx, y0: sy, x1: cb.shotX, y1: cb.shotY, t: age / dur, style, alt: KINDS[kind].flying ? ALTITUDE : 0 });
         }
       }
       const owner = s.players[s.c.owner[id]];
@@ -195,11 +234,14 @@ export class Renderer {
       const maxHp = maxHpOf(kind, owner.era, owner.faction);
       const hpRatio = s.c.health[id] / maxHp;
       if (def.isBuilding) {
-        let sp: Sprite;
-        if (kind === 'capital' && style === 0) sp = this.cached(`camp|${owner.color}`, () => hearthCampSprite(owner.color));
-        else if (kind === 'capital' && style === 1) sp = this.cached(`keep|${owner.color}`, () => keepSprite(owner.color));
-        else sp = this.cached(`${kind}|${style}|${owner.color}`, () => buildingSprite(kind as BuildingArt, style, owner.color, def.size));
+        const sp = this.buildingArt(kind, style, owner.color);
         const c = worldToScreen(pos.x, pos.y);
+        if (kind !== 'farm') seen.set(id, { x: pos.x, y: pos.y, t0: 0, building: true, size: def.size, sprite: sp });
+        if (s.c.construction[id] === undefined && hpRatio < 0.6 && kind !== 'farm') fires.push([pos.x, pos.y, def.size, hpRatio, id]);
+        if (kind !== 'farm') {
+          const fp = this.cached(`fp|${def.size}|${style}|${id % 3}`, () => footprintSprite(def.size, style === 0 ? 'dirt' : style === 1 ? 'stone' : 'concrete', 31 + (id % 3)));
+          b.drawImage(fp.canvas, Math.round(c.x - fp.ax - left), Math.round(c.y - fp.ay - top));
+        }
         const mid = worldToScreen(pos.x + def.size / 2, pos.y + def.size / 2);
         const cons = s.c.construction[id];
         drawables.push({
@@ -210,20 +252,65 @@ export class Renderer {
           barY: c.y - 14,
         });
       } else {
-        const sp = this.cached(`u|${unitSpriteKey(kind, style, owner.era, owner.faction)}|${owner.color}`, () => unitSpriteFor(kind, owner.color, style, owner.era, owner.faction));
-        const fly = def.flying ? ALTITUDE : 0;
         const pr = interp.prev.get(id);
         const ix = pr ? pr.x + (pos.x - pr.x) * interp.alpha : pos.x;
         const iy = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
         const c = worldToScreen(ix, iy);
         const w = s.c.worker[id];
-        // Working units bob gently.
-        const bob = w && w.phase === 'work' && w.task !== 'idle' ? (Math.floor(this.time / 180 + id) % 2) : 0;
+        // Animation state is derived from the sim each frame (UI-only facing memory).
+        const moving = !!pr && (Math.abs(pos.x - pr.x) > 1e-4 || Math.abs(pos.y - pr.y) > 1e-4);
+        let face = this.facing.get(id) ?? (hash2(id, 1, 9) > 0.5 ? 1 : -1);
+        let anim: Anim = 'idle';
+        let frame = 0;
+        const since = cb ? s.tick - cb.lastShot : 1e9;
+        const faceTo = (tx: number, ty: number) => {
+          const d = tx - ty - (pos.x - pos.y);
+          if (Math.abs(d) > 0.05) face = d > 0 ? 1 : -1;
+        };
+        if (cb && since >= 0 && since < 9 && (cb.shotX || cb.shotY)) {
+          anim = 'attack';
+          frame = Math.min(2, Math.floor(since / 3));
+          faceTo(cb.shotX, cb.shotY);
+        } else if (moving) {
+          anim = 'walk';
+          frame = Math.floor(this.time / 130 + id * 0.37) % 4;
+          faceTo(pos.x + (pos.x - pr!.x) * 10, pos.y + (pos.y - pr!.y) * 10);
+        } else if (w && w.phase === 'work' && w.task !== 'idle') {
+          anim = 'work';
+          frame = Math.floor(this.time / 260 + id * 0.5) % 2;
+          if (w.task === 'gather') faceTo(w.resX + 0.5, w.resY + 0.5);
+          else if (s.c.position[w.buildId]) {
+            const bp = s.c.position[w.buildId];
+            const bs = KINDS[s.c.kind[w.buildId]]?.size ?? 1;
+            faceTo(bp.x + bs / 2, bp.y + bs / 2);
+          }
+        }
+        this.facing.set(id, face);
+        let tool: Tool = 'none';
+        if (w) {
+          if (w.task === 'build') tool = 'hammer';
+          else if (w.task === 'gather' && w.phase !== 'toDrop') {
+            const rk = w.resKind as ResourceKind;
+            tool = rk === ResourceKind.Tree ? 'axe' : rk === ResourceKind.Gold || rk === ResourceKind.Stone ? 'pick' : 'basket';
+          }
+        }
+        const look = { kind, era: owner.era, faction: owner.faction, color: owner.color, tool };
+        const flick = kind === 'aircraft' ? Math.floor(this.time / 60) % 2 : 0;
+        const key = `f|${lookKey(look)}|${owner.color}|${anim}|${frame}|${face}|${flick}`;
+        const sp = this.cached(key, () => {
+          const base = this.cached(`f|${lookKey(look)}|${owner.color}|${anim}|${frame}|1|${flick}`, () => unitFrame(look, anim, frame, flick));
+          return face === 1 ? base : mirror(base);
+        });
+        const fly = def.flying ? ALTITUDE : 0;
+        seen.set(id, { x: ix, y: iy, t0: 0, building: false, size: 1, sprite: sp });
+        const tall = kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') ? 42 : kind === 'hero' ? 40 : kind === 'tank' || kind === 'siege' ? 32 : 34;
         drawables.push({
-          depth: fly ? 1e6 + ix + iy : ix + iy, sprite: sp, sx: c.x, sy: c.y + bob, selected: selected.has(id),
+          depth: fly ? 1e6 + ix + iy : ix + iy, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id),
+          ringR: kind === 'tank' || kind === 'siege' || kind === 'cavalry' ? 13 : 8,
           hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
           carry: w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined,
-          barY: c.y - 30 - fly - (sp.ay > 28 ? 6 : 0),
+          barY: c.y - tall - fly,
+          barW: kind === 'tank' || kind === 'siege' || kind === 'cavalry' ? 22 : 16,
         });
       }
     }
@@ -231,10 +318,9 @@ export class Renderer {
     // Placement ghost.
     if (overlay.ghost) {
       const g = overlay.ghost;
-      const def = KINDS[g.kind];
       const owner = s.players[g.player];
       const style = eraStyle(owner.era);
-      const sp = this.cached(`${g.kind}|${style}|${owner.color}`, () => buildingSprite(g.kind as BuildingArt, style, owner.color, def.size));
+      const sp = this.buildingArt(g.kind, style, owner.color);
       const c = worldToScreen(g.x, g.y);
       drawables.push({ depth: 1e9, sprite: sp, sx: c.x, sy: c.y, alpha: 0.45 });
     }
@@ -285,12 +371,12 @@ export class Renderer {
       b.globalAlpha = 1;
       if (d.carry) {
         b.fillStyle = '#1a1410';
-        b.fillRect(Math.round(d.sx - left) + 2, Math.round(d.sy - top) - 17, 5, 5);
+        b.fillRect(Math.round(d.sx - left) - 7, Math.round(d.sy - top) - 22, 5, 5);
         b.fillStyle = d.carry;
-        b.fillRect(Math.round(d.sx - left) + 3, Math.round(d.sy - top) - 16, 3, 3);
+        b.fillRect(Math.round(d.sx - left) - 6, Math.round(d.sy - top) - 21, 3, 3);
       }
       if (d.hp !== undefined) {
-        const w = d.ringR ? Math.min(60, d.ringR) : 16;
+        const w = d.barW ?? (d.ringR ? Math.min(60, d.ringR) : 16);
         const bx = Math.round((d.ringX ?? d.sx) - left - w / 2);
         const by = Math.round((d.barY ?? d.sy - 30) - top);
         b.fillStyle = '#1a0806';
@@ -300,32 +386,15 @@ export class Renderer {
       }
     }
 
-    // Projectiles: short arcing darts from shooter to target.
-    for (const [x0, y0, x1, y1, t] of shots) {
-      const a = worldToScreen(x0, y0);
-      const c = worldToScreen(x1, y1);
-      const x = a.x + (c.x - a.x) * t - left;
-      const y = a.y + (c.y - a.y) * t - top - 14 - Math.sin(t * Math.PI) * 18;
-      const dx = (c.x - a.x) * 0.06;
-      const dy = (c.y - a.y) * 0.06;
-      b.strokeStyle = '#f4ecd0';
-      b.lineWidth = 1;
-      b.beginPath();
-      b.moveTo(Math.round(x - dx) + 0.5, Math.round(y - dy) + 0.5);
-      b.lineTo(Math.round(x) + 0.5, Math.round(y) + 0.5);
-      b.stroke();
-    }
+    // Fires on damaged buildings, projectiles, and remains of the fallen.
+    for (const [fx, fy, fs, fhp, fid] of fires) drawFire(b, fx, fy, fs, fhp, fid, this.time, left, top);
+    drawShots(b, shots, left, top);
+    this.seen = seen;
 
-    // Shroud: explored-but-not-visible ground is dimmed.
+    // Fog of war: a low-res alpha map blitted with smoothing for soft edges.
     if (vis.fog) {
-      for (let y = minY; y <= maxY; y++) {
-        for (let x = minX; x <= maxX; x++) {
-          const f = vis.fog[idx(m, x, y)];
-          if (f === 2) continue;
-          const p = worldToScreen(x, y);
-          b.drawImage(f === 1 ? this.shroud : this.black, p.x - HALF_W - left, p.y - top);
-        }
-      }
+      this.fog.update(m, vis.fog, this.time);
+      this.fog.draw(b, left, top, bw, bh);
     }
 
     // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.
@@ -391,6 +460,7 @@ export class Renderer {
     const fracY = cam.y - cam.viewH / 2 / cam.zoom - top;
     const scale = cam.zoom * dpr;
     ctx.drawImage(this.back, 0, 0, bw, bh, -fracX * scale, -fracY * scale, bw * scale, bh * scale);
+    drawVignette(ctx, this.canvas.width, this.canvas.height);
 
     // Drag-select box in screen space.
     if (overlay.box) {

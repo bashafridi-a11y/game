@@ -2,6 +2,7 @@ import { TILE_H, TILE_W } from '../engine/iso';
 import { hash2 } from '../engine/rng';
 import { PAL } from './palette';
 import { blob, makeCanvas, px, shadeHex, shadow, type Sprite } from './sprites';
+import { outline } from './figure';
 
 /**
  * Procedural building and soldier sprites for every era style:
@@ -38,8 +39,18 @@ export function isoBox(ctx: Ctx, cx: number, cy: number, halfW: number, halfH: n
         } else if (st.pattern === 'panel') {
           col = ry % 10 === 0 || x % 12 === 0 ? st.wall[3] : left ? st.wall[0] : st.wall[2];
         }
-        if (st.windows && ry % 12 >= 5 && ry % 12 <= 8 && Math.abs(x - cx) % 10 >= 3 && Math.abs(x - cx) % 10 <= 5 && ry < height - 4 && ry > 3) col = st.windows;
-        px(ctx, x, y, col);
+        const win = st.windows && ry % 12 >= 5 && ry % 12 <= 8 && Math.abs(x - cx) % 10 >= 3 && Math.abs(x - cx) % 10 <= 5 && ry < height - 4 && ry > 3;
+        if (win) {
+          // Window with a lit pane and a sill.
+          col = ry % 12 === 8 ? '#d8cca8' : ry % 12 === 5 && Math.abs(x - cx) % 10 === 3 ? shadeHex(st.windows!, 1.8) : st.windows!;
+          px(ctx, x, y, col);
+          continue;
+        }
+        // Ambient occlusion near the ground, light near the top, fine grain, and a lit corner edge.
+        let f = 0.8 + 0.2 * Math.min(1, ry / 10) + (hash2(x, y, 17) - 0.5) * 0.08;
+        if (ry > height - 3) f *= 1.08;
+        if (Math.abs(x - cx) < 1) f *= left ? 1.12 : 0.9;
+        px(ctx, x, y, shadeHex(col, f));
       }
     }
   };
@@ -50,6 +61,22 @@ export function isoBox(ctx: Ctx, cx: number, cy: number, halfW: number, halfH: n
     const apex = topY - halfH * 1.6;
     tri(ctx, cx - halfW - 2, topY, cx, topY + halfH + 1, cx, apex, st.roofCols[0]);
     tri(ctx, cx, topY + halfH + 1, cx + halfW + 2, topY, cx, apex, st.roofCols[1]);
+    // Shingle courses: darker lines parallel to the eaves, with staggered gaps.
+    for (let r = 4; r < topY + halfH - apex; r += 4) {
+      const t = r / (topY + halfH + 1 - apex);
+      const yA = apex + r;
+      for (const side of [-1, 1]) {
+        const ex = cx + side * (halfW + 2) * t;
+        const ey = apex + (topY - apex) * t;
+        const n = Math.ceil(Math.abs(ex - cx));
+        for (let i = 0; i <= n; i++) {
+          if ((i + r) % 7 === 0) continue;
+          const xx = cx + (side * i);
+          const yy = yA + (ey - yA) * (i / Math.max(1, n));
+          px(ctx, xx, yy, shadeHex(side < 0 ? st.roofCols[0] : st.roofCols[1], 0.78));
+        }
+      }
+    }
     ctx.strokeStyle = st.roofCols[2];
     ctx.beginPath();
     ctx.moveTo(cx + 0.5, apex);
@@ -170,7 +197,7 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
     return { canvas: c, ax: ox, ay: oy };
   }
   if (kind === 'factory' || kind === 'airfield' || kind === 'silo') {
-    ground(ctx, ox, oy, size, '#5e5e58');
+    ground(ctx, ox, oy, size, 'rgba(0,0,0,0)');
     const inset = 10;
     if (kind === 'factory') {
       const st: BoxStyle = { wall: ['#8a5a44', '#7a4e3a', '#5e3a2a', '#3a2418'], top: '#5a5a5a', pattern: 'brick', roof: 'flat', windows: '#e0c070' };
@@ -212,7 +239,6 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
     return { canvas: c, ax: ox, ay: oy };
   }
   if (style === 0) {
-    ground(ctx, ox, oy, size, '#7d6a48');
     if (kind === 'house') {
       hut(ctx, ox, front - 14, 18, 24, 11);
     } else if (kind === 'storehouse') {
@@ -243,7 +269,6 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
     return { canvas: c, ax: ox, ay: oy };
   }
   const st = STYLE_BOX[style][kind];
-  ground(ctx, ox, oy, size, style === 2 ? '#6e6e68' : '#7a6444');
   const inset = size === 2 ? 8 : 10;
   const height = kind === 'house' ? 26 : kind === 'storehouse' ? 24 : kind === 'capital' ? 52 : 34;
   isoBox(ctx, ox, front - inset, fw / 2 - inset * 2, fh / 2 - inset, height, st);
@@ -325,4 +350,57 @@ export function unitSprite(color: string, style: number, role: 0 | 1 | 2): Sprit
     }
   }
   return { canvas: c, ax: X + 8, ay: 24 };
+}
+
+/** Dark outline plus a soft shadow cast to the lower right (light from the upper left). */
+export function finishBuilding(sp: Sprite, pivotY: number, shadowed = true): Sprite {
+  outline(sp.canvas, '#1a120c');
+  if (!shadowed) return sp;
+  const k = 0.75;
+  const sq = 0.42;
+  const src = sp.canvas;
+  const extra = Math.ceil(k * sq * 1.6 * pivotY) + 6;
+  const [c, ctx] = makeCanvas(src.width + extra, src.height);
+  const [sil, sctx] = makeCanvas(src.width, src.height);
+  sctx.drawImage(src, 0, 0);
+  sctx.globalCompositeOperation = 'source-in';
+  sctx.fillStyle = '#0a0806';
+  sctx.fillRect(0, 0, src.width, src.height);
+  ctx.globalAlpha = 0.32;
+  ctx.setTransform(1, 0, -k * sq * 1.6, sq, k * sq * 1.6 * pivotY, (1 - sq) * pivotY);
+  ctx.drawImage(sil, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(src, 0, 0);
+  return { canvas: c, ax: sp.ax, ay: sp.ay };
+}
+
+/** Packed-earth (or concrete) patch under a building, with a ragged dithered edge. */
+export function footprintSprite(size: number, kind: 'dirt' | 'stone' | 'concrete', salt: number): Sprite {
+  const fw = size * TILE_W;
+  const fh = size * TILE_H;
+  const pad = 10;
+  const [c, ctx] = makeCanvas(fw + pad * 2, fh + pad * 2);
+  const ox = fw / 2 + pad;
+  const oy = pad;
+  const base = kind === 'concrete' ? [104, 104, 98] : kind === 'stone' ? [118, 106, 86] : [116, 92, 60];
+  for (let y = 0; y < fh + pad * 2; y++) {
+    for (let x = 0; x < fw + pad * 2; x++) {
+      const dx = (x - ox) / (fw / 2);
+      const dy = (y - oy - fh / 2) / (fh / 2);
+      const dn = Math.abs(dx) + Math.abs(dy);
+      const r = hash2(x, y, salt);
+      const edge = 1.0 + (hash2(Math.floor(x / 3), Math.floor(y / 3), salt + 1) - 0.5) * 0.16;
+      if (dn > edge) continue;
+      const fade = dn > edge - 0.12 ? (edge - dn) / 0.12 : 1;
+      if (r > fade + 0.15) continue;
+      let t = 0.9 + r * 0.2;
+      if (kind === 'concrete' && (Math.abs(((x - ox) / 2 + (y - oy)) % 16) < 1 || Math.abs((-(x - ox) / 2 + (y - oy)) % 16) < 1)) t = 0.8;
+      if (kind !== 'concrete' && r > 0.94) t = 1.25;
+      const a = Math.min(1, fade * 1.4) * (kind === 'dirt' ? 0.92 : 1);
+      ctx.fillStyle = `rgba(${Math.round(base[0] * t)},${Math.round(base[1] * t)},${Math.round(base[2] * t)},${a.toFixed(2)})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  return { canvas: c, ax: ox, ay: oy };
 }

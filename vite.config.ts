@@ -4,5 +4,5 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   server: { port: 1420, strictPort: true },
-  build: { target: 'es2022', outDir: 'dist' },
+  build: { target: 'es2022', outDir: 'dist', chunkSizeWarningLimit: 1200 }, // three.js and its post-processing add ~700 kB
 });

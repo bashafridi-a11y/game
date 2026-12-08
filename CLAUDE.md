@@ -2,19 +2,22 @@
 
 An original isometric real-time strategy game for macOS that spans eras from
 the Stone Age to the Nuclear Era. Classic-RTS genre (economy, base building,
-armies), but **all names, factions, units, art, music and maps are original**.
+armies), but **all names, factions, units, rules, music and maps are original**.
 Do not copy names, rosters, art or factions from existing games (e.g. Age of
 Empires, Red Alert); use them only as genre inspiration.
+3D models and ground textures come from **CC0 asset packs** (KayKit, Quaternius,
+Kenney, ambientCG, Poly Haven), credited in `public/models/CREDITS.md`. Only add
+CC0 assets, credit them there, and never use assets that imitate another game.
 
-Stack: TypeScript, Vite, HTML5 Canvas 2D (procedural pixel art), Vitest.
-Desktop: Tauri (planned for Step 5, macOS Apple Silicon / Universal).
+Stack: TypeScript, Vite, three.js (real-time 3D, CC0 models and PBR textures), Canvas 2D for overlays and the HUD, Vitest.
+Desktop: Tauri (macOS Apple Silicon / Universal).
 
 ## Commands
 - `npm run dev` — dev server on http://localhost:1420 (fixed port for Tauri)
 - `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
 - `npm test` — Vitest unit tests (sim + math; no DOM)
 - `npm run build` — typecheck + production bundle in `dist/`
-- URL params: `?seed=123` map seed, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
+- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?fx=low` no ambient occlusion, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
 
 ## Folder structure
 ```
@@ -47,8 +50,9 @@ tests/       Vitest tests (node env, no DOM)
 5. **Eras are data.** Add eras, per-era names and unlocks in
    `entities/eras.ts`; systems look things up by id, never hard-code an era.
    Entity display names come from `eraName(kind, era, fallback)`.
-6. Art is procedural: sprites are drawn once into offscreen canvases with
-   `imageSmoothingEnabled = false`; the renderer only blits.
+6. Art: CC0 models in `public/models` (staged by `tools/assets/stage.sh`), CC0 textures in
+   `public/textures`. The procedural low-poly shapes in `src/render3d` (kit, buildings3d,
+   units3d, nature) remain as stand-ins while models load.
 
 ## Isometric math (2:1 diamond, TILE_W = 64, TILE_H = 32)
 World = tile coordinates (floats OK). Tile (0,0) is the top corner of the map;
@@ -88,6 +92,44 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - New sim behaviour gets a Vitest test (determinism + serialization stay green).
 - Verify visual changes in a headless browser (Playwright) before shipping.
 
+## Rendering (real-time 3D)
+- `render3d/world3d.ts` (`Renderer3D`): three.js scene on a WebGL canvas (`#world3d`) under the
+  2D `#world` canvas. Input stays on `#world`. The 2D canvas is a transparent overlay for fog
+  (`render/fog.ts`), water glints, HP bars, projectiles/fires (`render/effects.ts`), strikes and the drag box.
+- `render3d/camera3d.ts`: an orthographic camera at yaw 45°, pitch 30° that matches the 2D
+  projection exactly (`project(x, height, z)` = zoom-1 screen px; tested in `tests/camera3d.test.ts`).
+  So `render/camera.ts`, picking, minimap and overlays need no 3D code. three X = tile x, Z = tile y, Y = up.
+- Models: `assets.ts` loads every `.glb` at startup (`Assets.fitted()` scales a copy to a footprint,
+  height or length). `catalog.ts` is the data table: which model, weapon, mount and animation clip
+  each kind/era/faction uses (`buildingSpec`, `unitSpec`, `clipFor`). `models3d.ts` builds animated
+  units and buildings with team banners, scaffolding and rubble. The renderer's forward axis is +X;
+  `rideYaw` turns a model to face it.
+- Humans (`human.ts`): every soldier and worker is the realistic Quaternius UAL mannequin
+  (`models/human/mannequin.glb`; extra clips in `anims2.glb`, same Unreal-style skeleton). The
+  outfit (skin, face, hair, beard, clothing, armour, tabard in team colour) is painted in the
+  fragment shader from bind-pose coordinates, varied per unit by a seed. Weapons, tools, shields
+  and helmets are procedural meshes attached to the `hand_r`, `hand_l` and `Head` bones. Outfits
+  per era/kind live in `catalog.ts` (`man()`).
+- `pbr.ts`: `realSurface()` re-skins flat-coloured pack models with triplanar photo materials
+  (roof, wood, plaster, stone, metal from `textures/pbr`), classifying each pixel by its pack colour.
+- `trees.ts`: procedural broadleaf and pine trees (tube trunks with bark textures, leaf cards from
+  ambientCG atlases, wind sway in the vertex shader), grass clumps and wheat.
+- `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
+  shrubs, ferns) as InstancedMeshes.
+- `gear.ts`: procedural war gear. `dressHorse` adds tack per `UnitSpec.tack` (blanket, saddle, barded with caparison/chanfron/crinet/peytral, shabraque) on the `mount_*` bones; `dressSoldier` adds `Outfit.kit` (cloak, plume, quiver, scabbard, pauldrons, pack). Lance and sabre props.
+- `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
+- `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
+  pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
+- `terrain3d.ts`: textured ground (splat maps baked from the map blend grass, forest floor, sand
+  and gravel), animated water surface.
+- Lighting: AgX tone mapping, image-based light from `textures/sky/day.hdr` (Poly Haven), one sun
+  with shadows whose frustum follows the view.
+- Post-processing (`world3d.ts`): GTAO ambient occlusion, bloom, colour grade (haze, S-curve,
+  split tone, vignette), SMAA. `?fx=low` skips ambient occlusion for slower machines.
+- Fallback: until `Assets.done`, the procedural stand-ins (`kit.ts`, `buildings3d.ts`, `units3d.ts`,
+  `nature.ts`) and the baked ground are shown.
+- Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).
+
 ## Roadmap
 1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
 2. ✅ Isometric map, procedural terrain/resources, camera, retro HUD, minimap
@@ -99,3 +141,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
    Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
    unit sprites (`render/units.ts`). Not yet: navy, walls/towers, sound, save/load, difficulty levels.
+7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
+8. ✅ CC0 model packs, textured terrain, water and post-processing.
+9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.
+10. ✅ Realistic animals and war machines (`public/models/real`), ambient wildlife (`render3d/wildlife.ts`), warm saturated grade.

@@ -6,6 +6,7 @@ import { ERAS } from '../entities/eras';
 import { KINDS, damageOf, kindDef, maxHpOf, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost, itemTime } from '../systems/production';
+import { portrait } from './portrait';
 import { ICONS } from './icons';
 import type { Minimap } from './minimap';
 import type { Placement } from './placement';
@@ -39,6 +40,7 @@ interface Action {
   cost?: Partial<Resources>;
   hint: string;
   enabled: boolean;
+  icon?: HTMLCanvasElement;
   run: () => void;
 }
 
@@ -178,7 +180,7 @@ export class Hud {
       const cost = itemCost(s, b, item) ?? {};
       const reason = blockReason(s, b, item);
       const label =
-        item === 'advance' ? (next ? `Advance: ${next.name}` : 'Final era')
+        item === 'advance' ? (next ? next.name : 'Final era')
         : item === 'strike' ? 'Charge strike'
         : displayName(item, pl.era, pl.faction);
       let blurb = '';
@@ -190,8 +192,9 @@ export class Hud {
         key,
         label,
         cost,
-        hint: `${item === 'advance' || item === 'strike' ? label : `Train ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
+        hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' ? label : `Train ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
         enabled: !reason,
+        icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : portrait(item, pl.era, pl.faction, pl.color, 30),
         run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
       };
     };
@@ -222,6 +225,7 @@ export class Hud {
           cost,
           hint: `Build ${name}: ${costText(cost)} · ${what}`,
           enabled: canAfford(pl.resources, cost),
+          icon: portrait(k, pl.era, pl.faction, pl.color, 30),
           run: () => this.placement.start(k),
         });
       }
@@ -239,6 +243,13 @@ export class Hud {
       const a = list[i];
       const b = el('button', 'cmd');
       if (a) {
+        if (a.icon) {
+          const img = el('img', 'cmd-icon');
+          img.src = a.icon.toDataURL();
+          img.alt = '';
+          b.append(img);
+          b.classList.add('has-icon');
+        }
         b.append(el('span', 'cmd-label', a.label), el('span', 'cmd-key', a.key.toUpperCase()));
         if (a.cost) b.append(el('span', 'cmd-cost', shortCost(a.cost)));
         b.title = a.hint;
@@ -263,6 +274,12 @@ export class Hud {
       const hp = Math.ceil(s.c.health[id]);
       const max = maxHpOf(kind, owner.era, owner.faction);
       const name = displayName(kind, owner.era, owner.faction);
+      const pic = portrait(kind, owner.era, owner.faction, owner.color, 72);
+      const frame = el('div', 'portrait');
+      const img = el('img');
+      img.src = pic.toDataURL();
+      frame.append(img);
+      this.status.append(frame);
       const head = el('div', 'status-name', name);
       const sub = el('div', 'status-sub', `${owner.name} · ${factionOf(owner.faction).name}`);
       sub.style.color = owner.color;
