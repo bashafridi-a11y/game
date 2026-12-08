@@ -15,11 +15,13 @@ from, or made to look like, another game.
 | `city/` | KayKit City Builder Bits 1.0 | Kay Lousberg | CC0 1.0 |
 | `space/` | KayKit Space Base Bits 1.0 | Kay Lousberg | CC0 1.0 |
 | `rts/` | Ultimate Fantasy RTS | Quaternius ([quaternius.com](https://quaternius.com)) | CC0 1.0 |
-| `vehicles/Tank*.glb` | Animated Tanks Pack | Quaternius | CC0 1.0 |
-| `vehicles/Horse*.glb` | Ultimate Animated Animal Pack | Quaternius | CC0 1.0 |
-| `vehicles/Bob.glb`, `vehicles/Spitfire.glb` | Ultimate Spaceships Pack | Quaternius | CC0 1.0 |
 | `vehicles/siege-*.glb` | Castle Kit 2.0 | Kenney ([kenney.nl](https://kenney.nl)) | CC0 1.0 |
-| `vehicles/car.glb` | KayKit Mystery Monthly (Driver) | Kay Lousberg | CC0 1.0 |
+| `real/horse-*.glb`, `real/bison.glb`, `real/caribou.glb`, `real/fox.glb`, `real/bomber.glb`, `real/stealth.glb` | models-realistic-cc0 (realistic rigged animals and aircraft; the horses' trot and fall clips are copied from its rigged cavalry horse) | civ-clone ([github.com/civ-clone/models-realistic-cc0](https://github.com/civ-clone/models-realistic-cc0)), made with Meshy | CC0 1.0 |
+| `real/deer.glb` | Deer Female (mesh, idle, run, die) | Čestmír Dammer (kelgar.org), via OpenGameArt | CC0 1.0 |
+| `real/t12.glb` | T-12 soviet light tank lowpoly | OpenGameArt | CC0 1.0 |
+| `real/abrams.glb` | Abrams tank (repainted olive) | OpenGameArt | CC0 1.0 |
+| `real/gaz.glb` | Lowpoly soviet jeep (GAZ-67) | OpenGameArt | CC0 1.0 |
+| `real/uaz.glb` | Soviet military off-road vehicle | OpenGameArt | CC0 1.0 |
 
 Licence texts: `licenses/`. The pack files were converted to self-contained `.glb` with
 textures capped at 512 px by `tools/assets/stage.sh`, which also lists each source file.

@@ -18,3 +18,11 @@ each with a `MANIFEST.tsv`).
     prunes and dedups.
 - Textures (`public/textures/pbr`): ambientCG 1K sets resized to 512 px jpg (`_c` colour,
   `_n` OpenGL normal, `_r` roughness). Leaf atlases keep alpha as png.
+- Realistic animals and vehicles (`public/models/real`):
+  - civ-clone/models-realistic-cc0 (GitHub): rigged horses, bison, caribou, fox, bombers.
+    `node addclips.mjs horse.glb cavalry.glb out.glb move,die mount_` copies the cavalry horse's
+    trot and fall onto the riderless horses (same `mount_` skeleton).
+  - OpenGameArt CC0 entries come from the `zuujis-cc0/opengameart-3d-art-*` mirrors (MANIFEST.tsv).
+    `.blend`/`.fbx` files are converted with Blender as a Python module (`pip install bpy`):
+    `python conv.py -- src out.glb maxTris [excludeRegex] [rotZ] [paintHex]` joins, decimates,
+    centres on the ground and exports GLB. FBX animations use FBX2glTF plus `addclips.mjs`.

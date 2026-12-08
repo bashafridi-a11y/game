@@ -83,6 +83,10 @@ export interface UnitSpec {
   /** Real-surface materials for vehicles. */
   real?: boolean;
   hover?: number;
+  /** Rocket pods on the roof (rocket artillery). */
+  rack?: boolean;
+  /** Paint the model's owner-colour material (`baked-owner`) in the team colour. */
+  team?: boolean;
 }
 
 const H = 0.62; // a person stands about 0.62 tiles tall
@@ -138,10 +142,9 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
         man({ ...workman, helmet: 'none' }, 'staff'),
       ], era);
     case 'cavalry':
-      if (era >= 7) return { ride: 'space/spacetruck', rideLen: 0.9, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, real: true, hover: 0.12 };
-      if (era >= 6) return { ride: 'vehicles/car', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, real: true };
+      if (era >= 6) return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
       return {
-        ride: era >= 5 ? 'vehicles/Horse_White' : 'vehicles/Horse', rideLen: 0.82, rideYaw: FACE_Z, seat: 0.72,
+        ride: faction === 'sun' ? 'real/horse-grey' : (['real/horse-bay', 'real/horse-chestnut'] as const)[era % 2], rideLen: 0.84, rideYaw: FACE_Z, seat: 0.7,
         ...pick<UnitSpec>([
           man(leather, 'spear', 'spear'),
           man(leather, 'spear', 'spear'),
@@ -158,25 +161,25 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
         { ride: 'vehicles/siege-catapult', rideLen: 1.2, grip: 'unarmed', scale: 1, real: true },
         { ride: 'vehicles/siege-trebuchet', rideLen: 1.3, grip: 'unarmed', scale: 1, real: true },
         { ride: 'ph/cannon_01', rideLen: 1.1, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 },
-        { ride: 'vehicles/Tank3', rideLen: 1.45, rideYaw: Math.PI, grip: 'unarmed', scale: 1, real: true },
+        { ride: 'ph/cannon_01', rideLen: 1.3, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 },
+        { ride: 'real/uaz', rideLen: 1.3, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, rack: true },
       ], era);
     case 'tank':
-      return era >= 7 ? { ride: 'vehicles/Tank2', rideLen: 1.6, rideYaw: Math.PI, grip: 'unarmed', scale: 1, real: true }
-        : era >= 6 ? { ride: 'vehicles/Tank', rideLen: 1.55, rideYaw: Math.PI, grip: 'unarmed', scale: 1, real: true }
-        : { ride: 'vehicles/Tank4', rideLen: 1.5, rideYaw: Math.PI, grip: 'unarmed', scale: 1, real: true };
+      return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 }
+        : { ride: 'real/t12', rideLen: 1.5, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 };
     case 'aircraft':
       return era >= 7
-        ? { ride: 'vehicles/Bob', rideLen: 1.5, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, real: true, hover: 0.75 }
-        : { ride: 'space/lander_A', rideLen: 1.2, grip: 'unarmed', scale: 1, real: true, hover: 0.75 };
+        ? { ride: 'real/stealth', rideLen: 2.1, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: 0.9, team: true }
+        : { ride: 'real/bomber', rideLen: 1.9, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: 0.8, team: true };
     case 'unique':
       if (faction === 'ashen') return man({ ...furs, helmet: 'none' }, 'two', 'greataxe', undefined, H * 1.1);
       if (faction === 'tide') return man({ ...leather, helmet: 'hood' }, 'rifle', 'crossbow');
-      if (faction === 'sun') return { ...man(knight, 'spear', 'halberd'), ride: 'vehicles/Horse_White', rideLen: 0.86, rideYaw: FACE_Z, seat: 0.72 };
+      if (faction === 'sun') return { ...man(knight, 'spear', 'halberd'), ride: 'real/horse-grey', rideLen: 0.86, rideYaw: FACE_Z, seat: 0.7 };
       return man({ ...workman, armor: 'leather' }, 'throw', 'wrench');
     case 'hero':
       if (faction === 'ashen') return man({ ...furs, armor: 'leather', helmet: 'none' }, 'two', 'greataxe', undefined, H * 1.25);
       if (faction === 'tide') return man({ ...musketeer, helmet: 'kettle' }, 'rifle', 'rifle', undefined, H * 1.2);
-      if (faction === 'sun') return { ...man(knight, 'one', 'sword', 'shield_kite', H * 1.05), ride: 'vehicles/Horse_White', rideLen: 0.9, rideYaw: FACE_Z, seat: 0.72 };
+      if (faction === 'sun') return { ...man(knight, 'one', 'sword', 'shield_kite', H * 1.05), ride: 'real/horse-grey', rideLen: 0.9, rideYaw: FACE_Z, seat: 0.7 };
       return man({ ...workman, armor: 'leather', helmet: 'steel' }, 'one', 'wrench', undefined, H * 1.25);
     default:
       return man(peasant, 'unarmed');
@@ -232,6 +235,7 @@ export function allModels(): string[] {
     }
   }
   for (const n of NATURE_MODELS) out.add(n);
+  for (const n of ['real/deer', 'real/horse-bay', 'real/horse-chestnut', 'real/horse-grey', 'real/bison', 'real/caribou', 'real/fox']) out.add(n);
   out.add('human/mannequin');
   out.add('human/anims2');
   return [...out];

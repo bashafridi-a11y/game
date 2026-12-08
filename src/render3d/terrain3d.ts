@@ -198,7 +198,7 @@ vec3 col = mix(cg, cg2, sp.a * 0.7);
 // Natural, slightly dry meadow tones with large-scale variation so tiling never shows.
 float macro = texture2D(uGrass2, vWXZ * 0.021).g;
 float macro2 = texture2D(uDirt, vWXZ * 0.013 + 0.37).r;
-col = sat(col, 0.78) * vec3(0.8, 0.84, 0.66);
+col = sat(col, 1.0) * vec3(0.9, 0.98, 0.62);
 col *= mix(0.78, 1.12, smoothstep(0.15, 0.65, macro));
 col = mix(col, col * vec3(1.12, 1.0, 0.78), smoothstep(0.35, 0.7, macro2) * 0.6);
 col = mix(col, cd * vec3(1.05, 0.98, 0.9), sp.r * 0.85);

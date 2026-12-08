@@ -1,4 +1,4 @@
-import { AnimationMixer, Color, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
+import { AnimationMixer, CircleGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
@@ -72,22 +72,56 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         mesh.material = m;
       });
     }
+    if (spec.team || spec.rack) {
+      v.traverse((o) => {
+        const mesh = o as Mesh;
+        if (!mesh.isMesh) return;
+        const mm = mesh.material as MeshStandardMaterial;
+        if (spec.team && /owner/.test(mm.name)) {
+          const m = mm.clone();
+          m.color.set(color);
+          mesh.material = m;
+        }
+      });
+    }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
     v.position.y = hover;
     body.add(v);
     const b = assets.box(spec.ride)!;
     const k = (spec.rideLen ?? 1) / Math.max(b.size.x, b.size.z);
     rideTop = b.size.y * k;
+    if (spec.rack) {
+      // Rocket pods: two banks of launch tubes on a tilted frame over the rear deck.
+      const len = spec.rideLen ?? 1;
+      const metal = new MeshStandardMaterial({ color: '#4d5236', roughness: 0.55, metalness: 0.4, normalMap: pbrTex('metal_painted_n', false) });
+      const dark = new MeshStandardMaterial({ color: '#15160f', roughness: 0.8 });
+      const rack = new Group();
+      const tube = new CylinderGeometry(0.022 * len, 0.022 * len, 0.42 * len, 10).rotateZ(Math.PI / 2);
+      const cap = new CircleGeometry(0.019 * len, 10).rotateY(Math.PI / 2);
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) {
+        const t = new Mesh(tube, metal);
+        t.position.set(0, r * 0.048 * len, (c - 1.5) * 0.048 * len);
+        const h = new Mesh(cap, dark);
+        h.position.set(0.211 * len, t.position.y, t.position.z);
+        rack.add(t, h);
+      }
+      rack.rotation.z = 0.32;
+      rack.position.set(-0.12 * len, hover + rideTop * 1.02, 0);
+      rack.traverse((o) => (o.castShadow = true));
+      body.add(rack);
+      rideTop += 0.1 * len;
+    }
     height = hover + rideTop;
     const clips = assets.gltf(spec.ride)!.animations;
     if (clips.length) {
       rideMixer = new AnimationMixer(v);
       const find = (re: RegExp) => clips.find((c) => re.test(c.name));
       const entries: Array<[string, AnimationClip | undefined]> = [
-        ['idle', find(/\|Idle$/)],
-        ['walk', find(/\|Walk$|Tank_Forward/)],
-        ['run', find(/Gallop$|Tank_Forward/)],
+        ['idle', find(/\|Idle$|^idle$/)],
+        ['walk', find(/\|Walk$|Tank_Forward|^move$/)],
+        ['run', find(/Gallop$|Tank_Forward|^move$/)],
         ['attack', find(/Attack_Kick|Tank_Forward/)],
+        ['die', find(/^die$/)],
       ];
       rideActions = Object.fromEntries(entries.filter(([, c]) => c).map(([n, c]) => [n, rideMixer!.clipAction(c!)]));
     }
@@ -180,7 +214,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           shownTool = tool;
         }
         if (spec.human) play(spec.ride ? clipFor('ride', spec.grip, tool) : clipFor(anim, spec.grip, tool, carrying));
-        if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('Horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? 'attack' : 'idle');
+        if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? 'attack' : 'idle');
         if (hover) body.position.y = Math.sin(performance.now() / 450 + offset * 3) * 0.04;
       }
       if (first && mixer) {
@@ -193,6 +227,15 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     die() {
       dead = true;
       if (spec.human && !spec.ride) play(clipFor('death', spec.grip, 'none'), true);
+      const d = rideActions.die;
+      if (d && rideMixer) {
+        d.setLoop(LoopOnce, 1);
+        d.clampWhenFinished = true;
+        d.reset().play();
+        const prev = rideActions[rideCur];
+        if (prev && prev !== d) d.crossFadeFrom(prev, 0.2, false);
+        rideCur = 'die';
+      }
     },
   };
 }

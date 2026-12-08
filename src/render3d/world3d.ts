@@ -51,6 +51,7 @@ import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
 import { Nature } from './nature';
 import { Scatter } from './scatter';
+import { Wildlife } from './wildlife';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
 import { AIR_ALT, makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
@@ -100,11 +101,11 @@ const discMat = (color: string) => {
 
 /**
  * Filmic finishing pass: aerial perspective (distant ground, toward the top of
- * the screen, fades into a cool haze), a gentle S-curve, warm highlights and
- * cool shadows, and a soft lens vignette.
+ * the screen, fades into a light warm haze), rich saturation with a warm tint,
+ * a gentle S-curve, warm highlights and cool shadows, and a soft vignette.
  */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uHaze: { value: new Color('#9fb1c2') }, uHazeAmt: { value: 0.1 } },
+  uniforms: { tDiffuse: { value: null }, uHaze: { value: new Color('#d8c9a4') }, uHazeAmt: { value: 0.035 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 uHaze; uniform float uHazeAmt; varying vec2 vUv;
 void main(){
@@ -112,12 +113,14 @@ void main(){
   float haze = smoothstep(0.35, 1.0, vUv.y) * uHazeAmt;
   c.rgb = mix(c.rgb, uHaze, haze);
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-  c.rgb = mix(vec3(l), c.rgb, 1.04);
+  // Rich, warm, saturated look: classic hand-painted strategy-game palette.
+  c.rgb = mix(vec3(l), c.rgb, 1.24);
+  c.rgb *= vec3(1.05, 1.01, 0.9);
   vec3 s = c.rgb;
   c.rgb = s * s * (3.0 - 2.0 * s) * 0.35 + s * 0.65;
   c.rgb *= mix(vec3(0.95, 0.98, 1.04), vec3(1.04, 1.0, 0.95), smoothstep(0.1, 0.7, l));
   vec2 d = vUv - 0.5;
-  c.rgb *= 1.0 - dot(d, d) * 0.55;
+  c.rgb *= 1.0 - dot(d, d) * 0.3;
   gl_FragColor = vec4(max(c.rgb, 0.0), c.a);
 }`,
 };
@@ -153,6 +156,7 @@ export class Renderer3D {
   private terrain: TerrainMeshes | null = null;
   private nature: Nature | null = null;
   private scatter: Scatter | null = null;
+  private wildlife: Wildlife | null = null;
   private blocked = new Set<number>();
   private seed = -1;
   private ents = new Map<EntityId, Ent>();
@@ -172,7 +176,7 @@ export class Renderer3D {
     this.gl = new WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
     this.gl.outputColorSpace = SRGBColorSpace;
     this.gl.toneMapping = AgXToneMapping;
-    this.gl.toneMappingExposure = 1.25;
+    this.gl.toneMappingExposure = 1.32;
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = PCFShadowMap;
     this.gl.setClearColor('#0d0b08');
@@ -234,11 +238,12 @@ export class Renderer3D {
   }
 
   private clearWorld(): void {
-    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root]) if (o) this.scene.remove(o);
+    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root]) if (o) this.scene.remove(o);
     this.groundMesh = null;
     this.terrain = null;
     this.nature = null;
     this.scatter = null;
+    this.wildlife = null;
     for (const e of this.ents.values()) this.scene.remove(e.obj);
     this.ents.clear();
     if (this.ghost) this.scene.remove(this.ghost.obj);
@@ -256,8 +261,11 @@ export class Renderer3D {
       this.scene.add(this.terrain.ground, this.terrain.water);
       this.scatter = new Scatter(m, s.seed, this.assets);
       this.scene.add(this.scatter.root);
+      const homes = s.entities.filter((id) => KINDS[s.c.kind[id]].isBuilding).map((id) => s.c.position[id]);
+      this.wildlife = new Wildlife(m, this.assets, homes);
+      this.scene.add(this.wildlife.root);
       this.sun.intensity = 3.4;
-      this.sun.color.set('#ffe7c4');
+      this.sun.color.set('#ffdfae');
       this.hemi.intensity = 0.25;
       return;
     }
@@ -323,6 +331,15 @@ export class Renderer3D {
     }
     if (this.scatter) this.scatter.update(this.blocked);
     this.terrain?.tick(t);
+    if (this.wildlife) {
+      // Animals keep clear of every unit and building and bolt from soldiers.
+      const threats: Array<{ x: number; y: number }> = [];
+      for (const id of s.entities) {
+        const p = s.c.position[id];
+        threats.push({ x: p.x + 0.5, y: p.y + 0.5 });
+      }
+      this.wildlife.update(Math.min(0.1, dtMs / 1000), vis.fog, threats);
+    }
     treeMaterials().wind.value = t;
 
     const dt = Math.min(0.1, dtMs / 1000);

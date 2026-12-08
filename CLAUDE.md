@@ -116,6 +116,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   ambientCG atlases, wind sway in the vertex shader), grass clumps and wheat.
 - `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
   shrubs, ferns) as InstancedMeshes.
+- `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
 - `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
   pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
 - `terrain3d.ts`: textured ground (splat maps baked from the map blend grass, forest floor, sand
@@ -142,3 +143,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
 8. ✅ CC0 model packs, textured terrain, water and post-processing.
 9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.
+10. ✅ Realistic animals and war machines (`public/models/real`), ambient wildlife (`render3d/wildlife.ts`), warm saturated grade.
