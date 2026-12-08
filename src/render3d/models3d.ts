@@ -3,6 +3,7 @@ import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { buildingSpec, clipFor, unitSpec, type Team } from './catalog';
+import { dressHorse } from './gear';
 import { makeHuman, makeProp } from './human';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -72,6 +73,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         mesh.material = m;
       });
     }
+    if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, color, era);
     if (spec.team || spec.rack) {
       v.traverse((o) => {
         const mesh = o as Mesh;
@@ -117,7 +119,8 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       rideMixer = new AnimationMixer(v);
       const find = (re: RegExp) => clips.find((c) => re.test(c.name));
       const entries: Array<[string, AnimationClip | undefined]> = [
-        ['idle', find(/\|Idle$|^idle$/)],
+        // A ridden horse stands to attention rather than grazing.
+        ['idle', spec.tack ? undefined : find(/\|Idle$|^idle$/)],
         ['walk', find(/\|Walk$|Tank_Forward|^move$/)],
         ['run', find(/Gallop$|Tank_Forward|^move$/)],
         ['attack', find(/Attack_Kick|Tank_Forward/)],
@@ -189,8 +192,13 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     current = a;
   };
   const playRide = (name: string) => {
+    if (name === rideCur) return;
     const a = rideActions[name] ?? rideActions.idle;
-    if (!a || name === rideCur) return;
+    if (!a) {
+      rideActions[rideCur]?.fadeOut(0.3);
+      rideCur = name;
+      return;
+    }
     a.reset().play();
     const prev = rideActions[rideCur];
     if (prev) a.crossFadeFrom(prev, 0.2, false);

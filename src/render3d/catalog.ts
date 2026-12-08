@@ -1,6 +1,7 @@
 import type { EntityKind } from '../entities/types';
 import { eraStyle } from '../entities/eras';
 import type { Offhand, Outfit, Weapon } from './human';
+import type { Tack } from './gear';
 
 /**
  * Which CC0 model represents each kind, era and faction (files in public/models).
@@ -83,6 +84,8 @@ export interface UnitSpec {
   /** Real-surface materials for vehicles. */
   real?: boolean;
   hover?: number;
+  /** Horse tack and barding (realistic horses only). */
+  tack?: Tack;
   /** Rocket pods on the roof (rocket artillery). */
   rack?: boolean;
   /** Paint the model's owner-colour material (`baked-owner`) in the team colour. */
@@ -96,15 +99,23 @@ const furs: O = { armor: 'none', helmet: 'none', pants: P.brown, furs: true };
 const peasant: O = { armor: 'none', helmet: 'none', pants: P.brown };
 const workman: O = { armor: 'none', helmet: 'cap', pants: P.grey, long: true };
 const leather: O = { armor: 'leather', helmet: 'cap', pants: P.brown };
-const mail: O = { armor: 'mail', helmet: 'kettle', pants: P.grey, long: true };
-const knight: O = { armor: 'plate', helmet: 'great', pants: P.grey, long: true };
-const musketeer: O = { armor: 'none', helmet: 'cap', pants: P.navy, long: true };
+const mail: O = { armor: 'mail', helmet: 'kettle', pants: P.grey, long: true, kit: { cloak: true } };
+const knight: O = { armor: 'plate', helmet: 'great', pants: P.grey, long: true, kit: { plume: true, cloak: true } };
+const musketeer: O = { armor: 'none', helmet: 'cap', pants: P.navy, long: true, belts: true };
 const soldier: O = { armor: 'modern', helmet: 'steel', pants: P.olive, long: true };
 const future: O = { armor: 'plate', helmet: 'visor', pants: P.black, long: true };
 const robe: O = { armor: 'robe', helmet: 'hood', pants: P.tan, long: true };
 
 const pick = <T,>(list: T[], era: number): T => list[Math.min(list.length - 1, era)];
-const man = (outfit: O, grip: Grip, right?: Weapon, left?: Offhand, scale = H): UnitSpec => ({ human: { outfit, right, left }, grip, scale });
+/** A soldier; kit that follows from the gear (scabbard for blades, quiver for bows, pauldrons on plate, pack on fatigues). */
+const man = (outfit: O, grip: Grip, right?: Weapon, left?: Offhand, scale = H): UnitSpec => {
+  const kit = { ...(outfit.kit ?? {}) };
+  if (right === 'sword' || right === 'sabre') kit.scabbard = true;
+  if (right === 'bow' || left === 'bow' || right === 'crossbow') kit.quiver = true;
+  if (outfit.armor === 'plate' && outfit.helmet !== 'visor') kit.pauldrons = true;
+  if (outfit.armor === 'modern') kit.pack = true;
+  return { human: { outfit: { ...outfit, kit }, right, left }, grip, scale };
+};
 
 export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSpec {
   switch (kind) {
@@ -145,13 +156,14 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
       if (era >= 6) return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
       return {
         ride: faction === 'sun' ? 'real/horse-grey' : (['real/horse-bay', 'real/horse-chestnut'] as const)[era % 2], rideLen: 0.84, rideYaw: FACE_Z, seat: 0.7,
+        tack: pick<Tack>(['blanket', 'blanket', 'saddle', 'barded', 'shabraque', 'shabraque'], era),
         ...pick<UnitSpec>([
-          man(leather, 'spear', 'spear'),
-          man(leather, 'spear', 'spear'),
-          man(leather, 'one', 'axe'),
-          man(mail, 'one', 'sword', 'shield_kite'),
-          man(knight, 'spear', 'halberd'),
-          man(musketeer, 'one', 'sword'),
+          man({ ...furs, kit: { cloak: true } }, 'spear', 'javelin'),
+          man({ ...leather, kit: { cloak: true } }, 'spear', 'spear', 'shield_round'),
+          man(mail, 'one', 'sword', 'shield_round'),
+          man(knight, 'spear', 'lance', 'shield_kite'),
+          man({ ...musketeer, helmet: 'kettle', kit: { cloak: true } }, 'one', 'sabre'),
+          man({ ...musketeer, kit: { plume: true } }, 'one', 'sabre'),
         ], era),
       } as UnitSpec;
     case 'siege':
@@ -174,12 +186,12 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
     case 'unique':
       if (faction === 'ashen') return man({ ...furs, helmet: 'none' }, 'two', 'greataxe', undefined, H * 1.1);
       if (faction === 'tide') return man({ ...leather, helmet: 'hood' }, 'rifle', 'crossbow');
-      if (faction === 'sun') return { ...man(knight, 'spear', 'halberd'), ride: 'real/horse-grey', rideLen: 0.86, rideYaw: FACE_Z, seat: 0.7 };
+      if (faction === 'sun') return { ...man(knight, 'spear', 'lance', 'shield_kite'), ride: 'real/horse-grey', rideLen: 0.86, rideYaw: FACE_Z, seat: 0.7, tack: 'barded' };
       return man({ ...workman, armor: 'leather' }, 'throw', 'wrench');
     case 'hero':
       if (faction === 'ashen') return man({ ...furs, armor: 'leather', helmet: 'none' }, 'two', 'greataxe', undefined, H * 1.25);
       if (faction === 'tide') return man({ ...musketeer, helmet: 'kettle' }, 'rifle', 'rifle', undefined, H * 1.2);
-      if (faction === 'sun') return { ...man(knight, 'one', 'sword', 'shield_kite', H * 1.05), ride: 'real/horse-grey', rideLen: 0.9, rideYaw: FACE_Z, seat: 0.7 };
+      if (faction === 'sun') return { ...man(knight, 'one', 'sword', 'shield_kite', H * 1.05), ride: 'real/horse-grey', rideLen: 0.9, rideYaw: FACE_Z, seat: 0.7, tack: 'barded' };
       return man({ ...workman, armor: 'leather', helmet: 'steel' }, 'one', 'wrench', undefined, H * 1.25);
     default:
       return man(peasant, 'unarmed');

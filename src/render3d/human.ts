@@ -14,6 +14,7 @@ import {
   type SkinnedMesh,
 } from 'three';
 import type { Assets } from './assets';
+import { dressSoldier, makeLance, makeSabre, type Kit } from './gear';
 import { pbrTex } from './pbr';
 
 /**
@@ -28,7 +29,7 @@ export type Armor = 'none' | 'leather' | 'mail' | 'plate' | 'modern' | 'robe';
 export type Helmet = 'none' | 'hood' | 'cap' | 'kettle' | 'great' | 'steel' | 'visor';
 export type Weapon =
   | 'club' | 'spear' | 'javelin' | 'axe' | 'greataxe' | 'sword' | 'halberd' | 'bow' | 'crossbow' | 'musket' | 'rifle'
-  | 'smg' | 'staff' | 'wrench' | 'warhammer' | 'shotgun' | 'blaster';
+  | 'smg' | 'staff' | 'wrench' | 'warhammer' | 'shotgun' | 'blaster' | 'lance' | 'sabre' | 'carbine';
 export type Offhand = 'none' | 'shield_round' | 'shield_kite' | 'shield_riot' | 'bow';
 
 export interface Outfit {
@@ -41,6 +42,10 @@ export interface Outfit {
   /** Bare chest (Stone Age furs). */
   furs?: boolean;
   skin?: number;
+  /** White cross-belts over the coat (musketeers). */
+  belts?: boolean;
+  /** Extra kit: cloak, plume, quiver, scabbard, pauldrons, pack. */
+  kit?: Kit;
 }
 
 export const HUMAN_HEIGHT = 1.83;
@@ -51,7 +56,7 @@ varying vec3 vBind;
 const FRAG = `
 varying vec3 vBind;
 uniform vec3 uTeam, uPants, uSkin, uHair;
-uniform float uArmor, uLong, uFurs, uBeard, uHairStyle;
+uniform float uArmor, uLong, uFurs, uBeard, uHairStyle, uBelts;
 uniform sampler2D tCloth, tLeather;
 float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 `;
@@ -99,6 +104,11 @@ const PAINT = `
   col = mix(col, trousers, legs);
   col = mix(col, uArmor > 2.5 && uArmor < 3.5 ? plate * 0.9 : trousers, legs * step(0.5, uArmor) * step(2.5, uArmor) * step(uArmor, 3.5));
   col = mix(col, leather * 0.8, belt);
+  // Cross-belts and brass buttons on a coat.
+  float xb = (step(abs(b.x - (b.y - 1.2) * 0.75), 0.022) + step(abs(-b.x - (b.y - 1.2) * 0.75), 0.022)) * torso * uBelts;
+  col = mix(col, vec3(0.86, 0.84, 0.78), clamp(xb, 0.0, 1.0));
+  float btn = torso * uBelts * step(0.04, b.z) * step(ax, 0.012) * step(fract(b.y * 14.0), 0.35);
+  col = mix(col, vec3(0.78, 0.62, 0.28), btn);
   col = mix(col, leather * 0.7, boots);
   col = mix(col, uHair, hair);
   // Face: eyes, brows, nose shading, lips and an optional beard (front of the head, +Z).
@@ -148,6 +158,7 @@ function outfitMaterial(src: Material, o: Outfit, team: string, seed: number): M
     uArmor: { value: armorId },
     uLong: { value: o.long || o.armor === 'robe' ? 1 : 0 },
     uFurs: { value: o.furs ? 1 : 0 },
+    uBelts: { value: o.belts ? 1 : 0 },
     uBeard: { value: (seed * 7) % 3 === 0 ? 1 : 0 },
     uHairStyle: { value: [0, 0, 1, 0, 2][(seed * 3) % 5] },
     tCloth: { value: pbrTex('plaster_c') },
@@ -229,10 +240,12 @@ export function makeProp(kind: Weapon | 'axe_tool' | 'pick' | 'hammer' | 'basket
     case 'wrench':
       g.add(part(new BoxGeometry(0.04, 0.45, 0.02), M.dark, 0, 0.15), part(new TorusGeometry(0.05, 0.015, 6, 10, 4.5), M.dark, 0, 0.4));
       break;
-    case 'musket': case 'rifle': case 'smg': case 'shotgun': case 'blaster': case 'crossbow': {
+    case 'lance': return makeLance(team);
+    case 'sabre': return makeSabre();
+    case 'musket': case 'carbine': case 'rifle': case 'smg': case 'shotgun': case 'blaster': case 'crossbow': {
       // Long guns lie along +Y from the trigger hand; stock behind, barrel ahead.
-      const len = kind === 'smg' ? 0.55 : kind === 'musket' ? 1.35 : kind === 'crossbow' ? 0.8 : 1.05;
-      const body = kind === 'blaster' ? M.black : kind === 'crossbow' || kind === 'musket' ? M.wood : M.dark;
+      const len = kind === 'smg' ? 0.55 : kind === 'carbine' ? 0.95 : kind === 'musket' ? 1.35 : kind === 'crossbow' ? 0.8 : 1.05;
+      const body = kind === 'blaster' ? M.black : kind === 'crossbow' || kind === 'musket' || kind === 'carbine' ? M.wood : M.dark;
       g.add(part(new BoxGeometry(0.05, len * 0.6, 0.09), body, 0, len * 0.1));
       g.add(part(new CylinderGeometry(0.014, 0.014, len * 0.55, 6), kind === 'blaster' ? M.brass : M.dark, 0, len * 0.6, 0.02));
       if (kind === 'crossbow') g.add(part(new BoxGeometry(0.6, 0.03, 0.03), M.wood, 0, len * 0.45));
@@ -313,6 +326,7 @@ export function makeHuman(assets: Assets, outfit: Outfit, team: string, height: 
     sm.receiveShadow = true;
     sm.frustumCulled = false;
   });
+  if (outfit.kit) dressSoldier(inst, outfit.kit, team);
   // Natural variety: nobody in a crowd is quite the same height or build.
   const k = height / HUMAN_HEIGHT;
   const tall = 0.95 + ((seed * 37) % 11) / 100;
