@@ -473,6 +473,38 @@ body:has(.mission-panel) .feed { left: 360px; }
 .debrief-text { font-size: 15.5px; line-height: 1.65; color: #e9e1cc; text-align: left; margin: 0 0 12px; }
 .debrief-text.epilogue { border-top: 1px solid var(--edge-dim); padding-top: 12px; font-style: italic; }
 .debrief-btns { display: flex; justify-content: center; gap: 10px; margin-top: 6px; }
+.camp-b-land { font-size: 13px; color: #c9c0aa; margin: -4px 0 14px; }
+.camp-b-land-name { display: inline-block; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #1a1408; background: #e9d18c; border-radius: 999px; padding: 1px 9px; margin-right: 8px; }
+
+/* Narrated story intro (campaign chapters). */
+.story { position: fixed; inset: 0; z-index: 100; cursor: pointer; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.55)); transition: opacity 0.6s; animation: story-in 0.8s; }
+.story.out { opacity: 0; pointer-events: none; }
+@keyframes story-in { from { opacity: 0; } }
+.story-bar { position: absolute; left: 0; right: 0; background: #000; }
+.story-bar.top { top: 0; height: 11vh; }
+.story-bar.bottom { bottom: 0; min-height: 17vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px 24px; box-sizing: border-box; }
+.story-sub {
+  max-width: 900px; text-align: center; font-family: var(--ui-font); font-size: 21px; line-height: 1.5; color: #f4ecd6;
+  text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity 0.5s;
+}
+.story-sub.show { opacity: 1; }
+.story-btns { position: absolute; right: 18px; bottom: 14px; display: flex; gap: 8px; }
+.story-btn { font-family: var(--ui-font); font-size: 12.5px; color: #cfc6b0; cursor: pointer; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(214, 184, 120, 0.3); border-radius: 8px; padding: 4px 10px; }
+.story-btn:hover { color: #fff3d0; border-color: rgba(241, 210, 122, 0.7); }
+.story-caption {
+  position: absolute; left: 50%; top: calc(11vh + 26px); transform: translateX(-50%); font-family: var(--hud-font); font-size: 18px; letter-spacing: 5px;
+  text-transform: uppercase; color: #f1dea8; text-shadow: 0 2px 14px #000, 0 0 2px #000; opacity: 0; transition: opacity 0.8s; white-space: nowrap;
+}
+.story-caption.show { opacity: 1; }
+.story-card {
+  position: absolute; inset: 11vh 0 17vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: rgba(0, 0, 0, 0.62); opacity: 0; transition: opacity 0.7s; pointer-events: none;
+}
+.story-card.show { opacity: 1; }
+.story-card-kicker { font-family: var(--ui-font); font-size: 13px; letter-spacing: 4px; text-transform: uppercase; color: #c9a86a; }
+.story-card-title { font-family: var(--hud-font); font-size: 56px; letter-spacing: 6px; color: #f1dea8; text-shadow: 0 6px 40px #000; }
+.story-card-sub { font-family: var(--ui-font); font-style: italic; font-size: 16px; color: #c9c0aa; }
+body.story-on #hud, body.story-on .mission-panel { visibility: hidden; }
 
 /* ---------- Quit ---------- */
 .quit-window { width: 420px; padding: 22px 24px 20px; }

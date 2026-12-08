@@ -408,7 +408,8 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   const lvl = Math.max(0, Math.min(DIFFICULTIES.length - 1, difficultyLevel));
   const aiLevel = Math.max(0, Math.min(DIFFICULTIES.length - 1, lvl + (script.aiOffset ?? 0)));
   const enemyAi = !!script.ai;
-  const s = createGame(ch.seed, 64, { ai: [false, enemyAi], factions: [CAMPAIGN.faction, ch.enemy], difficulty: aiLevel, mapType: ch.map });
+  const homelands = ch.lands.map((l) => ({ start: l.side === 'home' ? P : E, biome: l.biome, reach: l.reach }));
+  const s = createGame(ch.seed, 64, { ai: [false, enemyAi], factions: [CAMPAIGN.faction, ch.enemy], difficulty: aiLevel, mapType: ch.map, homelands });
   s.players[P].name = 'Hollowmere';
   s.players[E].name = enemyName(ch);
   const m: MissionState = { id, goals: {}, fired: {}, vars: { level: lvl }, groups: {}, result: '' };

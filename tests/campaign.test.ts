@@ -77,6 +77,28 @@ describe('story campaign', () => {
     expect(m.result).toBe('lost');
   });
 
+  it('puts each people on its own land', () => {
+    for (const ch of CHAPTERS) {
+      const s = startMission(ch.id, 1);
+      const share = (p: number, biome: number) => {
+        const cap = s.entities.find((id) => s.c.owner[id] === p && KINDS[s.c.kind[id]].isBuilding)!;
+        const { x, y } = s.c.position[cap];
+        let hit = 0;
+        let all = 0;
+        for (let dy = -6; dy <= 6; dy++)
+          for (let dx = -6; dx <= 6; dx++) {
+            const tx = Math.floor(x + dx);
+            const ty = Math.floor(y + dy);
+            if (tx < 0 || ty < 0 || tx >= s.map.width || ty >= s.map.height) continue;
+            all++;
+            if (s.map.biome[ty * s.map.width + tx] === biome) hit++;
+          }
+        return hit / all;
+      };
+      for (const l of ch.lands) expect(share(l.side === 'home' ? 0 : 1, l.biome), `${ch.id} ${l.side}`).toBeGreaterThan(0.6);
+    }
+  });
+
   it('is deterministic', () => {
     const a = startMission('ford', 1);
     const b = startMission('ford', 1);

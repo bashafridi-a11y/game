@@ -1,6 +1,7 @@
 import { CAMPAIGN, CHAPTERS, chapterById, type ChapterDef } from '../entities/campaign';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { ERAS } from '../entities/eras';
+import { mapTypeOf } from '../entities/maptypes';
 import type { GameState } from '../engine/state';
 import { GOAL, timeLeft } from '../systems/mission';
 import { h } from './modal';
@@ -164,6 +165,8 @@ function fillBriefing(el: HTMLElement, c: ChapterDef): void {
     h('div', 'camp-b-title', c.title),
     h('div', 'camp-b-place', c.place),
   );
+  const land = h('div', 'camp-b-land');
+  land.append(h('span', 'camp-b-land-name', mapTypeOf(c.map).name), document.createTextNode(c.landNote));
   const story = h('div', 'camp-b-story');
   for (const p of c.briefing) story.append(h('p', undefined, p));
   const by = h('div', 'camp-b-by', `told by ${CAMPAIGN.narrator}, Wayfinder of the Long Road`);
@@ -171,7 +174,7 @@ function fillBriefing(el: HTMLElement, c: ChapterDef): void {
   goals.append(h('div', 'camp-b-h', 'Objectives'));
   for (const g of c.goals) if (!g.hidden) goals.append(h('div', g.secondary ? 'camp-goal secondary' : 'camp-goal', `${g.secondary ? '◇' : '◆'} ${g.text}${g.secondary ? ' (optional)' : ''}`));
   goals.append(h('div', 'camp-goal more', '… and more, as the story unfolds.'));
-  el.append(story, by, goals);
+  el.append(land, story, by, goals);
 }
 
 function clock(ticks: number): string {

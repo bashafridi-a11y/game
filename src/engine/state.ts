@@ -5,7 +5,7 @@ import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
 import { FACTIONS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
-import { generateMap, idx, inBounds, isPassable, type StartSpot, type TileMap } from './map';
+import { generateMap, idx, inBounds, isPassable, type Homeland, type StartSpot, type TileMap } from './map';
 import { nearestFreeTiles } from './pathfinding';
 
 /**
@@ -358,6 +358,8 @@ export interface GameOptions {
   scenario?: 'training';
   /** MapTypeDef id (default: greenvale). */
   mapType?: string;
+  /** Climates painted round the starts (story maps). */
+  homelands?: Homeland[];
 }
 
 export function createGame(seed: number, size = 64, opts: GameOptions = {}): GameState {
@@ -373,7 +375,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     tick: 0,
     seed,
     rng: createRng(seed),
-    map: generateMap(size, size, seed, starts, opts.mapType),
+    map: generateMap(size, size, seed, starts, opts.mapType, opts.homelands),
     players: [
       { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, lineEra: {} },
       { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, lineEra: {} },
