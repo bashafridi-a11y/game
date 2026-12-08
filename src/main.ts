@@ -17,6 +17,7 @@ import { Placement } from './ui/placement';
 import { installOrders } from './ui/orders';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
+import { installAudio } from './audio';
 
 import { FACTIONS } from './entities/factions';
 import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
@@ -24,6 +25,7 @@ import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './u
 import { modalOpen } from './ui/modal';
 import { openManual, toggleManual } from './ui/manual';
 import { openControls } from './ui/controls';
+import { confirmQuit } from './ui/quit';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
 import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
@@ -110,6 +112,7 @@ const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
 minimap.vis = vis;
 selection.isVisible = vis.canSee;
+const audio = installAudio({ state, cam, commands, selected: selection.selected, player: LOCAL_PLAYER, canvas, canSee: vis.canSee, tileVisible: (x, y) => vis.tile(x, y) === 2 });
 hud.onAttackMove = () => {
   selection.override = {
     click: (wx, wy) => {
@@ -202,6 +205,12 @@ saves.addMenuAction('Skip training', () => {
 }, () => tutorial !== null);
 saves.addMenuAction('Restart chapter', () => navigate({ mission: state.mission!.id, difficulty: state.mission!.vars.level ?? DEFAULT_DIFFICULTY }), () => !!state.mission);
 saves.addMenuAction('Campaign', () => navigate('campaign'), () => !!state.mission);
+saves.addMenuAction('Quit', () =>
+  confirmQuit({
+    save: () => saves.save(saves.suggestedName(), 'manual'),
+    toMenu: () => navigate('menu'),
+  }),
+);
 registerSaveExtra('controlGroups', {
   save: () => [...groups.groups].map(([n, g]) => [n, [...g]]),
   load: (v) => {
@@ -300,6 +309,7 @@ startLoop({
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };
       if (hover.x < 0 || hover.y < 0 || hover.x >= state.map.width || hover.y >= state.map.height || vis.tile(hover.x, hover.y) === 0) hover = null;
     }
+    audio.update();
     // Tool cursor for what a right-click would do here (only outside placement/targeting).
     if (!selection.override) {
       let cur = '';
@@ -344,4 +354,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves, groups, selection, get tutorial() { return tutorial; }, navigate };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, audio, saves, groups, selection, get tutorial() { return tutorial; }, navigate };

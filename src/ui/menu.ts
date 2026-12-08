@@ -4,6 +4,7 @@ import { kindDef } from '../entities/types';
 import { openControls } from './controls';
 import { openManual } from './manual';
 import { modalOpen } from './modal';
+import { confirmQuit } from './quit';
 import { MAP_TYPES } from '../entities/maptypes';
 import { showCampaignMenu } from './campaign';
 
@@ -155,6 +156,11 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
       actions.append(load);
     }
     actions.append(start);
+    const quit = button('Quit', 'menu-btn quit');
+    quit.title = 'Close Epochs';
+    quit.dataset.tag = 'quit';
+    quit.addEventListener('click', () => confirmQuit());
+    actions.append(quit);
     const hint = div('setup-hint', firstTime ? 'New to Epochs? Start with Training: a short guided mission that teaches the basics.' : 'Keys 1 to 4 pick your people · Enter starts');
     if (firstTime) training.classList.add('glow');
 

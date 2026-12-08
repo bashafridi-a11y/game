@@ -87,7 +87,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - **Training mission:** `createGame(..., { scenario: 'training' })` (passive raider camp, richer start); script in `ui/tutorialSteps.ts` (pure checks over game/UI state, tested), guide panel in `ui/tutorial.ts` (mentor Maro Thistlewood, HUD glows via `.cmd[data-tag=...]`, map ring).
 - **Story campaign** ("The Long Road", 6 chapters, Stone Age to Nuclear Era): story, characters, briefings and goal texts are data in `entities/campaign.ts` (`CHAPTERS`, `SPEAKERS`); each chapter's script (opening position, goal checks, scripted events: dialogue, raids, waves, reinforcements, countdowns) is in `systems/mission.ts` under the same id. `startMission(id, difficulty)` builds the game; `missionSystem` runs once a second and decides victory/defeat (`victorySystem` leaves that to it while `state.mission` exists). Progress lives in `GameState.mission` (goals, fired events, vars like `timer:<goal>`, entity groups), so missions save and load like any game. Dialogue uses `sayAs` (Message `who`/`color`). UI in `ui/campaign.ts`: campaign screen with briefings (start menu Campaign button, or `?campaign`), objectives panel, debrief, progress in localStorage (`epochs.campaign.v1`). `?mission=<id>&difficulty=...` starts a chapter directly. All story content must stay original.
 - **Story intro** (`ui/storyIntro.ts`): each chapter opens with a narrated, letterboxed intro (camera drifts over the revealed map, caption card for era and place, subtitles). Lines are data (`PROLOGUE` and `ChapterDef.intro` in `entities/campaign.ts`; the prologue plays before Chapter I). Voice clips are `public/audio/story/<prologue|chapter>-<i>.mp3`; a missing clip falls back to the system speech voice. Skip with Esc, advance with Space, replay from the game menu, `?nostory` skips it.
-- HUD hotkeys by default avoid WASD: buttons use Q E R T G Z C V by position, F attack-move, L launch strike, X cancel, H stop, U shelter / let out, N wall, M gate, B upgrades, K formation, F1 help, F10 menu, Esc cancels placement / clears selection / opens the menu.
+- HUD hotkeys by default avoid WASD: buttons use Q E R T G Z C V by position, F attack-move, L launch strike, X cancel, H stop, U shelter / let out, N wall, M gate, B upgrades, K formation, F1 help, F10 menu (also Quit: `ui/quit.ts`, app exit via the `quit_app` Tauri command), Esc cancels placement / clears selection / opens the menu.
 - **Unlocks:** `KindDef.minEra`; check with `unlocked(kind, era)`; `blockReason()` in `systems/production.ts` is the single source of truth for whether an item can be queued (the HUD shows its text).
 - **Factions** (`entities/factions.ts`): economic multipliers plus per-kind stat patches (unique unit, hero). Always read stats through `kindDef(kind, faction)` / `defOf(s, id)`, costs through `costOf`/`itemCost`, names through `displayName(kind, era, faction)`. Never index `KINDS` for a player-owned entity's stats.
 - **Counters:** `COUNTERS[attackerRole][targetRole]` multiplier in `entities/types.ts`; `vsBuildings`, `antiAir`, `flying`, `heal`, `regen`, `maxOne` flags on `KindDef`.
@@ -173,6 +173,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Fallback: until `Assets.done`, the procedural stand-ins (`kit.ts`, `buildings3d.ts`, `units3d.ts`,
   `nature.ts`) and the baked ground are shown.
 - Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).
+
+## Audio (`src/audio`, UI-side only)
+- `installAudio()` (index.ts) wraps `commands.push` for order voices and listens for selection changes. It never writes sim state.
+- `lines.ts` holds the original voice lines per group (worker, infantry, archer, cavalry, crew, healer, 4 heroes) × era band (`eraStyle`). `voices.ts` (`VoiceDirector`) plays one voice at a time, a hero wins, and the same line never plays twice in a row.
+- `sfx.ts` (`SfxDirector`) works out shots, impacts, deaths, gathering, engines, hooves and strikes from changes in state each frame. It skips fogged positions. `spatial.ts` sets gain and pan from the camera.
+- `mixer.ts` handles Web Audio with master, voice and sfx buses. Settings live in localStorage `epochs.audio` and are not part of saves. `panel.ts` adds the speaker button; the Mute key (J by default, rebindable in Controls) mutes.
+- Clips are in `public/audio` (credits in `public/audio/CREDITS.md`). Regenerate with `tools/audio`.
 
 ## Roadmap
 1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state
