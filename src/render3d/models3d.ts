@@ -3,7 +3,7 @@ import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { buildingSpec, clipFor, unitSpec, type Team } from './catalog';
-import { dressHorse } from './gear';
+import { adornRider, dressHorse } from './gear';
 import { makeHuman, makeProp } from './human';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -57,7 +57,22 @@ function ownerMaterial(src: MeshStandardMaterial, color: string): MeshStandardMa
       .replace('#include <common>', '#include <common>\nuniform vec3 uOwner;')
       .replace('#include <map_fragment>', `#ifdef USE_MAP
   vec4 ownTex = texture2D(map, vMapUv);
-  diffuseColor.rgb *= ownTex.rgb * mix(uOwner * 0.78, vec3(1.0), ownTex.a);
+  float cloth = 1.0 - ownTex.a;
+  // Embroidery: gold hem where the cloth ends, and a lattice of small gold-and-pale motifs.
+  float edgeA = 0.0;
+  for (int k = 0; k < 4; k++) {
+    vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * 0.012;
+    edgeA = max(edgeA, texture2D(map, vMapUv + o).a);
+  }
+  float hem = cloth * smoothstep(0.3, 0.8, edgeA);
+  vec2 g = vMapUv * 64.0;
+  vec2 cell = fract(vec2(g.x + g.y, g.x - g.y) * 0.5) - 0.5;
+  float motif = cloth * (1.0 - smoothstep(0.08, 0.13, length(cell))) ;
+  float ring = cloth * (1.0 - smoothstep(0.012, 0.03, abs(length(cell) - 0.3)));
+  vec3 col = ownTex.rgb * mix(uOwner * 0.78, vec3(1.0), ownTex.a);
+  col = mix(col, vec3(0.92, 0.72, 0.3) * ownTex.rgb * 1.25, max(motif, hem));
+  col = mix(col, mix(uOwner, vec3(1.0), 0.5) * ownTex.rgb, ring * 0.45);
+  diffuseColor.rgb *= col;
   diffuseColor.a = 1.0;
 #endif`);
   };
@@ -121,13 +136,32 @@ function steelMaterial(src: MeshStandardMaterial): MeshStandardMaterial {
   m.roughness = 0.75;
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+float steelOf(vec3 c) {
+  float l = dot(c, vec3(0.333));
+  float s = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  return (1.0 - smoothstep(0.04, 0.12, s)) * smoothstep(0.18, 0.45, l);
+}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-  float stL = dot(diffuseColor.rgb, vec3(0.333));
-  float stS = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-  float steel = (1.0 - smoothstep(0.04, 0.12, stS)) * smoothstep(0.18, 0.45, stL);
-  diffuseColor.rgb *= mix(1.0, 0.82, steel);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.32, steel);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.9, steel);');
+  float steel = steelOf(diffuseColor.rgb);
+  // Gold trim along every edge of the plate (where steel meets cloth or leather in the texture).
+  float e = 0.0;
+  for (int k = 0; k < 4; k++) {
+    vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * 0.0045;
+    e = max(e, abs(steel - steelOf(texture2D(map, vMapUv + o).rgb)));
+  }
+  float trim = smoothstep(0.25, 0.6, e) * step(0.2, steel + e);
+  // Fluting and an etched band pattern across the plate.
+  float flute = 0.5 + 0.5 * sin(vMapUv.x * 900.0 + sin(vMapUv.y * 40.0) * 3.0);
+  float etch = step(0.82, fract(vMapUv.y * 60.0)) * step(0.5, fract(vMapUv.x * 120.0 + vMapUv.y * 120.0));
+  vec3 plate = diffuseColor.rgb * (0.78 + 0.12 * flute);
+  plate = mix(plate, vec3(0.95, 0.74, 0.32), etch * 0.55);
+  diffuseColor.rgb = mix(diffuseColor.rgb, plate, steel);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.76, 0.3), trim);
+  steel = max(steel, trim);
+  float gold = max(trim, etch * steel);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(0.3, 0.22, gold), steel);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.92, steel);');
   };
   m.customProgramCacheKey = () => 'rigsteel';
   steelCache.set(src.uuid, m);
@@ -170,6 +204,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       });
     }
     if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, color, era);
+    if (spec.ride.includes('rider-knight') || spec.ride.includes('rider-crusader')) adornRider(v.children[0].children[0], color);
     if (spec.team || spec.rack) {
       v.traverse((o) => {
         const mesh = o as Mesh;

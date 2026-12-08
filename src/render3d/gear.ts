@@ -468,3 +468,93 @@ export function makeSabre(): Object3D {
   g.add(grip, guard);
   return g;
 }
+
+// --- Ornaments for the sculpted rider rigs (metres, rider faces +Z, shield on the left arm) ---
+
+const emblemCache = new Map<string, CanvasTexture>();
+function emblemTexture(team: string): CanvasTexture {
+  let t = emblemCache.get(team);
+  if (t) return t;
+  const W = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = W;
+  const g = c.getContext('2d')!;
+  // Kite-shaped field in team colour, gold border, a pale chevron and a gold sun.
+  const kite = () => {
+    g.beginPath();
+    g.moveTo(W * 0.12, W * 0.08);
+    g.lineTo(W * 0.88, W * 0.08);
+    g.quadraticCurveTo(W * 0.9, W * 0.6, W * 0.5, W * 0.97);
+    g.quadraticCurveTo(W * 0.1, W * 0.6, W * 0.12, W * 0.08);
+    g.closePath();
+  };
+  kite();
+  g.fillStyle = `#${new Color(team).getHexString()}`;
+  g.fill();
+  g.save();
+  kite();
+  g.clip();
+  g.fillStyle = 'rgba(255,255,255,0.75)';
+  g.beginPath();
+  g.moveTo(W * 0.1, W * 0.62);
+  g.lineTo(W * 0.5, W * 0.36);
+  g.lineTo(W * 0.9, W * 0.62);
+  g.lineTo(W * 0.9, W * 0.74);
+  g.lineTo(W * 0.5, W * 0.48);
+  g.lineTo(W * 0.1, W * 0.74);
+  g.fill();
+  g.restore();
+  g.fillStyle = GOLD;
+  g.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const r = i % 2 ? W * 0.07 : W * 0.13;
+    g.lineTo(W * 0.5 + Math.cos(a) * r, W * 0.22 + Math.sin(a) * r);
+  }
+  g.fill();
+  kite();
+  g.strokeStyle = GOLD;
+  g.lineWidth = 12;
+  g.stroke();
+  t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  emblemCache.set(team, t);
+  return t;
+}
+
+/** Crest and plume on the helmet, emblem on the shield, for the rigged knights. */
+export function adornRider(inst: Object3D, team: string): void {
+  const m = M();
+  const head: Object3D[] = [];
+  const arm: Object3D[] = [];
+  const crest = mesh(new BoxGeometry(0.025, 0.05, 0.24), m.brass);
+  crest.position.set(-0.01, 2.545, -0.08);
+  head.push(crest);
+  // Plume: a sweep of feathers in the team colour, tipped pale, falling back over the shoulders.
+  const pale = new MeshStandardMaterial({ color: '#f2efe6', roughness: 1 });
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8;
+    const f = mesh(new SphereGeometry(0.045, 8, 6), i % 3 === 2 ? pale : plumeMat(team));
+    f.scale.set(0.45, 0.5, 2.2);
+    f.position.set(-0.01 + (i % 2 ? 0.02 : -0.02), 2.6 + Math.sin(t * 2.4) * 0.05 - t * t * 0.15, -0.03 - t * 0.4);
+    f.rotation.x = -0.2 - t * 0.8;
+    head.push(f);
+  }
+  const emblem = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ map: emblemTexture(team), transparent: true, alphaTest: 0.4, roughness: 0.5, metalness: 0.2, side: DoubleSide }));
+  const geo = new BoxGeometry(0.001, 0.46, 0.34);
+  emblem.geometry = geo;
+  emblem.position.set(0.515, 1.76, 0.04);
+  arm.push(emblem);
+  inst.updateMatrixWorld(true);
+  const put = (list: Object3D[], b: string) => {
+    const target = inst.getObjectByName(b) ?? inst;
+    for (const o of list) {
+      inst.add(o);
+      o.updateMatrixWorld(true);
+      target.attach(o);
+    }
+  };
+  put(head, 'head');
+  put(arm, 'forearm.L');
+}
