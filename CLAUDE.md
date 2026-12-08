@@ -92,6 +92,19 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
 - AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
 
+## Save / load (`src/save`)
+- `format.ts` (pure, tested): a save is `{ magic, version, meta, state: serialize(state), extras }`. Bump
+  `SAVE_VERSION` and add a `MIGRATIONS` step when the layout changes. `normalizeState` fills anything an
+  old save lacks from a fresh `createGame` template, so new plain-data sim state (top-level keys,
+  component tables, player/AI fields, per-entity record fields) is saved and back-filled automatically.
+- UI state that should survive a save (camera, control groups) registers with `registerSaveExtra(key, { save, load })`
+  in `extras.ts`; `load` must accept `undefined` for older saves.
+- `manager.ts`: F5 / Cmd+S quick save, F9 quick load, F10 or the Menu button open the Save/Load screen
+  (pauses the sim), autosave every 3 game minutes into 3 rotating slots. Loading swaps the state into the
+  existing `GameState` object in place (`replaceState`) and calls `onLoaded` so main resets UI memory.
+- `storage.ts`: Tauri app writes `<slot>.sav` + `<slot>.meta.json` under the app data dir via the Rust
+  commands in `src-tauri/src/lib.rs`; the browser uses IndexedDB.
+
 ## Coding conventions
 - TypeScript strict mode, ES modules, no default exports.
 - `const enum` for compact sim enums (`Terrain`, `ResourceKind`).
@@ -136,6 +149,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Fallback: until `Assets.done`, the procedural stand-ins (`kit.ts`, `buildings3d.ts`, `units3d.ts`,
   `nature.ts`) and the baked ground are shown.
 - Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).
+
+## Audio (`src/audio`, UI-side only)
+- `installAudio()` (index.ts) wraps `commands.push` for order voices and listens for selection changes. It never writes sim state.
+- `lines.ts` holds the original voice lines per group (worker, infantry, archer, cavalry, crew, healer, 4 heroes) × era band (`eraStyle`). `voices.ts` (`VoiceDirector`) plays one voice at a time, a hero wins, and the same line never plays twice in a row.
+- `sfx.ts` (`SfxDirector`) works out shots, impacts, deaths, gathering, engines, hooves and strikes from changes in state each frame. It skips fogged positions. `spatial.ts` sets gain and pan from the camera.
+- `mixer.ts` handles Web Audio with master, voice and sfx buses. Settings live in localStorage `epochs.audio` and are not part of saves. `panel.ts` adds the speaker button; the M key mutes.
+- Clips are in `public/audio` (credits in `public/audio/CREDITS.md`). Regenerate with `tools/audio`.
 
 ## Roadmap
 1. ✅ Scaffold, CLAUDE.md, fixed-tick loop, serializable state

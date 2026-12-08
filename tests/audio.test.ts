@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+const ON_DISK = new Set(Object.keys(import.meta.glob('../public/audio/**/*.mp3')).map((k) => k.replace('../public/', '')));
+const existsSync = (p: string): boolean => ON_DISK.has(p.replace(/^public\//, ''));
 import { describe, expect, it } from 'vitest';
 import { ResourceKind, Terrain } from '../src/engine/map';
 import { createGame, serialize, spawn, type GameState } from '../src/engine/state';
