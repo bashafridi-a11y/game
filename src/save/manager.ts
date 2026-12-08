@@ -57,12 +57,7 @@ export class SaveManager {
       load: (slot) => this.load(slot),
       onClose: () => (this.paused = false),
     });
-    const btn = document.createElement('button');
-    btn.className = 'save-menu-btn';
-    btn.title = 'Save / Load (F10)';
-    btn.textContent = 'Menu';
-    btn.addEventListener('click', () => this.open('save'));
-    root.append(btn);
+    // The HUD's Menu button and the menu key (F10 by default, see ui/settings.ts) call toggle().
     window.addEventListener('keydown', (e) => {
       if (e.key === 'F5' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's')) {
         e.preventDefault();
@@ -70,12 +65,23 @@ export class SaveManager {
       } else if (e.key === 'F9') {
         e.preventDefault();
         if (!this.screen.isOpen) void this.load(QUICK_SLOT);
-      } else if (e.key === 'F10') {
-        e.preventDefault();
-        if (this.screen.isOpen) this.screen.close();
-        else this.open('save');
       }
     });
+  }
+
+  /** Open or close the game menu. */
+  toggle(): void {
+    if (this.screen.isOpen) this.screen.close();
+    else this.open('save');
+  }
+
+  get isOpen(): boolean {
+    return this.screen.isOpen;
+  }
+
+  /** Extra button in the game menu's header (Help, Controls, Skip training). */
+  addMenuAction(label: string, run: () => void, show: () => boolean = () => true): void {
+    this.screen.addAction(label, run, show);
   }
 
   open(tab: 'save' | 'load'): void {

@@ -17,7 +17,7 @@ Desktop: Tauri (macOS Apple Silicon / Universal).
 - `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
 - `npm test` — Vitest unit tests (sim + math; no DOM)
 - `npm run build` — typecheck + production bundle in `dist/`
-- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?fx=low` no ambient occlusion, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward.
+- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?fx=low` no ambient occlusion, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward, `?map=riverlands` land type (see `entities/maptypes.ts`).
 
 ## Folder structure
 ```
@@ -75,8 +75,18 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - Kinds and stats: `entities/types.ts` (`KINDS`). Unit HP/damage scale by era (`eraScale`).
 - Per-era display names and art style buckets: `entities/eras.ts` (`eraStyle`: 0 primitive, 1 classic, 2 modern).
 - Gather rates and carry cap: `engine/resources.ts`. World queries (placement, drop sites, nearest resource): `engine/world.ts`.
-- Commands: move, stop, gather, build, help, train, cancel, rally, attack, attackMove, strike (`engine/commands.ts`, applied in `systems/commands.ts`).
-- HUD hotkeys avoid WASD: buttons use Q E R T G Z C V by position, F attack-move, L launch strike, X cancel, H stop, Esc cancels placement / clears selection.
+- Commands: move, stop, gather, build, buildLine, help, train, cancel, rally, attack, attackMove, strike, garrison, ungarrison (`engine/commands.ts`, applied in `systems/commands.ts`).
+- **Mouse (classic RTS):** left-click selects (Shift toggles), drag-box selects own units (Shift adds), double-click selects every own unit of that kind on screen, left-click places buildings and presses buttons. Right-click (also two-finger click, and Control-click on a Mac: `isSecondary` in `ui/selection.ts`) gives the context order (`ui/orders.ts`): attack an enemy, gather a resource, build/repair an own building or drop off at a drop site (`help` command), otherwise move; with only buildings selected it sets the rally point (workers rallied onto a resource start gathering); during placement or targeting it cancels. Right-click on the minimap orders the selection there. The cursor turns into a tool showing what right-click will do (`ui/cursors.ts`: axe, pick, basket, sickle, hammer, sack, sword; procedural 32 px PNG data-URL cursors).
+- **Controls settings** (`ui/settings.ts`, window in `ui/controls.ts`): mouse style (`classic`: right-click orders; `alternate`: left-click also orders, right-click clears; `trackpad`: two-finger scroll pans), edge scroll on/off and speed, pan/zoom speed, invert zoom, double-click time, formation march, and every hotkey (`keyOf(action)`, `slotKey(i)` for command buttons, `isKey(e, action)`). Saved in localStorage. Never hard-code a hotkey letter.
+- Camera (`ui/input.ts`): mouse wheel zooms toward the cursor, pinch zooms, Shift/Alt + wheel pans, middle-drag pans, zoom keys (= / -).
+- **Groups** (`ui/groups.ts`, UI state): Cmd/Ctrl + 1-9 assigns, Shift + number adds, number selects, double-tap centres; `.` next idle worker, `,` all military; Cmd/Ctrl + double-click selects a kind across the map; the unit panel's kind buttons filter the selection. Badges via `Renderer3D.groupBadge`.
+- **Formation:** `move`/`attackMove` commands carry `formation`; `groupMove` then lines units up in ranks (melee front, missile/siege behind, `formationSlots`) and caps everyone at the slowest unit's speed (`Mover.cap`).
+- **Windows** (`ui/modal.ts`): manual (`ui/manual.ts`, content in `ui/manualData.ts`, generated from game data), Controls, the game menu (the save/load screen in `src/save`, with Help and Controls added via `saves.addMenuAction`). While one is open the sim is paused and game keys are ignored (`modalOpen()`).
+- **New game** (`ui/menu.ts` `showSetupMenu`): your people, opponent (or random), difficulty, Campaign, Training. URL: `?difficulty=easy|normal|hard`, `?opponent=<id>`, `?training`.
+- **Difficulty** (`entities/difficulty.ts`, `AiState.level`): think rate, worker targets, first attack and wave gap, wave size, army cap, research habits, and (Hard) fight micro: focus fire and pulling back the wounded. No resource cheats.
+- **Training mission:** `createGame(..., { scenario: 'training' })` (passive raider camp, richer start); script in `ui/tutorialSteps.ts` (pure checks over game/UI state, tested), guide panel in `ui/tutorial.ts` (mentor Maro Thistlewood, HUD glows via `.cmd[data-tag=...]`, map ring).
+- **Story campaign** ("The Long Road", 6 chapters, Stone Age to Nuclear Era): story, characters, briefings and goal texts are data in `entities/campaign.ts` (`CHAPTERS`, `SPEAKERS`); each chapter's script (opening position, goal checks, scripted events: dialogue, raids, waves, reinforcements, countdowns) is in `systems/mission.ts` under the same id. `startMission(id, difficulty)` builds the game; `missionSystem` runs once a second and decides victory/defeat (`victorySystem` leaves that to it while `state.mission` exists). Progress lives in `GameState.mission` (goals, fired events, vars like `timer:<goal>`, entity groups), so missions save and load like any game. Dialogue uses `sayAs` (Message `who`/`color`). UI in `ui/campaign.ts`: campaign screen with briefings (start menu Campaign button, or `?campaign`), objectives panel, debrief, progress in localStorage (`epochs.campaign.v1`). `?mission=<id>&difficulty=...` starts a chapter directly. All story content must stay original.
+- HUD hotkeys by default avoid WASD: buttons use Q E R T G Z C V by position, F attack-move, L launch strike, X cancel, H stop, U shelter / let out, N wall, M gate, B upgrades, K formation, F1 help, F10 menu, Esc cancels placement / clears selection / opens the menu.
 - **Unlocks:** `KindDef.minEra`; check with `unlocked(kind, era)`; `blockReason()` in `systems/production.ts` is the single source of truth for whether an item can be queued (the HUD shows its text).
 - **Factions** (`entities/factions.ts`): economic multipliers plus per-kind stat patches (unique unit, hero). Always read stats through `kindDef(kind, faction)` / `defOf(s, id)`, costs through `costOf`/`itemCost`, names through `displayName(kind, era, faction)`. Never index `KINDS` for a player-owned entity's stats.
 - **Counters:** `COUNTERS[attackerRole][targetRole]` multiplier in `entities/types.ts`; `vsBuildings`, `antiAir`, `flying`, `heal`, `regen`, `maxOne` flags on `KindDef`.
@@ -90,6 +100,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   - Always read a unit's max HP, damage, range and armour through `maxHpFor`/`damageFor`/`rangeFor`/`armourFor`, its era through `unitEra`, and its visual upgrade state through `unitLook(s, id)`. Wrap anything that changes max HP in `keepHealthRatio`.
   - HUD: military buildings get an Upgrades page (B cycles lines); ranked units show chevron badges (`render/rank.ts`).
 - Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
+- **Lands** (`entities/maptypes.ts`): map types (Greenvale, Riverlands, Highlands, Wildwood, Dune Sea, Frostmark, Four Winds) set climate, river, highlands, lakes and forest; picked in the start menu or with `?map=`.
+  - `TileMap` layers: `terrain` (Grass, Water, Shore, Ford, Bridge, Cliff), `biome` (Temperate, Jungle, Desert, Snow; looks only), `elev` (half levels: even = flat level `elev/2`, odd = ramp), `gate` (owner+1 on gate tiles).
+  - Water and Cliff block; fords slow ground units (`FORD_SPEED`); bridges are plain ground. Buildings need Grass/Shore on one flat level (`canPlace`). `connectRegions` in `engine/map.ts` cuts ramps so every open tile is reachable (tested for every map type).
+  - High ground: a shooter on a higher level deals `HIGH_GROUND` (×1.25) damage.
+- **Fortifications**: `wall`, `gate` (1 tile, built in lines with the `buildLine` command, two clicks in the HUD) and `tower` (2×2, shoots, anti-air). `KindDef.fortification` marks them: they don't keep a player alive and soldiers prefer them as targets. A gate lets its owner through (`isPassable(m, x, y, player)`; movement uses `passableFn(s, owner)`).
+- **Garrison**: buildings with `KindDef.garrison` (capital 10, tower 5) shelter infantry, archers, workers and healers (`garrison` / `ungarrison` commands; `state.c.enter` while walking in, `state.c.inside` while sheltered). Sheltered units are hidden, untargetable, heal 2 %/s, and add firepower (`garrisonBoost`: +40 % per soldier, +20 % per worker). A destroyed building ejects its garrison (`ejectAll`).
+- AI (`systems/ai.ts`): packs houses into town blocks round its capital (`townLot`), rings it with farms (`farmSpot`), builds towers toward the enemy, one wall arc with a gate from era 2, and rings a raid bell that sends workers into shelter.
 - AI balance check: simulate AI vs AI headlessly (`createGame(seed, 64, { ai: [true, true] })`) and log eras/army per minute.
 
 ## Save / load (`src/save`)
@@ -137,11 +154,17 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
   shrubs, ferns) as InstancedMeshes.
 - `gear.ts`: procedural war gear. `dressHorse` adds tack per `UnitSpec.tack` (blanket, saddle, barded with caparison/chanfron/crinet/peytral, shabraque) on the `mount_*` bones; `dressSoldier` adds `Outfit.kit` (cloak, plume, quiver, scabbard, pauldrons, pack). Lance and sabre props.
+  Rank and upgrade looks: the unit model key includes `unitLook(s, id)` rank and gear; `adornRank` dresses sculpted rigs per rank (epaulettes, sash and plume, cape and crest), `steelMaterial(src, grade)` gilds plate with gear and rank, `ownerMaterial(src, color, ornate)` sets cloth embroidery, mannequins gain pauldrons, plume and heavier armour, and `upArmour` fits machines with skirts, reactive tiles, sandbags, mantlets, pennants and team bands.
 - `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
 - `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
   pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
-- `terrain3d.ts`: textured ground (splat maps baked from the map blend grass, forest floor, sand
-  and gravel), animated water surface.
+- `terrain3d.ts`: textured ground (splat maps baked from the map blend grass, forest floor, sand,
+  gravel, jungle, desert, snow, trodden ramps and triplanar cliff rock by slope), a subdivided
+  height mesh (`vertexHeight × HSTEP`, `height.ts`), animated water surface (fords are shallow water).
+  Everything placed on the ground uses `groundY(map, x, y)`; `cam.liftAt` lifts picking and overlays.
+- `fort3d.ts`: procedural walls, gates and towers per era (palisade → stone → concrete → force wall),
+  joined to neighbours by an 8-way mask, re-skinned with `realSurface`; also wooden bridges.
+- `trees.ts`/`scatter.ts` pick trees and clutter by biome: palms and cacti in desert, snowy pines in the north, dense undergrowth in jungle.
 - Lighting: AgX tone mapping, image-based light from `textures/sky/day.hdr` (Poly Haven), one sun
   with shadows whose frustum follows the view.
 - Post-processing (`world3d.ts`): GTAO ambient occlusion, bloom, colour grade (haze, S-curve,
@@ -154,7 +177,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `installAudio()` (index.ts) wraps `commands.push` for order voices and listens for selection changes. It never writes sim state.
 - `lines.ts` holds the original voice lines per group (worker, infantry, archer, cavalry, crew, healer, 4 heroes) × era band (`eraStyle`). `voices.ts` (`VoiceDirector`) plays one voice at a time, a hero wins, and the same line never plays twice in a row.
 - `sfx.ts` (`SfxDirector`) works out shots, impacts, deaths, gathering, engines, hooves and strikes from changes in state each frame. It skips fogged positions. `spatial.ts` sets gain and pan from the camera.
-- `mixer.ts` handles Web Audio with master, voice and sfx buses. Settings live in localStorage `epochs.audio` and are not part of saves. `panel.ts` adds the speaker button; the M key mutes.
+- `mixer.ts` handles Web Audio with master, voice and sfx buses. Settings live in localStorage `epochs.audio` and are not part of saves. `panel.ts` adds the speaker button; the Mute key (J by default, rebindable in Controls) mutes.
 - Clips are in `public/audio` (credits in `public/audio/CREDITS.md`). Regenerate with `tools/audio`.
 
 ## Roadmap
@@ -167,8 +190,11 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
    Tauri macOS packaging: config in `src-tauri/`, build on a Mac (see README).
 6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
    Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
-   unit sprites (`render/units.ts`). Not yet: navy, walls/towers, sound, save/load, difficulty levels.
+   unit sprites (`render/units.ts`). Not yet: navy, sound, difficulty levels.
 7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
 8. ✅ CC0 model packs, textured terrain, water and post-processing.
 9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.
 10. ✅ Realistic animals and war machines (`public/models/real`), ambient wildlife (`render3d/wildlife.ts`), warm saturated grade.
+11. ✅ Varied lands (map types, biomes, rivers with bridges and fords, cliffs and ramps), walls, gates, towers, garrisons, AI towns with farm rings and defences.
+12. ✅ Sculpted rigged infantry and riders, rank and upgrade looks for soldiers and machines.
+13. ✅ Story campaign: The Long Road (`entities/campaign.ts`, `systems/mission.ts`, `ui/campaign.ts`).

@@ -208,7 +208,7 @@ export class Renderer {
     const seen = new Map<EntityId, Remains>();
     const fires: Array<[number, number, number, number, number]> = [];
     for (const id of s.entities) {
-      if (!vis.canSee(id)) continue;
+      if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
       const kind = s.c.kind[id];
       const pos = s.c.position[id];
       const cb = s.c.combat[id];

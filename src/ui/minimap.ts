@@ -1,3 +1,4 @@
+import { isSecondary } from './selection';
 import { ResourceKind, Terrain, idx } from '../engine/map';
 import type { GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
@@ -8,7 +9,12 @@ const TERRAIN_COL: Record<number, [number, number, number]> = {
   [Terrain.Grass]: [86, 128, 48],
   [Terrain.Water]: [40, 88, 150],
   [Terrain.Shore]: [200, 178, 122],
+  [Terrain.Ford]: [86, 140, 170],
+  [Terrain.Bridge]: [132, 96, 58],
+  [Terrain.Cliff]: [96, 88, 80],
 };
+/** Ground colour by climate (temperate, jungle, desert, snow). */
+const BIOME_COL: Array<[number, number, number]> = [[86, 128, 48], [52, 104, 40], [206, 178, 120], [226, 232, 238]];
 const RES_COL: Record<number, [number, number, number]> = {
   [ResourceKind.Tree]: [30, 74, 30],
   [ResourceKind.Berries]: [190, 60, 80],
@@ -22,6 +28,8 @@ const RES_COL: Record<number, [number, number, number]> = {
  * asked; units, buildings and the camera frustum are drawn on top each frame.
  */
 export class Minimap {
+  /** Right-click on the minimap (wired by main to the selection's context order). */
+  onOrder: ((wx: number, wy: number) => void) | null = null;
   readonly canvas = document.createElement('canvas');
   private ctx: CanvasRenderingContext2D;
   private base: ImageData | null = null;
@@ -55,7 +63,15 @@ export class Minimap {
       const w = this.toWorld(mx, my);
       this.cam.centerOnTile(w.x, w.y);
     };
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (isSecondary(e)) {
+        // Right-click on the minimap: order the selection there.
+        const r = this.canvas.getBoundingClientRect();
+        const w = this.toWorld(((e.clientX - r.left) / r.width) * this.canvas.width, ((e.clientY - r.top) / r.height) * this.canvas.height);
+        this.onOrder?.(w.x, w.y);
+        return;
+      }
       dragging = true;
       this.canvas.setPointerCapture(e.pointerId);
       jump(e);
@@ -84,11 +100,14 @@ export class Minimap {
         const ty = Math.floor(w.y);
         if (tx < 0 || ty < 0 || tx >= m.width || ty >= m.height) continue;
         const i = idx(m, tx, ty);
-        const col = RES_COL[m.resource[i]] ?? TERRAIN_COL[m.terrain[i]];
+        let col = RES_COL[m.resource[i]] ?? (m.terrain[i] === Terrain.Grass ? BIOME_COL[m.biome[i]] : TERRAIN_COL[m.terrain[i]]);
+        if (m.resource[i] === ResourceKind.Tree && m.biome[i] === 3) col = [60, 90, 70];
+        // Higher ground reads lighter.
+        const lift = 1 + (m.elev[i] >> 1) * 0.12;
         const o = (py * this.canvas.width + px) * 4;
-        img.data[o] = col[0];
-        img.data[o + 1] = col[1];
-        img.data[o + 2] = col[2];
+        img.data[o] = Math.min(255, col[0] * lift);
+        img.data[o + 1] = Math.min(255, col[1] * lift);
+        img.data[o + 2] = Math.min(255, col[2] * lift);
         img.data[o + 3] = 255;
       }
     }
@@ -115,7 +134,7 @@ export class Minimap {
       ctx.putImageData(this.frame, 0, 0);
     }
     for (const id of s.entities) {
-      if (!this.vis.canSee(id)) continue;
+      if (!this.vis.canSee(id) || s.c.inside[id] !== undefined) continue;
       const p = s.c.position[id];
       const def = KINDS[s.c.kind[id]];
       const c = this.toMini(p.x + def.size / 2, p.y + def.size / 2);

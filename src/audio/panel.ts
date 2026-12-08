@@ -1,8 +1,9 @@
+import { isKey } from '../ui/settings';
 import type { Mixer } from './mixer';
 
 /**
  * Speaker button with a small popover: master, voices and effects volume,
- * plus mute (also on the M key). Settings persist in localStorage.
+ * plus mute (also on the rebindable Mute key, J by default). Settings persist in localStorage.
  */
 export function installAudioPanel(mixer: Mixer): HTMLElement {
   const root = document.createElement('div');
@@ -59,7 +60,7 @@ export function installAudioPanel(mixer: Mixer): HTMLElement {
     pop.hidden = !pop.hidden;
   });
   window.addEventListener('keydown', (e) => {
-    if ((e.key === 'm' || e.key === 'M') && !(e.target instanceof HTMLInputElement) && !e.metaKey && !e.ctrlKey) {
+    if (isKey(e, 'mute') && !(e.target instanceof HTMLInputElement) && !e.metaKey && !e.ctrlKey) {
       mixer.set({ muted: !mixer.settings.muted });
       sync();
     }

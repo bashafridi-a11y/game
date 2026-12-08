@@ -128,6 +128,13 @@ export function normalizeState(s: GameState): GameState {
   for (const [k, v] of Object.entries(tpl)) {
     if (sr[k] === undefined) sr[k] = k === 'c' || k === 'ai' ? {} : structuredClone(v);
   }
+  // Map layers added later (elevation, biome, gates): older maps were flat temperate land.
+  const mr = s.map as unknown as Raw;
+  const n = s.map.width * s.map.height;
+  for (const [k, v] of Object.entries(tpl.map as unknown as Raw)) {
+    if (mr[k] !== undefined) continue;
+    mr[k] = ArrayBuffer.isView(v) ? new (v.constructor as new (n: number) => ArrayBufferView)(n) : k === 'type' ? 'greenvale' : structuredClone(v);
+  }
   const comps = s.c as unknown as Raw;
   for (const k of Object.keys(tpl.c)) comps[k] ??= {};
   s.players.forEach((p, i) => fillMissing(p as unknown as Raw, (tpl.players[i] ?? tpl.players[0]) as unknown as Raw));
