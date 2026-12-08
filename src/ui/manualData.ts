@@ -1,0 +1,429 @@
+import { CARRY_CAP, GATHER_RATE } from '../engine/resources';
+import { SIM_HZ, type Resources } from '../engine/state';
+import { ERAS, eraName } from '../entities/eras';
+import { FACTIONS } from '../entities/factions';
+import { DIFFICULTIES } from '../entities/difficulty';
+import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
+import { REPAIR } from '../systems/economy';
+import { MAX_QUEUE } from '../systems/production';
+import { SCHEMES, keyLabel, keyOf, type KeyAction } from './settings';
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || navigator.userAgent);
+const CMD = IS_MAC ? 'Cmd' : 'Ctrl';
+const k = (a: KeyAction) => keyLabel(keyOf(a));
+
+/**
+ * The in-game user manual as plain data (no DOM, so it is testable). Tables
+ * are generated from the game data so they never go stale.
+ */
+export type Block =
+  | { h: string }
+  | { p: string }
+  | { list: string[] }
+  | { keys: Array<[string, string]> }
+  | { table: { head: string[]; rows: string[][] } }
+  | { cursors: Array<[string, string]> };
+
+export interface Page {
+  id: string;
+  title: string;
+  blocks: Block[];
+}
+
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'factory', 'airfield', 'silo'];
+const ROLE_NAME: Record<UnitRole, string> = {
+  infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian',
+};
+
+export function costText(c: Partial<Resources>): string {
+  const parts = (['food', 'wood', 'gold', 'stone'] as const).filter((k) => c[k]).map((k) => `${c[k]} ${k}`);
+  return parts.length ? parts.join(', ') : 'free';
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const num = (x: number) => (Math.round(x * 10) / 10).toString();
+
+/** Every name a kind takes across the eras, in order, e.g. "Clubman → Spearman → …". */
+export function eraNames(kind: EntityKind): string {
+  const names: string[] = [];
+  for (let e = KINDS[kind].minEra ?? 0; e < ERAS.length; e++) {
+    const n = eraName(kind, e, KINDS[kind].name);
+    if (names[names.length - 1] !== n) names.push(n);
+  }
+  return names.join(' → ');
+}
+
+function trainedAt(kind: EntityKind): string {
+  const b = BUILDINGS.find((k) => KINDS[k].trains?.includes(kind));
+  return b ? eraName(b, Math.max(KINDS[kind].minEra ?? 0, KINDS[b].minEra ?? 0), KINDS[b].name) : '';
+}
+
+function unitsTable(): Block {
+  return {
+    table: {
+      head: ['Unit (names by era)', 'Class', 'From', 'Cost', 'HP', 'Attack', 'Range', 'Speed', 'Trained at'],
+      rows: UNITS.map((k) => {
+        const d = KINDS[k];
+        return [
+          eraNames(k),
+          ROLE_NAME[d.role ?? 'civilian'],
+          ERAS[d.minEra ?? 0].name,
+          costText(d.cost),
+          String(d.maxHp),
+          d.heal ? `heals ${d.heal}/s` : d.attack ? num(d.attack.damage) : '-',
+          d.attack ? num(d.attack.range) : '-',
+          num(d.speed),
+          trainedAt(k),
+        ];
+      }),
+    },
+  };
+}
+
+function countersTable(): Block {
+  const rows: string[][] = [];
+  for (const [a, targets] of Object.entries(COUNTERS)) {
+    for (const [t, m] of Object.entries(targets ?? {})) rows.push([ROLE_NAME[a as UnitRole], ROLE_NAME[t as UnitRole], `×${m}`]);
+  }
+  return { table: { head: ['Attacker', 'Strong against', 'Damage'], rows } };
+}
+
+function buildingsTable(): Block {
+  return {
+    table: {
+      head: ['Building', 'From', 'Cost', 'Size', 'What it does'],
+      rows: BUILDINGS.map((k) => {
+        const d = KINDS[k];
+        const does: string[] = [];
+        if (d.popCap) does.push(`houses ${d.popCap}`);
+        if (d.dropSite) does.push('resource drop-off');
+        if (d.trains) {
+          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
+          does.push(`makes ${items.join(', ')}`);
+        }
+        if (k === 'farm') does.push('becomes crop tiles to harvest');
+        if (d.attack) does.push('shoots nearby enemies');
+        return [eraNames(k), ERAS[d.minEra ?? 0].name, costText(d.cost), `${d.size}×${d.size}`, does.join('; ')];
+      }),
+    },
+  };
+}
+
+function erasTable(): Block {
+  return {
+    table: {
+      head: ['Era', 'Advance cost', 'Unlocks'],
+      rows: ERAS.map((e, i) => {
+        const opens = (Object.keys(KINDS) as EntityKind[]).filter((k) => (KINDS[k].minEra ?? 0) === i && i > 0 && k !== 'unique' && k !== 'hero');
+        const extra = [...(i === 2 ? ['heroes'] : []), ...(i === 3 ? ['unique units'] : [])];
+        const names = [...opens.map((k) => eraName(k, i, KINDS[k].name)), ...extra];
+        return [e.name, i === 0 ? 'start' : costText(e.advanceCost), names.join(', ') || '-'];
+      }),
+    },
+  };
+}
+
+function factionBlocks(): Block[] {
+  const out: Block[] = [];
+  for (const f of FACTIONS) {
+    out.push({ h: f.name }, { p: `“${f.motto}”` }, { list: [...f.bonusText, `Unique unit: ${kindDef('unique', f.id).name}. ${f.uniqueBlurb}`, `Hero: ${f.heroBlurb}`] });
+  }
+  return out;
+}
+
+function ranksTable(): Block {
+  return {
+    table: {
+      head: ['Rank', 'Experience', 'Attack', 'HP', 'Armour', 'Speed', 'Attack rate', 'Other'],
+      rows: RANKS.map((r, i) => [
+        r.name,
+        i ? `${r.xp} kills` : '-',
+        `+${pct(r.damage)}`,
+        `+${pct(r.hp)}`,
+        pct(r.armour),
+        `+${pct(r.speed)}`,
+        `+${pct(r.rate)}`,
+        [i >= ABILITY_RANK ? 'battle move' : '', r.regen ? `regenerates ${pct(r.regen)} HP/s` : ''].filter(Boolean).join(', ') || '-',
+      ]),
+    },
+  };
+}
+
+function movesTable(): Block {
+  return {
+    table: {
+      head: ['Class', 'Battle move', 'What it does', 'Recharge'],
+      rows: (Object.entries(ABILITY_BY_ROLE) as Array<[UnitRole, keyof typeof ABILITIES]>).map(([role, id]) => [ROLE_NAME[role], ABILITIES[id].name, ABILITIES[id].blurb, `${ABILITIES[id].cooldown}s`]),
+    },
+  };
+}
+
+function linesTable(): Block {
+  return {
+    table: {
+      head: ['Line', 'Units', 'Researched at', 'Upgrades'],
+      rows: LINES.map((l) => [l.name, l.kinds.map((k) => eraName(k, Math.max(KINDS[k].minEra ?? 0, l.minEra), KINDS[k].name)).join(', '), eraName(l.building, KINDS[l.building].minEra ?? 0, KINDS[l.building].name), l.stats.map((s) => STATS[s].label).join(', ')]),
+    },
+  };
+}
+
+function statsTable(): Block {
+  const foot = LINES[0];
+  const missile = LINES[1];
+  const rows: string[][] = [];
+  for (const [id, st] of Object.entries(STATS)) {
+    const line = id === 'range' ? missile : foot;
+    for (let lvl = 1; lvl <= TECH_LEVELS; lvl++) {
+      rows.push([`${st.label} ${'I'.repeat(lvl)}`, st.names[lvl - 1], st.describe(lvl * st.perLevel), ERAS[techEra(line, lvl)].name, costText(techCost(line, id as never, lvl)), `${techTime(lvl)}s`]);
+    }
+  }
+  return { table: { head: ['Upgrade', 'Name', 'Total effect', 'Needs', `Cost (${foot.name}${'/'}${missile.name})`, 'Time'], rows } };
+}
+
+export function manualPages(): Page[] {
+  return [
+    {
+      id: 'start',
+      title: 'Getting started',
+      blocks: [
+        { p: 'Epochs is a real-time strategy game. Lead your people from the Stone Age to the Nuclear Era: gather resources, build a town, advance through the eras and raise an army. You win when the enemy has no buildings left.' },
+        { h: 'Your first minutes' },
+        {
+          list: [
+            'Select your workers (drag a box around them) and right-click trees, berry bushes, gold or stone to gather.',
+            `Workers carry up to ${CARRY_CAP} and walk back to your capital or a storehouse to drop it off.`,
+            'Select your capital and train more workers (Q). More workers means a faster economy.',
+            'Build houses before you run out of room: the population counter at the top turns red when you are capped.',
+            'Build a storehouse near distant wood, gold or stone so workers walk less.',
+            'Build a barracks and train soldiers before the enemy comes calling.',
+            'When you can afford it, select your capital and advance to the next era.',
+          ],
+        },
+        { h: 'Starting options' },
+        { p: 'Pick one of four peoples on the start screen. Each plays differently: see Factions and heroes.' },
+        { p: `Choose your opponent's people (or a random one) and the difficulty: Easy, Normal or Hard. See Difficulty below.` },
+        { p: `New to Epochs? Play Training from the start screen: a short guided mission that walks you through every step.` },
+        { h: 'Difficulty' },
+        { p: 'No level cheats: the computer gathers at the same rates as you. Higher levels simply play better.' },
+        {
+          table: {
+            head: ['Level', 'Workers', 'First attack', 'Between waves', 'Upgrades', 'Fight tactics'],
+            rows: DIFFICULTIES.map((d) => [
+              d.name,
+              `up to ${d.workers.max}`,
+              `about ${Math.round(d.firstAttack / SIM_HZ / 60 * 2) / 2} min`,
+              `${Math.round(d.waveGap / SIM_HZ)} s`,
+              d.research === 'refits' ? 'refits only' : d.research === 'eager' ? 'eager' : 'when rich',
+              d.micro ? 'focus fire, pulls back the wounded' : 'basic',
+            ]),
+          },
+        },
+        { p: `The Help screen pauses the game. Open it any time with ${k('help')} or the Help button at the top.` },
+      ],
+    },
+    {
+      id: 'controls',
+      title: 'Controls',
+      blocks: [
+        { p: `Change any of this in Menu → Controls: pick a mouse style (${SCHEMES.map((x) => x.name).join(', ')}), turn edge scrolling on or off, set camera speeds and rebind keys. Your choice is saved on this computer.` },
+        { h: 'Mouse (Classic style)' },
+        {
+          keys: [
+            ['Left-click', 'Select a unit or building. Shift-click adds or removes it from the selection.'],
+            ['Left-drag', 'Draw a box to select your units. Hold Shift to add to the selection.'],
+            ['Double-click', 'Select every unit of that kind on screen.'],
+            [`${CMD}+double-click`, 'Select every unit of that kind on the whole map.'],
+            ['Right-click', 'Do the obvious thing: move, attack an enemy, gather a resource, build or repair your building, drop off resources.'],
+            ['Right-click (building selected)', 'Set the rally point for new units. Rally workers onto a resource and they start gathering it.'],
+            ['Right-click the minimap', 'Send the selection there. Left-click or drag the minimap to move the view.'],
+            ['Mouse wheel', 'Zoom in and out toward the cursor. Shift + wheel pans sideways.'],
+            ['Middle-drag', 'Grab and drag the map.'],
+            ['Mac trackpad', 'Pinch to zoom; swipe sideways to pan; a two-finger click (or Control-click) is a right-click. The Trackpad style makes two-finger swipes pan in every direction.'],
+          ],
+        },
+        { h: 'Other mouse styles' },
+        { list: SCHEMES.map((x) => `${x.name}: ${x.text}`) },
+        { h: 'Cursors' },
+        { p: 'With units selected, the cursor shows what a right-click will do:' },
+        {
+          cursors: [
+            ['axe', 'Chop wood from trees'],
+            ['pick', 'Mine gold or stone'],
+            ['basket', 'Pick berries'],
+            ['sickle', 'Harvest crops on a farm'],
+            ['hammer', 'Build or repair your building'],
+            ['sack', 'Drop off what your workers carry'],
+            ['sword', 'Attack the enemy under the cursor'],
+          ],
+        },
+        { h: 'Groups' },
+        {
+          keys: [
+            [`${CMD} + 1 to 9`, 'Make the selection control group 1 to 9. Its number shows over each unit.'],
+            ['Shift + 1 to 9', 'Add the selection to that group.'],
+            ['1 to 9', 'Select the group. Press twice quickly to centre the camera on it.'],
+            [k('idleWorker'), 'Select the next idle worker and jump to it (press again for the next one).'],
+            [k('allArmy'), 'Select all your military units.'],
+            ['Unit panel', 'With several kinds selected, click a kind in the panel to keep only those; Shift-click drops them.'],
+            [k('formation'), 'Formation march on or off. In formation a group lines up in ranks (melee in front, archers and siege behind) and marches at the speed of its slowest unit.'],
+          ],
+        },
+        { h: 'Keyboard' },
+        {
+          keys: [
+            [`${k('panUp')} ${k('panLeft')} ${k('panDown')} ${k('panRight')} / arrows`, 'Pan the camera (also: push the mouse to a screen edge)'],
+            [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
+            [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
+            [k('shelter'), 'Shelter: send units into the nearest tower or capital, or let everyone out'],
+            [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line)'],
+            [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
+            [k('stop'), 'Stop'],
+            [k('cancel'), 'Cancel the last queued item (full refund)'],
+            [k('strike'), 'Launch a strike from a charged silo'],
+            ['Shift + place', 'Keep placing the same building'],
+            ['Esc', 'Cancel placement or targeting, or clear the selection; closes windows'],
+            [k('help'), 'Open or close this manual'],
+            [k('menu'), 'Game menu (also Esc with nothing selected): pause, save, load, help, controls'],
+            ['F5 / F9', 'Quick save / quick load (the game also autosaves every few minutes)'],
+          ],
+        },
+      ],
+    },
+    {
+      id: 'economy',
+      title: 'Economy',
+      blocks: [
+        { p: 'Four resources pay for everything: food, wood, gold and stone. Workers gather them and carry them to a drop-off building.' },
+        {
+          table: {
+            head: ['Resource', 'Comes from', 'Gather rate (per worker)'],
+            rows: [
+              ['Food', 'Berry bushes, farms (crop tiles)', `${GATHER_RATE.food}/s`],
+              ['Wood', 'Trees', `${GATHER_RATE.wood}/s`],
+              ['Gold', 'Gold mines', `${GATHER_RATE.gold}/s`],
+              ['Stone', 'Stone quarries', `${GATHER_RATE.stone}/s`],
+            ],
+          },
+        },
+        {
+          list: [
+            `A worker carries ${CARRY_CAP} at a time. Short walks to a drop-off are the key to a strong economy.`,
+            'When a patch runs out, workers look for more of the same nearby.',
+            'Farms turn into crop tiles once built: workers harvest them like berries. Some peoples grow more per farm.',
+            `Repairing a damaged building costs wood (about ${pct(REPAIR.woodCost)} of its wood cost for a full repair) and is slower than building.`,
+            'Switching a worker to a different resource drops what it was carrying.',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'building',
+      title: 'Buildings',
+      blocks: [
+        { p: 'Select workers and pick a building from the command panel, then left-click to place it (right-click or Esc cancels). Several workers build faster. Names change as your eras advance.' },
+        buildingsTable(),
+        { p: `Each building can queue up to ${MAX_QUEUE} items. Units wait if you are out of housing.` },
+      ],
+    },
+    {
+      id: 'eras',
+      title: 'Eras',
+      blocks: [
+        { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
+        { p: 'Soldiers do not change by themselves: refit their line at the barracks (or factory or airfield) to bring them into the new era. See Upgrades.' },
+        erasTable(),
+        { h: 'Strikes' },
+        { p: `In the final era a Strike Silo charges a strike (${costText(STRIKE.cost)}, ${STRIKE.time}s). Launch it anywhere (L): after a 3 second warning it hits everything within ${STRIKE.radius} tiles, friend and foe.` },
+      ],
+    },
+    {
+      id: 'factions',
+      title: 'Factions and heroes',
+      blocks: [
+        { p: 'Each people has economic bonuses, a unique unit (barracks, from the Medieval Era) and a hero (capital, from the Iron Age, one at a time). Heroes are fearless and rally nearby troops.' },
+        ...factionBlocks(),
+      ],
+    },
+    {
+      id: 'units',
+      title: 'Units and counters',
+      blocks: [
+        { p: 'Base stats in the first era they appear. Each era step adds 30% HP and damage once the line is refitted.' },
+        unitsTable(),
+        { h: 'Counters' },
+        { p: 'Mix your army: every class beats another. Missile units deal half damage to buildings; siege engines wreck them. Only units marked anti-air (missile units, heroes, aircraft and capitals) can hit aircraft.' },
+        countersTable(),
+      ],
+    },
+    {
+      id: 'veterans',
+      title: 'Promotions, moves and morale',
+      blocks: [
+        { h: 'Promotions' },
+        { p: 'Fighting units earn experience by dealing damage, killing, surviving hits and (healers) healing. One kill of an equal enemy is worth about 1.5 experience. Ranked units wear gold chevrons; a star marks the top rank.' },
+        ranksTable(),
+        { h: 'Battle moves' },
+        { p: `At ${RANKS[ABILITY_RANK].name} rank a unit learns a move for its class and uses it on its own. ${RANKS[RANKS.length - 1].name} units recharge it faster. The badge flares when a move fires.` },
+        movesTable(),
+        { h: 'Morale' },
+        {
+          list: [
+            'Every fighting unit has morale (the blue bar in its panel). Taking hits and comrades falling nearby lower it; kills and quiet moments restore it.',
+            `Below ${MORALE.waver}% a unit wavers and deals ${pct(1 - MORALE.waverDamage)} less damage.`,
+            `Below ${MORALE.rout}% it routs: it runs for your capital under a white flag and ignores orders for ${MORALE.routTicks / SIM_HZ} seconds, then rallies.`,
+            `Veterans lose ${pct(MORALE.rankResist)} less morale per rank. Near your hero (within ${MORALE.heroRadius} tiles) losses halve and recovery doubles.`,
+            'Heroes, tanks and aircraft never rout.',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'upgrades',
+      title: 'Upgrades and refits',
+      blocks: [
+        { p: 'Select a barracks, factory or airfield and press B (Upgrades). Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
+        linesTable(),
+        statsTable(),
+        { p: 'Mounted, siege, vehicle and air upgrades cost more (×1.2 to ×1.8). Range only applies to lines that shoot.' },
+        { h: 'Refits' },
+        { p: `After you advance, the Upgrades button shows a ★. Refit a line (${REFIT_TIME}s) and every unit in it, plus all new ones, becomes the current era's version with its gear and stats. For example, a Foot refit into the Bronze Age costs ${costText(refitCost(LINES[0], 1))}.` },
+      ],
+    },
+    {
+      id: 'tips',
+      title: 'Tips',
+      blocks: [
+        {
+          list: [
+            'Never stop training workers early on; idle capitals lose games.',
+            'Build houses ahead of time, two at once when your army grows.',
+            'Refit your soldier lines right after each advance: unrefitted troops fight with last era’s gear.',
+            'Keep your hero near the front line: nearby troops hold their nerve much longer.',
+            'Pull badly hurt veterans back to a healer. A Storied unit is worth several recruits.',
+            'Use attack-move (F) for armies so they fight on the way instead of walking past enemies.',
+            'Spearmen-type infantry stop cavalry; cavalry runs down archers; archers shred infantry.',
+            'Bring siege engines to break buildings; protect them, they are weak up close.',
+            'Repair damaged buildings with workers (right-click with the hammer cursor).',
+            'Strikes hit your own units too. Pull back before launching near the front.',
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+/** Plain text of a page, for search. */
+export function pageText(p: Page): string {
+  const parts: string[] = [p.title];
+  for (const b of p.blocks) {
+    if ('h' in b) parts.push(b.h);
+    else if ('p' in b) parts.push(b.p);
+    else if ('list' in b) parts.push(...b.list);
+    else if ('keys' in b) for (const [k, v] of b.keys) parts.push(k, v);
+    else if ('cursors' in b) for (const [, v] of b.cursors) parts.push(v);
+    else if ('table' in b) parts.push(...b.table.head, ...b.table.rows.flat());
+  }
+  return parts.join('\n');
+}

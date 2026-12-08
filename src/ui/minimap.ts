@@ -1,3 +1,4 @@
+import { isSecondary } from './selection';
 import { ResourceKind, Terrain, idx } from '../engine/map';
 import type { GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
@@ -27,6 +28,8 @@ const RES_COL: Record<number, [number, number, number]> = {
  * asked; units, buildings and the camera frustum are drawn on top each frame.
  */
 export class Minimap {
+  /** Right-click on the minimap (wired by main to the selection's context order). */
+  onOrder: ((wx: number, wy: number) => void) | null = null;
   readonly canvas = document.createElement('canvas');
   private ctx: CanvasRenderingContext2D;
   private base: ImageData | null = null;
@@ -60,7 +63,15 @@ export class Minimap {
       const w = this.toWorld(mx, my);
       this.cam.centerOnTile(w.x, w.y);
     };
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (isSecondary(e)) {
+        // Right-click on the minimap: order the selection there.
+        const r = this.canvas.getBoundingClientRect();
+        const w = this.toWorld(((e.clientX - r.left) / r.width) * this.canvas.width, ((e.clientY - r.top) / r.height) * this.canvas.height);
+        this.onOrder?.(w.x, w.y);
+        return;
+      }
       dragging = true;
       this.canvas.setPointerCapture(e.pointerId);
       jump(e);

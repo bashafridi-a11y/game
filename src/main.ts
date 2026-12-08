@@ -1,3 +1,4 @@
+import { contextTool, cursorCss } from './ui/cursors';
 import './style.css';
 import { CommandQueue } from './engine/commands';
 import { startLoop } from './engine/loop';
@@ -18,7 +19,15 @@ import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
 
 import { FACTIONS } from './entities/factions';
-import { showFactionMenu } from './ui/menu';
+import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
+import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './ui/menu';
+import { modalOpen } from './ui/modal';
+import { openManual, toggleManual } from './ui/manual';
+import { openControls } from './ui/controls';
+import { ControlGroups } from './ui/groups';
+import { Tutorial } from './ui/tutorial';
+import { isKey, settings } from './ui/settings';
+import { isTyping } from './ui/input';
 import { SaveManager, pickSaveFromMenu, applyMenuExtras, type Loaded } from './save/manager';
 import { registerSaveExtra } from './save/extras';
 
@@ -26,7 +35,8 @@ const LOCAL_PLAYER = 0;
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 1337;
 // ?spectate: watch two computer players with the map revealed. ?speed=N: fast-forward.
-// ?faction=ashen|tide|sun|iron skips the start menu.
+// ?faction=ashen|tide|sun|iron skips the start menu (with ?opponent=..., ?difficulty=easy|normal|hard);
+// ?training starts the training mission.
 const spectate = params.has('spectate');
 const preset = params.get('faction');
 installTextures(); // the menu uses the HUD textures too
@@ -34,20 +44,31 @@ installTextures(); // the menu uses the HUD textures too
 // The start menu can also load a saved game instead of starting a new one.
 let mapType = params.get('map') ?? undefined;
 let loaded = null as Loaded | null;
-let chosen: string | null = null;
-if (!spectate && FACTIONS.some((f) => f.id === preset)) chosen = preset;
-else if (!spectate) {
-  const pick = await showFactionMenu(document.body, { initialMap: mapType, onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
-  if (pick) {
-    chosen = pick.faction;
-    mapType = pick.map;
-  }
+const diffParam = DIFFICULTIES.findIndex((d) => d.id === params.get('difficulty'));
+const setup: GameSetup | null = spectate
+  ? null
+  : FACTIONS.some((f) => f.id === preset) || params.has('training')
+    ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY, map: mapType ?? 'greenvale' }
+    : await showSetupMenu(document.body, { initialMap: mapType, onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
+try {
+  localStorage.setItem(TRAINED_KEY, '1'); // Training is offered up front only on the first launch
+} catch {
+  /* ignore */
 }
-// The opponent gets a different faction, picked from the seed.
-const others = FACTIONS.filter((f) => f.id !== chosen);
-const factions: [string, string] | undefined = chosen ? [chosen, others[seed % others.length].id] : undefined;
-const state: GameState = loaded ? (loaded as Loaded).state : createGame(seed, 64, { ai: [spectate, true], factions, mapType });
+if (setup && setup.mode !== 'load') mapType = setup.map;
+const training = setup?.mode === 'training';
+const factions: [string, string] | undefined = setup && setup.mode !== 'load' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
+const state: GameState = loaded ? (loaded as Loaded).state : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType });
 const commands = new CommandQueue();
+let tutorial: Tutorial | null = null;
+{
+  // The training mission watches the player's orders.
+  const push = commands.push.bind(commands);
+  commands.push = (cmd) => {
+    tutorial?.saw(cmd);
+    push(cmd);
+  };
+}
 
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud')!;
@@ -71,6 +92,7 @@ const input = new CameraInput(cam, canvas);
 const selection = new SelectionController(state, cam, commands, LOCAL_PLAYER, canvas);
 const placement = new Placement(state, cam, selection, commands, LOCAL_PLAYER);
 installOrders(state, selection, commands, LOCAL_PLAYER);
+minimap.onOrder = (wx, wy) => selection.orderAt(wx, wy, null);
 const hud = new Hud(hudRoot, LOCAL_PLAYER, minimap, commands, placement);
 const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
@@ -80,7 +102,7 @@ hud.onAttackMove = () => {
   selection.override = {
     click: (wx, wy) => {
       const army = selection.ownSelected().filter((id) => state.c.combat[id] && !state.c.worker[id]);
-      if (army.length) commands.push({ type: 'attackMove', player: LOCAL_PLAYER, ids: army, x: wx, y: wy });
+      if (army.length) commands.push({ type: 'attackMove', player: LOCAL_PLAYER, ids: army, x: wx, y: wy, formation: settings().formation });
       selection.marker = { x: wx, y: wy, age: 0 };
       selection.override = null;
       canvas.style.cursor = '';
@@ -146,19 +168,59 @@ saves.onLoaded = () => {
   announced = false; // a won or lost save shows its banner again on the next frame
   document.querySelector('#hud .banner')?.classList.remove('show');
 };
-if (loaded) applyMenuExtras(loaded);
 
 const resize = () => renderer.resize(cam);
 window.addEventListener('resize', resize);
 resize();
 
+const groups = new ControlGroups(state, selection, cam, LOCAL_PLAYER);
+groups.blocked = modalOpen;
+input.blocked = modalOpen;
+hud.onFilter = (kind, remove) => selection.filterKind(kind, remove);
+// The game menu is the save/load screen, with Help, Controls and (in training) Skip training added.
+const gameMenu = () => saves.toggle();
+saves.addMenuAction('Help', () => openManual());
+saves.addMenuAction('Controls', () => openControls());
+saves.addMenuAction('Skip training', () => {
+  tutorial?.end();
+  saves.toggle();
+}, () => tutorial !== null);
+registerSaveExtra('controlGroups', {
+  save: () => [...groups.groups].map(([n, g]) => [n, [...g]]),
+  load: (v) => {
+    groups.groups.clear();
+    if (!Array.isArray(v)) return;
+    for (const [n, ids] of v as Array<[number, number[]]>) if (Number.isInteger(n) && Array.isArray(ids)) groups.groups.set(n, new Set(ids.filter((id) => Number.isInteger(id))));
+    groups.prune();
+  },
+});
+if (loaded) applyMenuExtras(loaded); // after every UI extra (camera, control groups) is registered
+hud.onHelp = () => toggleManual();
+hud.onMenu = gameMenu;
+if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
+if (training) tutorial = new Tutorial(state, LOCAL_PLAYER, cam, selected, groups.groups, () => (tutorial = null));
+
 window.addEventListener('keydown', (e) => {
+  if (isTyping(e)) return;
+  if (isKey(e, 'help')) {
+    e.preventDefault();
+    toggleManual();
+    return;
+  }
+  if (isKey(e, 'menu')) {
+    e.preventDefault();
+    gameMenu();
+    return;
+  }
+  if (modalOpen() || saves.isOpen) return;
   if (e.key === 'Escape') {
     if (selection.override) selection.override.cancel();
-    else selected.clear();
+    else if (selected.size) selected.clear();
+    else gameMenu();
   }
 });
 
+let lastCursor = '';
 // Dev builds only: a handle for headless screenshots and debugging (camera, state, fast-forward).
 if (import.meta.env.DEV) {
   (window as unknown as { __epochs: unknown }).__epochs = {
@@ -176,6 +238,7 @@ let minimapTimer = 0;
 let bakeTimer = 0;
 startLoop({
   tick() {
+    if (modalOpen()) return; // paused while a window is open
     prev.clear();
     for (const id of state.entities) {
       const p = state.c.position[id];
@@ -188,6 +251,7 @@ startLoop({
     step(state, commands.drain());
     saves.afterTick();
     selection.prune();
+    groups.prune();
   },
   render(alpha, dt) {
     lastAlpha = alpha;
@@ -199,6 +263,20 @@ startLoop({
       hover = { x: Math.floor(w.x), y: Math.floor(w.y) };
       if (hover.x < 0 || hover.y < 0 || hover.x >= state.map.width || hover.y >= state.map.height || vis.tile(hover.x, hover.y) === 0) hover = null;
     }
+    // Tool cursor for what a right-click would do here (only outside placement/targeting).
+    if (!selection.override) {
+      let cur = '';
+      if (input.mouse.inside) {
+        const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
+        const tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, selection.pick(w.x, w.y), w.x, w.y, hover !== null);
+        if (tool) cur = cursorCss(tool);
+      }
+      if (cur !== lastCursor) {
+        lastCursor = cur;
+        canvas.style.cursor = cur;
+      }
+    } else lastCursor = '?';
+    tutorial?.update(performance.now());
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     saves.afterRender();
     minimapTimer += dt;
@@ -220,4 +298,4 @@ startLoop({
 }, Math.max(1, Math.min(16, Number(params.get('speed')) || 1)));
 
 // Debug handle for the console and headless tests.
-(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves };
+(window as unknown as { __game: unknown }).__game = { state, cam, selected, commands, placement, vis, renderer, saves, groups, selection, get tutorial() { return tutorial; } };

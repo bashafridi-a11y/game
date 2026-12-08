@@ -146,6 +146,8 @@ void main(){
  * Reads GameState, never writes it.
  */
 export class Renderer3D {
+  /** Control-group number shown over a unit (0 = none). UI state, set by main.ts. */
+  groupBadge: (id: EntityId) => number = () => 0;
   private gl: WebGLRenderer;
   private scene = new Scene();
   private camera = makeCamera();
@@ -370,7 +372,7 @@ export class Renderer3D {
 
     const dt = Math.min(0.1, dtMs / 1000);
     const shots3: Parameters<Effects3D['projectiles']>[0] = [];
-    const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean }> = [];
+    const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }> = [];
     const alive = new Set<EntityId>();
 
     for (const id of s.entities) {
@@ -576,10 +578,11 @@ export class Renderer3D {
       }
       e.ring.visible = sel;
       const carry = w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined;
-      if (sel || hpRatio < 1 || carry || rank || fleeing) {
+      const group = this.groupBadge(id);
+      if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
         const top = project(ix, uy + e.height + 0.1, iz);
         const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
-        bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing });
+        bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing, group });
       }
     }
 
@@ -731,7 +734,7 @@ export class Renderer3D {
     hover: { x: number; y: number } | null,
     overlay: OverlayState,
     vis: Vis,
-    bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean }>,
+    bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }>,
   ): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = this.ctx;
@@ -785,6 +788,16 @@ export class Renderer3D {
       }
       if (d.rank) drawRankBadge(b, bx - 6, by + 1, d.rank, 1.3, d.flare);
       if (d.fleeing) drawRoutFlag(b, bx + d.w / 2, by - 3, this.time);
+      if (d.group) {
+        // Control-group number tag to the right of the bar.
+        const gx = bx + d.w + (d.carry ? 9 : 2);
+        b.fillStyle = 'rgba(12,12,14,0.85)';
+        b.fillRect(gx, by - 4, 6, 7);
+        b.fillStyle = '#f1d27a';
+        b.font = 'bold 6px sans-serif';
+        b.textBaseline = 'top';
+        b.fillText(String(d.group), gx + 1.2, by - 3.5);
+      }
       if (d.carry) {
         b.fillStyle = '#1a1410';
         b.fillRect(bx + d.w + 2, by - 2, 5, 5);

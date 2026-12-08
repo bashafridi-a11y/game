@@ -47,6 +47,8 @@ export class SaveScreen {
   private msg = el('div', 'save-msg');
   private tab: 'save' | 'load' = 'load';
   private suggested = '';
+  private head!: HTMLDivElement;
+  private resumeBtn!: HTMLButtonElement;
   private onKey = (e: KeyboardEvent) => {
     if (!this.isOpen) return;
     // The dialog owns the keyboard: game hotkeys must not fire while typing a name.
@@ -63,9 +65,9 @@ export class SaveScreen {
     private act: ScreenActions,
     private menuMode = false,
   ) {
-    const head = el('div', 'save-head');
+    const head = (this.head = el('div', 'save-head'));
     const title = el('div', 'save-title', menuMode ? 'Load Game' : 'Game Menu');
-    const resume = el('button', 'save-btn save-close', menuMode ? 'Back' : 'Resume');
+    const resume = (this.resumeBtn = el('button', 'save-btn save-close', menuMode ? 'Back' : 'Resume'));
     resume.addEventListener('click', () => this.close());
     head.append(title, resume);
     if (!menuMode) {
@@ -76,7 +78,7 @@ export class SaveScreen {
         this.tabs.append(b);
       }
     }
-    const foot = el('div', 'save-foot', menuMode ? '' : 'F5 quick save · F9 quick load · F10 this menu · autosaves every 3 game minutes');
+    const foot = el('div', 'save-foot', menuMode ? '' : 'F5 quick save · F9 quick load · F10 or Esc this menu · F1 help · autosaves every 3 game minutes');
     this.panel.append(head, this.tabs, this.msg, this.body, foot);
     this.wrap.append(this.panel);
     this.wrap.addEventListener('mousedown', (e) => {
@@ -84,7 +86,17 @@ export class SaveScreen {
     });
   }
 
+  private extras: Array<{ b: HTMLButtonElement; show: () => boolean }> = [];
+  /** A button in the header, left of Resume (only for the in-game menu). */
+  addAction(label: string, run: () => void, show: () => boolean): void {
+    const b = el('button', 'save-btn save-extra', label);
+    b.addEventListener('click', run);
+    this.head.insertBefore(b, this.resumeBtn);
+    this.extras.push({ b, show });
+  }
+
   open(tab: 'save' | 'load', suggested: string): void {
+    for (const x of this.extras) x.b.style.display = x.show() ? '' : 'none';
     this.suggested = suggested;
     if (!this.isOpen) {
       this.isOpen = true;

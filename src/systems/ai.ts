@@ -9,12 +9,14 @@ import { factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost } from './production';
 import { isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
 import { applyCommand } from './commands';
+import { difficulty } from '../entities/difficulty';
+import { maxHpFor, rangeFor } from '../engine/stats';
 
 /**
  * Computer opponent. Runs inside the deterministic simulation and acts only
- * by issuing the same Commands a human would. Thinks twice a second.
+ * by issuing the same Commands a human would. How often it thinks and how
+ * well it plays come from its difficulty (entities/difficulty.ts).
  */
-const THINK_EVERY = 10;
 /** Workers shelter at most this long per raid, and the bell rests this long between raids. */
 const BELL_MAX = 20 * 30;
 const BELL_COOLDOWN = 20 * 60;
@@ -137,13 +139,14 @@ function issue(s: GameState, cmd: Command): void {
 export function aiSystem(s: GameState): void {
   for (const pl of s.players) {
     if (!pl.ai || pl.defeated) continue;
-    if ((s.tick + pl.id * 5) % THINK_EVERY !== 0) continue;
+    if ((s.tick + pl.id * 5) % difficulty(s.ai[pl.id]?.level).think !== 0) continue;
     think(s, pl.id);
   }
 }
 
 function think(s: GameState, p: number): void {
   const ai = s.ai[p];
+  const lv = difficulty(ai.level);
   ai.thinkCount++;
   const pl = s.players[p];
   const res = pl.resources;
@@ -251,7 +254,7 @@ function think(s: GameState, p: number): void {
   }
 
   // --- Workers.
-  const workerTarget = Math.min(30, 16 + pl.era * 2);
+  const workerTarget = Math.min(lv.workers.max, lv.workers.base + pl.era * 2);
   if (capital && workers.length < workerTarget && s.c.production[capital].queue.length < 2 && popQ < pop.max) {
     issue(s, { type: 'train', player: p, ids: [capital], item: 'worker' });
   }
@@ -326,7 +329,7 @@ function think(s: GameState, p: number): void {
 
   // Save up for the next era once a small guard exists (unless under attack).
   const nextEra = ERAS[pl.era + 1];
-  const saving = !!nextEra && army.length >= 6 + 2 * pl.era && workers.length >= 10 + pl.era;
+  const saving = !!nextEra && army.length >= Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize)) && workers.length >= 10 + pl.era + lv.advanceSlack;
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
     if (k === 'factory') return ['tank'];
@@ -354,15 +357,16 @@ function think(s: GameState, p: number): void {
     const refit = options.find((it) => it.startsWith('refit.'));
     const techs = options.filter((it) => !it.startsWith('refit.'));
     let pick = refit;
-    if (!pick && !saving && army.length >= 5 && techs.length) pick = techs[(ai.thinkCount + b) % techs.length];
+    const studies = lv.research === 'eager' ? army.length >= 3 : lv.research === 'normal' ? !saving && army.length >= 5 : false;
+    if (!pick && studies && techs.length) pick = techs[(ai.thinkCount + b) % techs.length];
     if (!pick) continue;
     const cost = itemCost(s, b, pick)!;
-    const reserve = refit ? 50 : 200;
+    const reserve = refit ? 50 : lv.research === 'eager' ? 120 : 200;
     if (res.food - (cost.food ?? 0) >= reserve && res.gold - (cost.gold ?? 0) >= (refit ? 0 : 60)) issue(s, { type: 'train', player: p, ids: [b], item: pick });
   }
   for (const b of producers) {
     if (saving) break;
-    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= 2 || popQ >= pop.max - 1 || army.length >= 45) continue;
+    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= 2 || popQ >= pop.max - 1 || army.length >= lv.armyCap) continue;
     const opts = roster(b);
     const item = opts[(ai.thinkCount + b) % opts.length];
     const cost = itemCost(s, b, item);
@@ -391,7 +395,7 @@ function think(s: GameState, p: number): void {
   // --- Advance eras when the economy can carry it.
   const next = ERAS[pl.era + 1];
   const advancing = mine(s, p).some((id) => s.c.production[id]?.queue.includes('advance'));
-  if (capital && next && !advancing && workers.length >= 10 + pl.era && canAfford(res, next.advanceCost)) {
+  if (capital && next && !advancing && workers.length >= 10 + pl.era + lv.advanceSlack && canAfford(res, next.advanceCost)) {
     issue(s, { type: 'train', player: p, ids: [capital], item: 'advance' });
   }
 
@@ -418,15 +422,21 @@ function think(s: GameState, p: number): void {
     ai.bell = false;
     issue(s, { type: 'ungarrison', player: p, ids: mine(s, p).filter((id) => KINDS[s.c.kind[id]].garrison) });
   }
+  if (lv.micro) micro(s, p, army, home);
   if (threats.length && army.length) {
     const [tx, ty] = center(s, threats[0]);
     const idleArmy = army.filter((id) => !s.c.combat[id].target);
     if (idleArmy.length) issue(s, { type: 'attackMove', player: p, ids: idleArmy, x: tx, y: ty });
     return;
   }
+  // Hard: units left idle mid-wave (after a focused kill) keep pushing to the wave's target.
+  if (lv.micro && ai.waveX >= 0) {
+    const idle = army.filter((id) => !s.c.combat[id].target && !s.c.mover[id]?.path.length && distToEntity(s, home[0], home[1], id) > 14);
+    if (idle.length) issue(s, { type: 'attackMove', player: p, ids: idle, x: ai.waveX, y: ai.waveY });
+  }
 
   // --- Attack in waves.
-  if (s.tick >= ai.nextAttack && army.length >= Math.min(5 + ai.waves * 2, 6 + 2 * pl.era)) {
+  if (s.tick >= ai.nextAttack && army.length >= Math.max(3, Math.round(Math.min(5 + ai.waves * 2, 6 + 2 * pl.era) * lv.waveSize))) {
     const enemies = s.entities.filter((id) => s.c.owner[id] !== p && !s.players[s.c.owner[id]].defeated);
     const targetB = enemies.filter((id) => KINDS[s.c.kind[id]].isBuilding).sort((a, b) => (s.c.kind[a] === 'capital' ? -1 : 0) - (s.c.kind[b] === 'capital' ? -1 : 0) || a - b)[0] ?? enemies[0];
     if (targetB !== undefined) {
@@ -436,9 +446,50 @@ function think(s: GameState, p: number): void {
       const gy = Math.floor(ty);
       const x = isPassable(s.map, gx, gy) ? tx : tx + 2;
       issue(s, { type: 'attackMove', player: p, ids: army, x, y: ty });
+      ai.waveX = x;
+      ai.waveY = ty;
       ai.waves++;
       say(s, p, -1, factionOf(pl.faction).taunts.attack.replace('{n}', String(ai.waves)));
-      ai.nextAttack = s.tick + 20 * 75;
+      ai.nextAttack = s.tick + lv.waveGap;
     }
+  }
+}
+
+/**
+ * Hard AI fight micro, through normal commands: missile units focus the
+ * weakest enemy in reach, and badly hurt units (not heroes, tanks or
+ * aircraft) step back toward home when an enemy is close.
+ */
+function micro(s: GameState, p: number, army: EntityId[], home: [number, number]): void {
+  const enemies = s.entities.filter((id) => s.c.owner[id] !== p && !KINDS[s.c.kind[id]].isBuilding && s.c.health[id] > 0);
+  if (!enemies.length) return;
+  const near = (id: EntityId, r: number) => {
+    const a = s.c.position[id];
+    return enemies.filter((e) => Math.hypot(s.c.position[e].x - a.x, s.c.position[e].y - a.y) <= r);
+  };
+  const retreat: EntityId[] = [];
+  const focus = new Map<EntityId, EntityId[]>();
+  for (const id of army) {
+    const kind = s.c.kind[id];
+    const def = KINDS[kind];
+    const hurt = s.c.health[id] / maxHpFor(s, id) < 0.3;
+    if (hurt && kind !== 'hero' && kind !== 'tank' && !def.flying && near(id, 2.5).length) {
+      retreat.push(id);
+      continue;
+    }
+    if (def.role !== 'archer' || !s.c.combat[id].target) continue;
+    const inReach = near(id, rangeFor(s, id) + 0.5).filter((e) => !KINDS[s.c.kind[e]].flying || def.antiAir);
+    if (inReach.length < 2) continue;
+    const weakest = inReach.reduce((a, b) => (s.c.health[b] < s.c.health[a] || (s.c.health[b] === s.c.health[a] && b < a) ? b : a));
+    if (weakest !== s.c.combat[id].target) focus.set(weakest, [...(focus.get(weakest) ?? []), id]);
+  }
+  for (const [target, ids] of focus) issue(s, { type: 'attack', player: p, ids, target });
+  if (retreat.length) {
+    const c = s.c.position[retreat[0]];
+    const dx = home[0] - c.x;
+    const dy = home[1] - c.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const step = Math.min(5, d);
+    issue(s, { type: 'move', player: p, ids: retreat, x: c.x + (dx / d) * step, y: c.y + (dy / d) * step });
   }
 }

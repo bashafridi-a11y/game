@@ -1,101 +1,219 @@
+import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { FACTIONS } from '../entities/factions';
 import { kindDef } from '../entities/types';
+import { openControls } from './controls';
+import { openManual } from './manual';
+import { modalOpen } from './modal';
 import { MAP_TYPES } from '../entities/maptypes';
 
+export interface GameSetup {
+  /** 'load': a saved game was picked; the caller already holds it. */
+  mode: 'skirmish' | 'training' | 'load';
+  faction: string;
+  /** Opponent faction id, or 'random'. */
+  opponent: string;
+  difficulty: number;
+  /** Land type id (entities/maptypes.ts). */
+  map: string;
+}
+
+const STORE = 'epochs.setup.v1';
+export const TRAINED_KEY = 'epochs.trainingSeen';
+
+function store(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Start screen: pick the land, then a faction. Resolves with both choices.
- * Pure DOM; the game is created only after a choice is made. With `onLoad`, a
- * Load Game button opens the save list; if a save is picked the menu closes and
- * resolves with null (the caller already has the loaded game).
+ * New-game setup screen: your people, the opponent's people (or random), the
+ * difficulty, plus Training, Help and Controls. Resolves when a game starts.
+ * Pure DOM; the game is created only after a choice is made.
  */
-export function showFactionMenu(
-  root: HTMLElement,
-  opts: { onLoad?: () => Promise<boolean>; initialMap?: string } = {},
-): Promise<{ faction: string; map: string } | null> {
-  const initialMap = opts.initialMap ?? MAP_TYPES[0].id;
+export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promise<boolean>; initialMap?: string } = {}): Promise<GameSetup> {
+  const saved = (() => {
+    try {
+      return JSON.parse(store()?.getItem(STORE) ?? 'null') as Partial<GameSetup> | null;
+    } catch {
+      return null;
+    }
+  })();
+  const firstTime = !store()?.getItem(TRAINED_KEY);
+  const pick: GameSetup = {
+    mode: 'skirmish',
+    faction: FACTIONS.some((f) => f.id === saved?.faction) ? saved!.faction! : FACTIONS[0].id,
+    opponent: saved?.opponent && (saved.opponent === 'random' || FACTIONS.some((f) => f.id === saved.opponent)) ? saved.opponent : 'random',
+    difficulty: typeof saved?.difficulty === 'number' && DIFFICULTIES[saved.difficulty] ? saved.difficulty : DEFAULT_DIFFICULTY,
+    map: [options.initialMap, saved?.map].find((m) => MAP_TYPES.some((t) => t.id === m)) ?? MAP_TYPES[0].id,
+  };
+
   return new Promise((resolve) => {
-    const wrap = document.createElement('div');
-    wrap.className = 'menu';
-    const title = document.createElement('div');
-    title.className = 'menu-title';
-    title.textContent = 'EPOCHS';
-    const sub = document.createElement('div');
-    sub.className = 'menu-sub';
-    sub.textContent = 'From the Stone Age to the Nuclear Era. Choose your land and your people.';
-    // Land: one chip per map type, with its description underneath.
-    let map = MAP_TYPES.some((m) => m.id === initialMap) ? initialMap : MAP_TYPES[0].id;
-    const lands = document.createElement('div');
-    lands.className = 'menu-lands';
-    const blurb = document.createElement('div');
-    blurb.className = 'menu-land-blurb';
-    const chips = MAP_TYPES.map((m) => {
-      const chip = document.createElement('button');
-      chip.className = 'menu-land';
-      chip.textContent = m.name;
-      chip.addEventListener('click', () => choose(m.id));
-      lands.append(chip);
-      return chip;
-    });
-    const choose = (id: string) => {
-      map = id;
-      MAP_TYPES.forEach((m, i) => chips[i].classList.toggle('on', m.id === id));
-      blurb.textContent = MAP_TYPES.find((m) => m.id === id)!.blurb;
-    };
-    choose(map);
-    const cards = document.createElement('div');
-    cards.className = 'menu-cards';
+    const wrap = div('menu setup');
+    const title = div('menu-title', 'EPOCHS');
+    const sub = div('menu-sub', 'From the Stone Age to the Nuclear Era.');
+
+    // --- Your people.
+    const cards = div('menu-cards');
+    const cardEls = new Map<string, HTMLElement>();
     FACTIONS.forEach((f, i) => {
       const card = document.createElement('button');
       card.className = 'menu-card';
-      const h = document.createElement('div');
-      h.className = 'menu-card-name';
-      h.textContent = f.name;
-      const motto = document.createElement('div');
-      motto.className = 'menu-card-motto';
-      motto.textContent = `“${f.motto}”`;
+      card.dataset.faction = f.id;
       const ul = document.createElement('ul');
       for (const b of f.bonusText) {
         const li = document.createElement('li');
         li.textContent = b;
         ul.append(li);
       }
-      const hero = document.createElement('div');
-      hero.className = 'menu-card-hero';
-      hero.textContent = `Hero: ${kindDef('hero', f.id).name}`;
-      const key = document.createElement('div');
-      key.className = 'menu-card-key';
-      key.textContent = String(i + 1);
-      card.append(key, h, motto, ul, hero);
-      card.addEventListener('click', () => pick(f.id));
+      card.append(div('menu-card-key', String(i + 1)), div('menu-card-name', f.name), div('menu-card-motto', `“${f.motto}”`), ul, div('menu-card-hero', `Hero: ${kindDef('hero', f.id).name}`), div('menu-card-unique', f.uniqueBlurb));
+      card.addEventListener('click', () => {
+        pick.faction = f.id;
+        refresh();
+      });
+      cardEls.set(f.id, card);
       cards.append(card);
     });
-    const onKey = (e: KeyboardEvent) => {
-      const n = Number(e.key);
-      if (n >= 1 && n <= FACTIONS.length) pick(FACTIONS[n - 1].id);
+
+    // --- Opponent and difficulty.
+    const opts = div('setup-opts');
+    const oppRow = div('setup-row');
+    oppRow.append(div('setup-label', 'Opponent'));
+    const oppChips = div('chips');
+    const oppEls = new Map<string, HTMLButtonElement>();
+    for (const id of ['random', ...FACTIONS.map((f) => f.id)]) {
+      const b = chip(id === 'random' ? 'Random' : FACTIONS.find((f) => f.id === id)!.name);
+      b.dataset.opponent = id;
+      b.addEventListener('click', () => {
+        pick.opponent = id;
+        refresh();
+      });
+      oppEls.set(id, b);
+      oppChips.append(b);
+    }
+    oppRow.append(oppChips);
+    const diffRow = div('setup-row');
+    diffRow.append(div('setup-label', 'Difficulty'));
+    const diffChips = div('chips');
+    const diffEls: HTMLButtonElement[] = [];
+    DIFFICULTIES.forEach((d, i) => {
+      const b = chip(d.name);
+      b.dataset.difficulty = d.id;
+      b.title = d.blurb;
+      b.addEventListener('click', () => {
+        pick.difficulty = i;
+        refresh();
+      });
+      diffEls.push(b);
+      diffChips.append(b);
+    });
+    const diffBlurb = div('setup-blurb');
+    diffRow.append(diffChips);
+    // Land: one chip per map type, with its description underneath.
+    const landRow = div('setup-row');
+    landRow.append(div('setup-label', 'Land'));
+    const landChips = div('chips');
+    const landEls = new Map<string, HTMLButtonElement>();
+    for (const m of MAP_TYPES) {
+      const b = chip(m.name);
+      b.dataset.map = m.id;
+      b.title = m.blurb;
+      b.addEventListener('click', () => {
+        pick.map = m.id;
+        refresh();
+      });
+      landEls.set(m.id, b);
+      landChips.append(b);
+    }
+    landRow.append(landChips);
+    const landBlurb = div('setup-blurb');
+    opts.append(landRow, landBlurb, oppRow, diffRow, diffBlurb);
+
+    // --- Buttons.
+    const actions = div('setup-actions');
+    const training = button('Training', 'menu-btn training');
+    training.title = 'A guided first mission that teaches you to play';
+    const help = button('How to play', 'menu-btn');
+    const controls = button('Controls', 'menu-btn');
+    const start = button('Start game ▸', 'menu-btn primary');
+    start.title = 'Enter';
+    actions.append(training, help, controls);
+    if (options.onLoad) {
+      const load = button('Load game', 'menu-btn');
+      load.dataset.tag = 'load';
+      load.addEventListener('click', async () => {
+        if (await options.onLoad!()) go('load');
+      });
+      actions.append(load);
+    }
+    actions.append(start);
+    const hint = div('setup-hint', firstTime ? 'New to Epochs? Start with Training: a short guided mission that teaches the basics.' : 'Keys 1 to 4 pick your people · Enter starts');
+    if (firstTime) training.classList.add('glow');
+
+    const refresh = () => {
+      for (const [id, el] of cardEls) el.classList.toggle('active', id === pick.faction);
+      if (pick.opponent === pick.faction) pick.opponent = 'random';
+      for (const [id, el] of oppEls) {
+        el.classList.toggle('active', id === pick.opponent);
+        el.disabled = id === pick.faction;
+      }
+      diffEls.forEach((el, i) => el.classList.toggle('active', i === pick.difficulty));
+      diffBlurb.textContent = DIFFICULTIES[pick.difficulty].blurb;
+      for (const [id, el] of landEls) el.classList.toggle('active', id === pick.map);
+      landBlurb.textContent = MAP_TYPES.find((m) => m.id === pick.map)!.blurb;
     };
-    const pick = (id: string | null) => {
+    const go = (mode: GameSetup['mode']) => {
       window.removeEventListener('keydown', onKey);
+      store()?.setItem(STORE, JSON.stringify({ faction: pick.faction, opponent: pick.opponent, difficulty: pick.difficulty, map: pick.map }));
       wrap.remove();
-      resolve(id === null ? null : { faction: id, map });
+      resolve({ ...pick, mode });
+    };
+    training.addEventListener('click', () => go('training'));
+    help.addEventListener('click', () => openManual());
+    controls.addEventListener('click', () => openControls());
+    start.addEventListener('click', () => go('skirmish'));
+    const onKey = (e: KeyboardEvent) => {
+      if (modalOpen() || document.querySelector('.save-screen')) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= FACTIONS.length) {
+        pick.faction = FACTIONS[n - 1].id;
+        refresh();
+      } else if (e.key === 'Enter') go('skirmish');
+      else if (e.key === 'F1') {
+        e.preventDefault();
+        openManual();
+      }
     };
     window.addEventListener('keydown', onKey);
-    wrap.append(title, sub, lands, blurb, cards);
-    if (opts.onLoad) {
-      const load = document.createElement('button');
-      load.className = 'menu-load';
-      load.textContent = 'Load Game';
-      let open = false;
-      load.addEventListener('click', async () => {
-        if (open) return;
-        open = true;
-        window.removeEventListener('keydown', onKey);
-        const ok = await opts.onLoad!();
-        open = false;
-        if (ok) pick(null);
-        else window.addEventListener('keydown', onKey);
-      });
-      wrap.append(load);
-    }
+    refresh();
+    wrap.append(title, sub, div('setup-label big', 'Choose your people'), cards, opts, actions, hint);
     root.append(wrap);
   });
+}
+
+/** The opponent's faction for a setup: the chosen one, or a seeded pick among the others. */
+export function opponentFaction(setup: Pick<GameSetup, 'faction' | 'opponent'>, seed: number): string {
+  if (setup.opponent !== 'random' && setup.opponent !== setup.faction) return setup.opponent;
+  const others = FACTIONS.filter((f) => f.id !== setup.faction);
+  return others[seed % others.length].id;
+}
+
+function div(cls: string, text?: string): HTMLDivElement {
+  const d = document.createElement('div');
+  d.className = cls;
+  if (text !== undefined) d.textContent = text;
+  return d;
+}
+
+function button(text: string, cls: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = cls;
+  b.textContent = text;
+  return b;
+}
+
+function chip(text: string): HTMLButtonElement {
+  return button(text, 'chip');
 }

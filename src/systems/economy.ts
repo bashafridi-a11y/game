@@ -54,9 +54,28 @@ export function orderGather(s: GameState, id: EntityId, x: number, y: number): v
   delete s.c.mover[id];
 }
 
+/** Can a worker repair this building (own, finished, damaged, not a farm)? */
+export function needsRepair(s: GameState, site: EntityId): boolean {
+  return alive(s, site) && KINDS[s.c.kind[site]].isBuilding && s.c.construction[site] === undefined && s.c.kind[site] !== 'farm' && s.c.health[site] < maxHpFor(s, site) - 0.5;
+}
+
+/** Repair speed relative to construction, and its wood cost as a fraction of the building's wood cost per full repair. */
+export const REPAIR = { speed: 0.5, woodCost: 0.5 };
+
+/** Send a carrying worker to drop off at the nearest drop site, then resume its gathering. */
+export function orderDropOff(s: GameState, id: EntityId): void {
+  const w = s.c.worker[id];
+  if (!w || w.carry <= 0) return;
+  w.task = 'gather';
+  w.phase = 'toDrop';
+  w.stuck = 0;
+  delete s.c.mover[id];
+}
+
+/** Construct a site, or repair a finished damaged building. */
 export function orderBuild(s: GameState, id: EntityId, site: EntityId): void {
   const w = s.c.worker[id];
-  if (!w || s.c.construction[site] === undefined) return;
+  if (!w || (s.c.construction[site] === undefined && !needsRepair(s, site))) return;
   w.task = 'build';
   w.phase = 'toSite';
   w.buildId = site;
@@ -115,11 +134,30 @@ export function economySystem(s: GameState): void {
 
     if (w.task === 'build') {
       const site = w.buildId;
-      if (!alive(s, site) || s.c.construction[site] === undefined) {
+      const repairing = alive(s, site) && s.c.construction[site] === undefined;
+      if (!alive(s, site) || (repairing && !needsRepair(s, site))) {
         // Done: move on to the next unfinished site close by (wall lines, town blocks).
         const next = nextSite(s, owner, p.x, p.y);
         if (next) orderBuild(s, id, next);
         else setIdle(w);
+        continue;
+      }
+      if (repairing && distToEntity(s, p.x, p.y, site) <= REACH) {
+        delete s.c.mover[id];
+        w.phase = 'work';
+        w.stuck = 0;
+        const def = KINDS[s.c.kind[site]];
+        const max = maxHpFor(s, site);
+        const heal = Math.min(max - s.c.health[site], (max * REPAIR.speed * SIM_DT) / def.buildTime);
+        const wood = ((def.cost.wood ?? 0) * REPAIR.woodCost * heal) / max;
+        const res = s.players[owner].resources;
+        if (res.wood < wood) {
+          setIdle(w); // out of wood
+          continue;
+        }
+        res.wood -= wood;
+        s.c.health[site] += heal;
+        if (s.c.health[site] >= max - 0.5) setIdle(w);
         continue;
       }
       if (distToEntity(s, p.x, p.y, site) <= REACH) {

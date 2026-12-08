@@ -6,7 +6,7 @@ import { canAfford, canPlace, pay } from '../engine/world';
 import { KINDS, STRIKE, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { orderAttack, orderAttackMove, setPassive } from './combat';
-import { orderBuild, orderGather, setIdle } from './economy';
+import { needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 
@@ -48,7 +48,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
   switch (cmd.type) {
     case 'move':
       for (const id of owned) clearOrders(s, id);
-      groupMove(s, owned, cmd.x, cmd.y);
+      groupMove(s, owned, cmd.x, cmd.y, !!cmd.formation);
       // Moving units ignore enemies until they arrive.
       for (const id of owned) setPassive(s, id);
       break;
@@ -72,7 +72,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'attackMove': {
       const army = owned.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
       for (const id of army) clearOrders(s, id);
-      groupMove(s, army, cmd.x, cmd.y);
+      groupMove(s, army, cmd.x, cmd.y, !!cmd.formation);
       for (const id of army) orderAttackMove(s, id, cmd.x, cmd.y);
       break;
     }
@@ -133,8 +133,14 @@ export function applyCommand(s: GameState, cmd: Command): void {
       for (const id of cmd.ids) if (s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && KINDS[s.c.kind[id]].isBuilding) ejectAll(s, id);
       break;
     case 'help': {
-      if (s.c.owner[cmd.target] !== cmd.player || s.c.construction[cmd.target] === undefined) break;
-      for (const id of owned) if (s.c.worker[id]) orderBuild(s, id, cmd.target);
+      // Workers on an own building: build it, repair it, or drop off what they carry.
+      if (s.c.owner[cmd.target] !== cmd.player || s.c.kind[cmd.target] === undefined) break;
+      const workers = owned.filter((id) => s.c.worker[id]);
+      if (s.c.construction[cmd.target] !== undefined || needsRepair(s, cmd.target)) {
+        for (const id of workers) orderBuild(s, id, cmd.target);
+      } else if (KINDS[s.c.kind[cmd.target]].dropSite) {
+        for (const id of workers) orderDropOff(s, id);
+      }
       break;
     }
     case 'train':
