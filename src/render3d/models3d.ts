@@ -43,8 +43,12 @@ const ownerCache = new Map<string, MeshStandardMaterial>();
  * Owner-colour parts of the realistic rigs: their texture is a lifted grey whose alpha is 0 where
  * the owner's colour goes, drawn as rgb * mix(owner, white, alpha).
  */
-function ownerMaterial(src: MeshStandardMaterial, color: string): MeshStandardMaterial {
-  const key = `${src.uuid}|${color}`;
+/**
+ * Team colour on a rig's owner-masked cloth. `ornate` 1 is a parade caparison (gold hem and an
+ * embroidered lattice); 0 is a plain wool uniform with a deeper dye and only a thin piped edge.
+ */
+function ownerMaterial(src: MeshStandardMaterial, color: string, ornate = 1): MeshStandardMaterial {
+  const key = `${src.uuid}|${color}|${ornate}`;
   let m = ownerCache.get(key);
   if (m) return m;
   m = src.clone();
@@ -53,8 +57,9 @@ function ownerMaterial(src: MeshStandardMaterial, color: string): MeshStandardMa
   const owner = { value: new Color(color) };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uOwner = owner;
+    sh.uniforms.uOrnate = { value: ornate };
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uOwner;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uOwner;\nuniform float uOrnate;')
       .replace('#include <map_fragment>', `#ifdef USE_MAP
   vec4 ownTex = texture2D(map, vMapUv);
   float cloth = 1.0 - ownTex.a;
@@ -64,13 +69,14 @@ function ownerMaterial(src: MeshStandardMaterial, color: string): MeshStandardMa
     vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * 0.012;
     edgeA = max(edgeA, texture2D(map, vMapUv + o).a);
   }
-  float hem = cloth * smoothstep(0.3, 0.8, edgeA);
-  vec2 g = vMapUv * 64.0;
+  float hem = cloth * smoothstep(0.3, 0.8, edgeA) * mix(0.35, 1.0, uOrnate);
+  vec2 g = vMapUv * 44.0;
   vec2 cell = fract(vec2(g.x + g.y, g.x - g.y) * 0.5) - 0.5;
-  float motif = cloth * (1.0 - smoothstep(0.08, 0.13, length(cell))) ;
-  float ring = cloth * (1.0 - smoothstep(0.012, 0.03, abs(length(cell) - 0.3)));
-  vec3 col = ownTex.rgb * mix(uOwner * 0.78, vec3(1.0), ownTex.a);
-  col = mix(col, vec3(0.92, 0.72, 0.3) * ownTex.rgb * 1.25, max(motif, hem));
+  float motif = cloth * uOrnate * (1.0 - smoothstep(0.045, 0.075, length(cell))) * 0.8;
+  float ring = cloth * uOrnate * (1.0 - smoothstep(0.012, 0.03, abs(length(cell) - 0.3))) * 0.5;
+  vec3 dye = mix(uOwner * 0.5 + vec3(0.02), uOwner * 0.78, uOrnate);
+  vec3 col = ownTex.rgb * mix(dye, vec3(1.0), ownTex.a);
+  col = mix(col, vec3(0.85, 0.62, 0.24) * ownTex.rgb * 1.1, max(motif, hem));
   col = mix(col, mix(uOwner, vec3(1.0), 0.5) * ownTex.rgb, ring * 0.45);
   diffuseColor.rgb *= col;
   diffuseColor.a = 1.0;
@@ -180,7 +186,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   let rideCur = '';
   const hover = spec.hover ?? 0;
   if (spec.ride) {
-    const v = assets.fitted(spec.ride, { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
+    const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
     if (spec.ride.includes('Horse')) {
       // Coat: matte, less saturated, with a fine hair-like normal texture; smooth
@@ -210,16 +216,16 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
         const mm = mesh.material as MeshStandardMaterial;
-        if (spec.ride?.includes('rider-')) smoothByPosition(mesh.geometry);
-        if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color);
-        else if (spec.ride?.includes('rider-') && mm.map) mesh.material = steelMaterial(mm);
+        if (/rider-|inf-/.test(spec.ride ?? '')) smoothByPosition(mesh.geometry);
+        if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, /rider-(knight|crusader)/.test(spec.ride ?? '') ? 1 : 0);
+        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm);
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
     v.position.y = hover;
     body.add(v);
     const b = assets.box(spec.ride)!;
-    const k = (spec.rideLen ?? 1) / Math.max(b.size.x, b.size.z);
+    const k = spec.rigH ? spec.rigH / b.size.y : (spec.rideLen ?? 1) / Math.max(b.size.x, b.size.z);
     rideTop = b.size.y * k;
     if (spec.rack) {
       // Rocket pods: two banks of launch tubes on a tilted frame over the rear deck.

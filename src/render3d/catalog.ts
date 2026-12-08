@@ -84,6 +84,8 @@ export interface UnitSpec {
   /** Real-surface materials for vehicles. */
   real?: boolean;
   hover?: number;
+  /** Fit the ride model to this height (whole rigged figures, e.g. foot soldiers) instead of rideLen. */
+  rigH?: number;
   /** Horse tack and barding (realistic horses only). */
   tack?: Tack;
   /** Rocket pods on the roof (rocket artillery). */
@@ -99,12 +101,14 @@ const furs: O = { armor: 'none', helmet: 'none', pants: P.brown, furs: true };
 const peasant: O = { armor: 'none', helmet: 'none', pants: P.brown };
 const workman: O = { armor: 'none', helmet: 'cap', pants: P.grey, long: true };
 const leather: O = { armor: 'leather', helmet: 'cap', pants: P.brown };
-const mail: O = { armor: 'mail', helmet: 'kettle', pants: P.grey, long: true, kit: { cloak: true } };
+const mail: O = { armor: 'mail', helmet: 'kettle', pants: P.grey, long: true };
 const knight: O = { armor: 'plate', helmet: 'great', pants: P.grey, long: true, kit: { plume: true, cloak: true } };
 const musketeer: O = { armor: 'none', helmet: 'cap', pants: P.navy, long: true, belts: true };
-const soldier: O = { armor: 'modern', helmet: 'steel', pants: P.olive, long: true };
 const future: O = { armor: 'plate', helmet: 'visor', pants: P.black, long: true };
 const robe: O = { armor: 'robe', helmet: 'hood', pants: P.tan, long: true };
+
+/** A sculpted, rigged CC0 figure with its own idle/move/fight/die clips and owner-colour mask. */
+const rig = (name: string, h = H): UnitSpec => ({ ride: `real/${name}`, rigH: h, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true });
 
 const pick = <T,>(list: T[], era: number): T => list[Math.min(list.length - 1, era)];
 /** A soldier; kit that follows from the gear (scabbard for blades, quiver for bows, pauldrons on plate, pack on fatigues). */
@@ -123,13 +127,13 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
       return man(pick([furs, peasant, peasant, peasant, peasant, workman, workman, { ...workman, helmet: 'visor', armor: 'modern' } as O], era), 'unarmed');
     case 'melee':
       return pick<UnitSpec>([
-        man(furs, 'one', 'club'),
-        man(leather, 'spear', 'spear'),
+        rig('inf-warrior'),
+        rig('inf-warrior'),
         man(leather, 'one', 'axe', 'shield_round'),
         man(mail, 'one', 'sword', 'shield_kite'),
-        man(knight, 'spear', 'halberd'),
-        man(soldier, 'rifle', 'rifle'),
-        man(soldier, 'pistol', 'shotgun', 'shield_riot'),
+        rig('inf-musketman'),
+        rig('inf-rifleman'),
+        rig('inf-marine'),
         man(future, 'two', 'warhammer'),
       ], era);
     case 'ranged':
@@ -138,9 +142,9 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
         man(leather, 'bow', undefined, 'bow'),
         man({ ...leather, armor: 'mail' }, 'bow', undefined, 'bow'),
         man(mail, 'rifle', 'crossbow'),
-        man(musketeer, 'rifle', 'musket'),
-        man(musketeer, 'rifle', 'musket'),
-        man(soldier, 'rifle', 'smg'),
+        rig('inf-musketman'),
+        rig('inf-rifleman'),
+        rig('inf-marine'),
         man(future, 'rifle', 'blaster'),
       ], era);
     case 'healer':
@@ -154,7 +158,10 @@ export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSp
       ], era);
     case 'cavalry':
       // Sculpted, rigged rider-and-horse models (one skin, their own idle/move/fight/die clips).
-      if (era === 3) return { ride: 'real/rider-knight', rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true };
+      if (era >= 2 && era <= 5) {
+        const r = (['rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era - 2];
+        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true };
+      }
       if (era >= 6) return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
       return {
         ride: faction === 'sun' ? 'real/horse-grey' : (['real/horse-bay', 'real/horse-chestnut'] as const)[era % 2], rideLen: 0.84, rideYaw: FACE_Z, seat: 0.7,
