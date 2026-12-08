@@ -40,8 +40,8 @@ ambientCG leaf and bark sets below. Weapons, tools and helmets are procedural (`
 | `dirt.jpg` | Poly Haven forest_ground_04 | CC0 1.0 |
 | `sand.jpg` | Poly Haven gravel_floor | CC0 1.0 |
 | `pebbles.jpg` | Poly Haven floor_pebbles_01 | CC0 1.0 |
-| `snow.jpg`, `snow_n.jpg` | ambientCG Snow004 | CC0 1.0 |
-| `desert.jpg`, `desert_n.jpg` | ambientCG Ground033 | CC0 1.0 |
+| `snow.jpg` | ambientCG Snow004 | CC0 1.0 |
+| `desert.jpg` | ambientCG Ground033 | CC0 1.0 |
 | `arid.jpg` | ambientCG Ground025 | CC0 1.0 |
 | `jungle.jpg` | ambientCG Grass002 | CC0 1.0 |
 | `path.jpg` | ambientCG Ground037 | CC0 1.0 |

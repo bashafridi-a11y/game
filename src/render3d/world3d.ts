@@ -33,6 +33,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { treeMaterials } from './trees';
 import { HALF_W, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
+import { Biome } from '../entities/maptypes';
 import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
@@ -271,6 +272,11 @@ export class Renderer3D {
     this.seed = s.seed;
     const m = s.map;
     this.clearWorld();
+    // Sunlit snow sits above the usual bloom threshold: raise it on snowy maps so
+    // only real highlights (fire, blasts, glints) glow instead of the whole ground.
+    let snow = 0;
+    for (let i = 0; i < m.biome.length; i++) if (m.biome[i] === Biome.Snow) snow++;
+    this.bloom.threshold = snow > m.biome.length * 0.05 ? 2.4 : 0.95;
     this.ground = bakeGround(m, s.seed, true);
     this.bridges = makeBridges(m);
     this.scene.add(this.bridges);

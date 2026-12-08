@@ -1,7 +1,9 @@
 import {
   BackSide,
   Color,
+  DataArrayTexture,
   DataTexture,
+  ImageLoader,
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
@@ -15,7 +17,6 @@ import {
   Scene,
   ShaderMaterial,
   SphereGeometry,
-  TextureLoader,
   type Texture,
   type WebGLRenderer,
 } from 'three';
@@ -23,6 +24,37 @@ import { ResourceKind, Terrain, idx, vertexHeight, type TileMap } from '../engin
 import { hash2 } from '../engine/rng';
 import { Biome } from '../entities/maptypes';
 import { HSTEP } from './height';
+
+/** Ground photo layers in the `uGround` texture array (index = layer used in the shader). */
+const GROUND_LAYERS = ['grass', 'grass2', 'dirt', 'sand', 'pebbles', 'snow', 'desert', 'arid', 'jungle', 'path', 'cliff', 'cliff_warm'];
+const LAYER_PX = 512;
+
+/** Load 512 px JPEGs into one repeating, mipmapped texture array (filled in as each image arrives). */
+function texArray(names: string[], srgb: boolean): DataArrayTexture {
+  const n = LAYER_PX * LAYER_PX * 4;
+  const data = new Uint8Array(n * names.length).fill(128);
+  const t = new DataArrayTexture(data, LAYER_PX, LAYER_PX, names.length);
+  t.format = RGBAFormat;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = SRGBColorSpace;
+  t.needsUpdate = true;
+  const loader = new ImageLoader();
+  names.forEach((name, k) => {
+    loader.load(TEX + name + '.jpg', (img) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = LAYER_PX;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(img, 0, 0, LAYER_PX, LAYER_PX);
+      data.set(g.getImageData(0, 0, LAYER_PX, LAYER_PX).data, k * n);
+      t.needsUpdate = true;
+    });
+  });
+  return t;
+}
 
 /**
  * Textured terrain: CC0 photo textures (ambientCG, Poly Haven) blended per
@@ -96,6 +128,7 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
   const snow = field((i) => (m.biome[i] === Biome.Snow ? 1 : 0));
   const desert = field((i) => (m.biome[i] === Biome.Desert ? 1 : 0));
   const jungle = field((i) => (m.biome[i] === Biome.Jungle ? 1 : 0));
+  const cliffs = field((i) => (m.terrain[i] === Terrain.Cliff ? 1 : 0));
   const ramp = field((i) => (m.elev[i] & 1 ? 1 : 0));
   const sample = (f: Float32Array, x: number, y: number) => {
     const u = Math.min(w - 1, Math.max(0, x - 0.5));
@@ -142,7 +175,7 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
       splat2[o] = smooth(0.25, 0.5, wv + fine * 0.1) * 255; // water surface alpha
       splat2[o + 1] = smooth(0.3, 0.95, dv) * 255; // depth
       splat2[o + 2] = smooth(0.3, 0.7, sample(ramp, wx, wy) + fine * 0.3) * 255; // trodden ramps
-      splat2[o + 3] = 255;
+      splat2[o + 3] = smooth(0.35, 0.75, sample(cliffs, wx, wy) + fine * 0.3) * 255; // cliff rock
       const coarse = n2(x * 0.5 + 11, y * 0.5) - 0.5;
       splat3[o] = smooth(0.3, 0.7, sample(snow, wx, wy) + coarse * 0.35) * 255;
       splat3[o + 1] = smooth(0.3, 0.7, sample(desert, wx, wy) + coarse * 0.35) * 255;
@@ -161,35 +194,13 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
   const uSplat = mk(splat);
   const uSplat2 = mk(splat2);
   const uSplat3 = mk(splat3);
-  const loader = new TextureLoader();
-  const tex = (name: string, srgb = true): Texture => {
-    const t = loader.load(TEX + name + '.jpg');
-    t.wrapS = t.wrapT = RepeatWrapping;
-    t.minFilter = LinearMipmapLinearFilter;
-    t.anisotropy = 8;
-    if (srgb) t.colorSpace = SRGBColorSpace;
-    return t;
-  };
   const uniforms = {
     uSplat: { value: uSplat },
     uSplat2: { value: uSplat2 },
     uMapSize: { value: [w, h] },
-    uGrass: { value: tex('grass') },
-    uGrass2: { value: tex('grass2') },
-    uDirt: { value: tex('dirt') },
-    uSand: { value: tex('sand') },
-    uPeb: { value: tex('pebbles') },
-    uNormal: { value: tex('grass_n', false) },
     uSplat3: { value: uSplat3 },
-    uSnow: { value: tex('snow') },
-    uSnowN: { value: tex('snow_n', false) },
-    uDesert: { value: tex('desert') },
-    uArid: { value: tex('arid') },
-    uJungle: { value: tex('jungle') },
-    uPath: { value: tex('path') },
-    uCliff: { value: tex('cliff') },
-    uCliffN: { value: tex('cliff_n', false) },
-    uCliffW: { value: tex('cliff_warm') },
+    uGround: { value: texArray(GROUND_LAYERS, true) },
+    uGroundN: { value: texArray(['grass_n', 'cliff_n'], false) },
   };
 
   const groundMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, metalness: 0 });
@@ -208,13 +219,16 @@ export function makeTerrain(m: TileMap, seed: number): TerrainMeshes {
 varying vec2 vWXZ;
 varying vec3 vWP;
 varying vec3 vWN;
-uniform sampler2D uSplat, uSplat2, uGrass, uGrass2, uDirt, uSand, uPeb, uNormal;
-uniform sampler2D uSplat3, uSnow, uSnowN, uDesert, uArid, uJungle, uPath, uCliff, uCliffN, uCliffW;
+uniform sampler2D uSplat, uSplat2, uSplat3;
+// All ground photos share one texture array (and normals another) to stay well under 16 texture units.
+uniform highp sampler2DArray uGround, uGroundN;
+vec4 tG(float layer, vec2 uv) { return texture(uGround, vec3(uv, layer)); }
+vec4 tN(float layer, vec2 uv) { return texture(uGroundN, vec3(uv, layer)); }
 float gCliff;
-vec3 cliffTri(sampler2D t, vec3 p, vec3 n) {
+vec3 cliffTri(float t, vec3 p, vec3 n) {
   vec3 w = pow(abs(n), vec3(4.0));
   w /= (w.x + w.y + w.z);
-  return texture2D(t, p.zy * 0.33).rgb * w.x + texture2D(t, p.xz * 0.33).rgb * w.y + texture2D(t, p.xy * 0.33).rgb * w.z;
+  return tG(t, p.zy * 0.33).rgb * w.x + tG(t, p.xz * 0.33).rgb * w.y + tG(t, p.xy * 0.33).rgb * w.z;
 }
 uniform vec2 uMapSize;
 vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return mix(vec3(l), c, s); }`,
@@ -225,15 +239,15 @@ vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); retu
 vec4 sp = texture2D(uSplat, suv);
 vec4 sp2 = texture2D(uSplat2, suv);
 mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
-vec3 cg = mix(texture2D(uGrass, vWXZ * 0.45).rgb, texture2D(uGrass, rot * vWXZ * 0.13 + 0.31).rgb, 0.45);
-vec3 cg2 = texture2D(uGrass2, rot * vWXZ * 0.3).rgb * 1.15;
-vec3 cd = texture2D(uDirt, vWXZ * 0.5).rgb;
-vec3 cs = texture2D(uSand, vWXZ * 0.55).rgb * 1.08;
-vec3 cp = texture2D(uPeb, vWXZ * 0.7).rgb;
+vec3 cg = mix(tG(0.0, vWXZ * 0.45).rgb, tG(0.0, rot * vWXZ * 0.13 + 0.31).rgb, 0.45);
+vec3 cg2 = tG(1.0, rot * vWXZ * 0.3).rgb * 1.15;
+vec3 cd = tG(2.0, vWXZ * 0.5).rgb;
+vec3 cs = tG(3.0, vWXZ * 0.55).rgb * 1.08;
+vec3 cp = tG(4.0, vWXZ * 0.7).rgb;
 vec3 col = mix(cg, cg2, sp.a * 0.7);
 // Natural, slightly dry meadow tones with large-scale variation so tiling never shows.
-float macro = texture2D(uGrass2, vWXZ * 0.021).g;
-float macro2 = texture2D(uDirt, vWXZ * 0.013 + 0.37).r;
+float macro = tG(1.0, vWXZ * 0.021).g;
+float macro2 = tG(2.0, vWXZ * 0.013 + 0.37).r;
 col = sat(col, 1.0) * vec3(0.9, 0.98, 0.62);
 col *= mix(0.78, 1.12, smoothstep(0.15, 0.65, macro));
 col = mix(col, col * vec3(1.12, 1.0, 0.78), smoothstep(0.35, 0.7, macro2) * 0.6);
@@ -245,22 +259,22 @@ col *= mix(1.0, 0.72, smoothstep(0.0, 0.6, sp2.r));
 col = mix(col, col * vec3(0.35, 0.45, 0.48), sp2.g);
 // Climate: jungle, desert and snow ground over the temperate base.
 vec4 sp3 = texture2D(uSplat3, suv);
-vec3 cj = mix(texture2D(uJungle, vWXZ * 0.5).rgb, texture2D(uJungle, rot * vWXZ * 0.17 + 0.2).rgb, 0.4) * vec3(0.95, 1.12, 0.85);
+vec3 cj = mix(tG(8.0, vWXZ * 0.5).rgb, tG(8.0, rot * vWXZ * 0.17 + 0.2).rgb, 0.4) * vec3(0.95, 1.12, 0.85);
 cj = mix(cj, cd * vec3(0.8, 0.85, 0.7), sp.r * 0.75);
 col = mix(col, cj, sp3.b * (1.0 - sp.g));
-vec3 cdes = mix(texture2D(uDesert, vWXZ * 0.22).rgb, texture2D(uDesert, rot * vWXZ * 0.07 + 0.5).rgb, 0.5) * vec3(1.06, 0.98, 0.86);
-cdes = mix(cdes, texture2D(uArid, vWXZ * 0.35).rgb * vec3(1.05, 0.95, 0.85), sp3.a * 0.65);
+vec3 cdes = mix(tG(6.0, vWXZ * 0.22).rgb, tG(6.0, rot * vWXZ * 0.07 + 0.5).rgb, 0.5) * vec3(1.06, 0.98, 0.86);
+cdes = mix(cdes, tG(7.0, vWXZ * 0.35).rgb * vec3(1.05, 0.95, 0.85), sp3.a * 0.65);
 cdes = mix(cdes, cp * vec3(1.1, 1.0, 0.85), sp.b * 0.8);
 col = mix(col, cdes, sp3.g * (1.0 - sp2.g));
-vec3 csn = mix(texture2D(uSnow, vWXZ * 0.3).rgb, texture2D(uSnow, rot * vWXZ * 0.09 + 0.7).rgb, 0.5) * vec3(0.93, 0.96, 1.04);
+vec3 csn = mix(tG(5.0, vWXZ * 0.3).rgb, tG(5.0, rot * vWXZ * 0.09 + 0.7).rgb, 0.5) * vec3(0.86, 0.89, 0.97);
 csn = mix(csn, mix(csn, cd, 0.45), sp.r * 0.5 + sp.b * 0.4);
 col = mix(col, csn, sp3.r * (1.0 - sp2.g * 0.8));
 // Worn earth on ramps.
-col = mix(col, texture2D(uPath, vWXZ * 0.45).rgb * vec3(1.0, 0.95, 0.85), sp2.b * 0.75);
+col = mix(col, tG(9.0, vWXZ * 0.45).rgb * vec3(1.0, 0.95, 0.85), sp2.b * 0.75);
 // Rock on steep slopes (cliffs), warm sandstone in the desert; snow settles on top.
 vec3 nG = normalize(vWN);
-gCliff = smoothstep(0.42, 0.62, 1.0 - nG.y);
-vec3 crock = mix(cliffTri(uCliff, vWP, nG), cliffTri(uCliffW, vWP, nG) * vec3(1.1, 0.95, 0.8), sp3.g);
+gCliff = max(smoothstep(0.3, 0.55, 1.0 - nG.y), sp2.a);
+vec3 crock = mix(cliffTri(10.0, vWP, nG), cliffTri(11.0, vWP, nG) * vec3(1.1, 0.95, 0.8), sp3.g);
 crock *= mix(0.75, 1.05, smoothstep(0.0, 1.4, vWP.y));
 col = mix(col, crock, gCliff);
 diffuseColor.rgb *= col;`,
@@ -269,12 +283,12 @@ diffuseColor.rgb *= col;`,
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 {
-  vec3 tn = texture2D(uNormal, vWXZ * 0.45).xyz * 2.0 - 1.0;
+  vec3 tn = tN(0.0, vWXZ * 0.45).xyz * 2.0 - 1.0;
   vec3 nG = normalize(vWN);
   vec3 nW = normalize(nG + vec3(tn.x * 0.6, 0.0, -tn.y * 0.6) * (1.0 - gCliff));
   // Cliff faces: rock normal map on the dominant side plane.
   vec3 an = abs(nG);
-  vec3 rn = (an.x > an.z ? texture2D(uCliffN, vWP.zy * 0.33).xyz : texture2D(uCliffN, vWP.xy * 0.33).xyz) * 2.0 - 1.0;
+  vec3 rn = (an.x > an.z ? tN(1.0, vWP.zy * 0.33).xyz : tN(1.0, vWP.xy * 0.33).xyz) * 2.0 - 1.0;
   vec3 tA = an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
   vec3 bA = vec3(0.0, 1.0, 0.0);
   nW = normalize(mix(nW, normalize(nG + (tA * rn.x + bA * rn.y) * 0.9), gCliff));
