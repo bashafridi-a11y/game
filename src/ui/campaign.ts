@@ -54,9 +54,12 @@ export function markDone(id: string): void {
   saveProgress(p);
 }
 
-/** A chapter is open once the one before it is finished. */
+/**
+ * A chapter is open once the one before it is finished, or once any later
+ * chapter is (so progress from before new chapters were added still counts).
+ */
 export function unlockedChapter(p: CampaignProgress, i: number): boolean {
-  return i === 0 || p.done.includes(CHAPTERS[i - 1].id);
+  return i === 0 || CHAPTERS.slice(i - 1).some((c) => p.done.includes(c.id));
 }
 
 /** Reload the page into a mission or back to the campaign screen, keeping display options. */
