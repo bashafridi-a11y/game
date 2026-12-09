@@ -281,7 +281,14 @@ if (import.meta.env.DEV) {
 
 let minimapTimer = 0;
 let bakeTimer = 0;
+const loopErrors = new Set<string>();
 startLoop({
+  onError(err, where) {
+    const key = `${where}:${err instanceof Error ? err.message : String(err)}`;
+    if (loopErrors.has(key)) return;
+    loopErrors.add(key);
+    console.error(`Epochs ${where} error`, err);
+  },
   tick() {
     if (modalOpen() || story) return; // paused while a window or the story intro is open
     prev.clear();
