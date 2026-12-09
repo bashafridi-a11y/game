@@ -178,8 +178,8 @@ float steelOf(vec3 c) {
   return m;
 }
 
-export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string, rank = 0, gear = 0): ModelUnit | null {
-  const spec = { ...unitSpec(kind, era, faction) };
+export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string, rank = 0, gear = 0, variant = 0): ModelUnit | null {
+  const spec = { ...unitSpec(kind, era, faction, variant) };
   // Promotion dress on the hand-dressed mannequins: pauldrons when Blooded, a plume when
   // Hardened; Storied veterans and fully upgraded lines get heavier armour.
   if (spec.human && (rank > 0 || gear > 0)) {
@@ -204,6 +204,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   let rideActions: Record<string, AnimationAction> = {};
   let rideCur = '';
   const hover = spec.hover ?? 0;
+  let rigInst: Object3D | null = null;
   if (spec.ride) {
     const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
@@ -230,13 +231,14 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     }
     if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, color, era);
     if (elite) adornRider(v.children[0].children[0], color);
+    if (spec.tools) rigInst = v.children[0].children[0];
     if (spec.rigH) adornRank(v.children[0].children[0], rank, color, elite, spec.ride.includes('rider-'));
     if (spec.team || spec.rack) {
       v.traverse((o) => {
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
         const mm = mesh.material as MeshStandardMaterial;
-        if (/rider-|inf-/.test(spec.ride ?? '')) smoothByPosition(mesh.geometry);
+        if (/rider-|inf-|worker-/.test(spec.ride ?? '')) smoothByPosition(mesh.geometry);
         if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
         else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12));
       });
@@ -294,7 +296,8 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         ['idle', spec.tack ? undefined : find(/\|Idle$|^idle$/)],
         ['walk', find(/\|Walk$|Tank_Forward|^move$/)],
         ['run', find(/Gallop$|Tank_Forward|^move$/)],
-        ['attack', find(/Attack_Kick|Tank_Forward|^fight$/)],
+        ['attack', find(/Attack_Kick|Tank_Forward|^fight$|^work$/)],
+        ['work', find(/^work$/)],
         ['die', find(/^die$/)],
       ];
       rideActions = Object.fromEntries(entries.filter(([, c]) => c).map(([n, c]) => [n, rideMixer!.clipAction(c!)]));
@@ -342,6 +345,37 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     }
     mixer = new AnimationMixer(c);
     height = Math.max(height, (spec.ride ? c.position.y : 0) + spec.scale);
+  }
+
+  if (rigInst && kind === 'worker') {
+    // Tools in the villager rig's hands. The rig is in metres like the props, and its bones
+    // carry the fit scale, so props need no extra scaling. Blender bones run along +Y, so the
+    // shaft (prop +Y) is turned across the palm (bone X) for a fist grip.
+    const right = rigInst.getObjectByName('handR') ?? rigInst.getObjectByName('woman_handR');
+    const left = rigInst.getObjectByName('handL') ?? rigInst.getObjectByName('woman_handL');
+    // The villager outfits are plain homespun: a team-coloured sash and neckerchief, painted
+    // in the shader from bind-pose (geometry) coordinates, mark the side.
+    const woman = !!rigInst.getObjectByName('woman_hips');
+    rigInst.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.material = villagerCloth(mesh.material as MeshStandardMaterial, color, woman);
+    });
+    for (const t of ['axe', 'pick', 'hammer', 'basket'] as Tool3[]) {
+      const hand = t === 'basket' ? left : right;
+      if (!hand) continue;
+      const item = makeProp(t === 'axe' ? 'axe_tool' : (t as 'pick'), color);
+      const grip = new Group();
+      grip.add(item);
+      if (t === 'basket') grip.position.set(0, 0.1, 0);
+      else {
+        grip.rotation.set(0, 0, -Math.PI / 2);
+        grip.position.set(0, 0.07, 0.02);
+      }
+      grip.visible = false;
+      hand.add(grip);
+      tools[t] = grip;
+    }
   }
 
   const play = (name: string, once = false) => {
@@ -393,7 +427,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           shownTool = tool;
         }
         if (spec.human) play(spec.ride ? clipFor('ride', spec.grip, tool) : clipFor(anim, spec.grip, tool, carrying));
-        if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? 'attack' : 'idle');
+        if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? 'attack' : anim === 'work' && rideActions.work ? 'work' : 'idle');
         if (hover) body.position.y = Math.sin(performance.now() / 450 + offset * 3) * 0.04;
       }
       if (first && mixer) {
@@ -467,4 +501,28 @@ export function makeRubble(assets: Assets, size: number): Object3D | null {
   const r = assets.fitted('hex/destroyed', { footprint: size * 0.9 });
   if (r) reskin(r, 'building', 1, 'red', '#6a5a4a');
   return r;
+}
+
+/** Paints a team-coloured waist sash and neckerchief onto a villager rig's baked material. */
+function villagerCloth(src: MeshStandardMaterial, color: string, woman: boolean): MeshStandardMaterial {
+  const m = src.clone();
+  const team = new Color(color);
+  // Geometry-space bands (metres, standing on y = 0, centred on x = 0).
+  const sash = woman ? [0.98, 1.06, 0.2] : [0.96, 1.04, 0.19];
+  const kerchief = woman ? [1.36, 1.43, 0.13] : [1.44, 1.51, 0.13];
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTeamCloth = { value: team };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBindPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBindPos = position;');
+    const band = (b: number[]) => `(step(${b[0].toFixed(3)}, vBindPos.y) * step(vBindPos.y, ${b[1].toFixed(3)}) * step(abs(vBindPos.x), ${b[2].toFixed(3)}))`;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBindPos;\nuniform vec3 uTeamCloth;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float clothK = max(${band(sash)}, ${band(kerchief)});
+        float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTeamCloth * (0.45 + lum * 1.4), clothK);`);
+  };
+  m.customProgramCacheKey = () => `villager-cloth-${woman ? 1 : 0}`;
+  return m;
 }

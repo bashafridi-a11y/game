@@ -84,6 +84,8 @@ export interface UnitSpec {
   /** Real-surface materials for vehicles. */
   real?: boolean;
   hover?: number;
+  /** Rigged worker: tools are attached to the rig's right hand. */
+  tools?: boolean;
   /** Fit the ride model to this height (whole rigged figures, e.g. foot soldiers) instead of rideLen. */
   rigH?: number;
   /** Horse tack and barding (realistic horses only). */
@@ -121,9 +123,11 @@ const man = (outfit: O, grip: Grip, right?: Weapon, left?: Offhand, scale = H): 
   return { human: { outfit: { ...outfit, kit }, right, left }, grip, scale };
 };
 
-export function unitSpec(kind: EntityKind, era: number, faction: string): UnitSpec {
+export function unitSpec(kind: EntityKind, era: number, faction: string, variant = 0): UnitSpec {
   switch (kind) {
     case 'worker':
+      // Bronze to Industrial: sculpted villagers, men and women (variant picks).
+      if (era >= 1 && era <= 5) return { ...rig(variant % 3 === 2 ? 'worker-woman' : 'worker-man', variant % 3 === 2 ? H * 0.95 : H), tools: true };
       return man(pick([furs, peasant, peasant, peasant, peasant, workman, workman, { ...workman, helmet: 'visor', armor: 'modern' } as O], era), 'unarmed');
     case 'melee':
       return pick<UnitSpec>([
@@ -250,8 +254,10 @@ export function allModels(): string[] {
     const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'unique', 'hero'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
-        const u = unitSpec(k, era, f);
-        if (u.ride) out.add(u.ride);
+        for (const v of [0, 2]) {
+          const u = unitSpec(k, era, f, v);
+          if (u.ride) out.add(u.ride);
+        }
       }
     }
   }
