@@ -46,7 +46,9 @@ const RES_NAME: Record<number, [string, string]> = {
   [ResourceKind.Berries]: ['Berry Bush', 'Food'],
   [ResourceKind.Gold]: ['Gold Mine', 'Gold'],
   [ResourceKind.Stone]: ['Stone Quarry', 'Stone'],
+  [ResourceKind.Crop]: ['Farm Field', 'Food'],
 };
+const resName = (r: number): [string, string] => RES_NAME[r] ?? ['Resource', 'Resources'];
 
 interface Action {
   key: string;
@@ -481,7 +483,7 @@ export class Hud {
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));
       const w = s.c.worker[id];
       if (w) {
-        const what = w.task === 'idle' ? 'Idle' : w.task === 'build' ? 'Building' : `Gathering ${s.map.resource[idx(s.map, w.resX, w.resY)] ? RES_NAME[s.map.resource[idx(s.map, w.resX, w.resY)]][1].toLowerCase() : w.carryKind ?? ''}`;
+        const what = w.task === 'idle' ? 'Idle' : w.task === 'build' ? 'Building' : `Gathering ${s.map.resource[idx(s.map, w.resX, w.resY)] ? resName(s.map.resource[idx(s.map, w.resX, w.resY)])[1].toLowerCase() : w.carryKind ?? ''}`;
         this.status.append(el('div', 'status-stats', `${what}${w.carry ? `   ·   Carrying ${w.carry} ${w.carryKind}` : ''}`));
       }
       const cap = def.garrison ?? 0;
@@ -537,7 +539,7 @@ export class Hud {
       const i = idx(s.map, hover.x, hover.y);
       const r = s.map.resource[i];
       if (r !== ResourceKind.None) {
-        const [n, kind] = RES_NAME[r];
+        const [n, kind] = resName(r);
         this.status.append(el('div', 'status-name', n), el('div', 'status-stats', `${kind}: ${s.map.amount[i]} remaining`));
       } else {
         this.status.append(el('div', 'status-name', TERRAIN_NAME[s.map.terrain[i]]));
