@@ -10,7 +10,8 @@
 //     "drop": { "hand.R": 0.12 },             // optional: points of that bone farther than this from the bone (a held sword)
 //     "scale": "torso" | "legs",              // fit the part's torso (hips to neck) or legs (hips to ankle) to the skeleton's
 //     "tint": "#95a3c8",                      // optional: multiplies the part's colour
-//     "owner": false                          // optional: leave out the part's owner-colour overlay
+//     "owner": false,                         // optional: leave out the part's owner-colour overlay
+//     "mount": true                           // instead of bones: the horse (points on its mount_ bones; "scale": "mount")
 //   }]
 // }
 // Each part's points are moved bone by bone onto the skeleton: turned from their bone's direction in their own
@@ -59,8 +60,8 @@ async function graft(part) {
   const R = D.getRoot();
   const joints = R.listSkins()[0].listJoints();
   const P = Object.fromEntries(joints.map((j) => [j.getName(), pos(j)]));
-  const k = part.scale === 'legs'
-    ? (Pt.hips[1] - Pt['foot.L'][1]) / (P.hips[1] - P['foot.L'][1])
+  const k = part.scale === 'legs' ? (Pt.hips[1] - Pt['foot.L'][1]) / (P.hips[1] - P['foot.L'][1])
+    : part.scale === 'mount' ? dist(Pt, 'mount_hips', 'mount_head') / dist(P, 'mount_hips', 'mount_head')
     : dist(Pt, 'hips', 'neck') / dist(P, 'hips', 'neck');
   const S = {};
   for (const n of tNames) if (CHILD[n] && P[n] && P[CHILD[n]]) S[n] = quat.rotationTo(quat.create(), dir(P, n, CHILD[n]), dir(Pt, n, CHILD[n]));
@@ -89,7 +90,7 @@ async function graft(part) {
         else if (w[c] > bw) { bw = w[c]; best = j[c]; }
       }
       const bone = best >= 0 ? jn[best] : '';
-      let ok = mount < 0.5 * tot && want.has(bone);
+      let ok = part.mount ? mount >= 0.5 * tot : mount < 0.5 * tot && want.has(bone);
       if (ok && bone === 'hips') ok = v[1] > P.hips[1] + hipsLo && v[1] < P.hips[1] + hipsHi;
       if (ok && part.drop?.[bone] !== undefined) ok = segDist(v, P[bone], CHILD[bone] ? P[CHILD[bone]] : P[bone]) <= part.drop[bone];
       keep[i] = ok ? 1 : 0;

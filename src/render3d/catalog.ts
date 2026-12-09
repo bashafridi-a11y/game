@@ -105,7 +105,6 @@ const furs: O = { armor: 'none', helmet: 'none', pants: P.brown, furs: true };
 const peasant: O = { armor: 'none', helmet: 'none', pants: P.brown };
 const workman: O = { armor: 'none', helmet: 'cap', pants: P.grey, long: true };
 const leather: O = { armor: 'leather', helmet: 'cap', pants: P.brown };
-const mail: O = { armor: 'mail', helmet: 'kettle', pants: P.grey, long: true };
 const knight: O = { armor: 'plate', helmet: 'great', pants: P.grey, long: true, kit: { plume: true, cloak: true } };
 const musketeer: O = { armor: 'none', helmet: 'cap', pants: P.navy, long: true, belts: true };
 const future: O = { armor: 'plate', helmet: 'visor', pants: P.black, long: true };
@@ -166,23 +165,12 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
       ], era);
     case 'cavalry':
       // Sculpted, rigged rider-and-horse models (one skin, their own idle/move/fight/die clips).
-      if (era >= 2 && era <= 5) {
-        const r = (['rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era - 2];
-        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true };
+      // Stone and Bronze: the sculpted warrior on a bay horse (tools/assets/recipes/rider-warrior.json).
+      if (era <= 5) {
+        const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
+        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      if (era >= 6) return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
-      return {
-        ride: faction === 'sun' ? 'real/horse-grey' : (['real/horse-bay', 'real/horse-chestnut'] as const)[era % 2], rideLen: 0.84, rideYaw: FACE_Z, seat: 0.7,
-        tack: pick<Tack>(['blanket', 'blanket', 'saddle', 'barded', 'shabraque', 'shabraque'], era),
-        ...pick<UnitSpec>([
-          man({ ...furs, kit: { cloak: true } }, 'spear', 'javelin'),
-          man({ ...leather, kit: { cloak: true } }, 'spear', 'spear', 'shield_round'),
-          man(mail, 'one', 'sword', 'shield_round'),
-          man(knight, 'spear', 'lance', 'shield_kite'),
-          man({ ...musketeer, helmet: 'kettle', kit: { cloak: true } }, 'one', 'sabre'),
-          man({ ...musketeer, kit: { plume: true } }, 'one', 'sabre'),
-        ], era),
-      } as UnitSpec;
+      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
     case 'siege':
       return pick<UnitSpec>([
         { ride: 'vehicles/siege-catapult', rideLen: 1.2, grip: 'unarmed', scale: 1, real: true },

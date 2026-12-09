@@ -29,6 +29,6 @@ each with a `MANIFEST.tsv`).
   - `node graft.mjs recipe.json out.glb` builds a foot soldier from parts of rigged models-realistic-cc0 figures that
     share bone names (a rider's torso on another figure's legs) on one skeleton and its clips; the recipe format is
     at the top of the script. Recipes: `recipes/manatarms.json` (`real/inf-manatarms.glb`), `recipes/crossbowman.json`
-    (`real/inf-crossbowman.glb`). Put the source rigs (`models/rigged/*.glb` from civ-clone/models-realistic-cc0) in
+    (`real/inf-crossbowman.glb`), `recipes/rider-warrior.json` (`real/rider-warrior.glb`, a figure seated on a horse). Put the source rigs (`models/rigged/*.glb` from civ-clone/models-realistic-cc0) in
     `recipes/cc0/` first. Needs `@gltf-transform/core`, `@gltf-transform/functions` and `gl-matrix`.
     A rig whose clips aim a long gun with a `prop` bone can hold a procedural weapon there (`UnitSpec.held`).
