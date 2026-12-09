@@ -94,6 +94,8 @@ export interface UnitSpec {
   rack?: boolean;
   /** Paint the model's owner-colour material (`baked-owner`) in the team colour. */
   team?: boolean;
+  /** Sculpted rig: a weapon held on its `prop` bone (the bone its clips aim a long gun with). */
+  held?: Weapon;
 }
 
 const H = 0.62; // a person stands about 0.62 tiles tall
@@ -146,7 +148,8 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         man(furs, 'throw', 'javelin'),
         man(leather, 'bow', undefined, 'bow'),
         man({ ...leather, armor: 'mail' }, 'bow', undefined, 'bow'),
-        man(mail, 'rifle', 'crossbow'),
+        // Crossbowman: helm, mail and surcoat on the musketeer's rig, crossbow on its prop bone.
+        { ...rig('inf-crossbowman'), held: 'crossbow' },
         rig('inf-musketman'),
         rig('inf-rifleman'),
         rig('inf-marine'),

@@ -244,6 +244,16 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
+    if (spec.held) {
+      // The rig's clips aim a long gun with its `prop` bone (the gun lies along the bone's +Y, centred on it).
+      const prop = v.getObjectByName('prop');
+      if (prop) {
+        const grip = new Group();
+        grip.add(makeProp(spec.held, color));
+        grip.position.y = -0.3;
+        prop.add(grip);
+      }
+    }
     v.position.y = hover;
     body.add(v);
     const b = assets.box(spec.ride)!;
