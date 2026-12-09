@@ -26,3 +26,7 @@ each with a `MANIFEST.tsv`).
     `.blend`/`.fbx` files are converted with Blender as a Python module (`pip install bpy`):
     `python conv.py -- src out.glb maxTris [excludeRegex] [rotZ] [paintHex]` joins, decimates,
     centres on the ground and exports GLB. FBX animations use FBX2glTF plus `addclips.mjs`.
+  - `node graft.mjs skeleton.glb upper.glb lower.glb out.glb [legTint]` builds a foot soldier from parts of
+    rigged models-realistic-cc0 figures that share bone names (a rider's torso on another figure's legs) on one
+    skeleton and its clips. `real/inf-manatarms.glb` = `graft.mjs inf-warrior.glb rigged/crusader.glb rigged/explorer.glb out.glb '#95a3c8'`.
+    It needs `@gltf-transform/core`, `@gltf-transform/functions` and `gl-matrix`.

@@ -134,7 +134,8 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         rig('inf-warrior'),
         rig('inf-warrior'),
         man(leather, 'one', 'axe', 'shield_round'),
-        man(mail, 'one', 'sword', 'shield_kite'),
+        // Man-at-Arms: great helm, mail, surcoat, kite shield and sword (tools/assets/graft.mjs).
+        rig('inf-manatarms'),
         rig('inf-musketman'),
         rig('inf-rifleman'),
         rig('inf-marine'),
