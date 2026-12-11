@@ -1,0 +1,7 @@
+{
+  "skeleton": "cc0/cavalry.glb",
+  "parts": [
+    { "file": "../../../public/models/real/horse-bay.glb", "mount": true, "scale": "mount" },
+    { "file": "cc0/warrior.glb", "bones": ["hips","spine","chest","neck","head","shoulder.L","upper_arm.L","forearm.L","hand.L","shoulder.R","upper_arm.R","forearm.R","hand.R","thigh.L","shin.L","foot.L","thigh.R","shin.R","foot.R"], "scale": "torso" }
+  ]
+}

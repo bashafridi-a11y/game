@@ -239,11 +239,29 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         if (!mesh.isMesh) return;
         const mm = mesh.material as MeshStandardMaterial;
         if (/rider-|inf-|worker-/.test(spec.ride ?? '')) smoothByPosition(mesh.geometry);
-        if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
+        if (/horse/.test(mm.name)) {
+          // A grafted rider's horse (tools/assets/recipes): a matte, less saturated coat, not steel.
+          const m = mm.clone();
+          const l = (m.color.r + m.color.g + m.color.b) / 3;
+          m.color.lerp(new Color(l, l, l), 0.3).multiplyScalar(0.85);
+          m.roughness = 0.65;
+          m.metalness = 0;
+          mesh.material = m;
+        } else if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
         else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12));
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
+    if (spec.held) {
+      // The rig's clips aim a long gun with its `prop` bone (the gun lies along the bone's +Y, centred on it).
+      const prop = v.getObjectByName('prop');
+      if (prop) {
+        const grip = new Group();
+        grip.add(makeProp(spec.held, color));
+        grip.position.y = -0.3;
+        prop.add(grip);
+      }
+    }
     v.position.y = hover;
     body.add(v);
     const b = assets.box(spec.ride)!;
@@ -293,7 +311,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       const find = (re: RegExp) => clips.find((c) => re.test(c.name));
       const entries: Array<[string, AnimationClip | undefined]> = [
         // A ridden horse stands to attention rather than grazing.
-        ['idle', spec.tack ? undefined : find(/\|Idle$|^idle$/)],
+        ['idle', spec.tack && !/rider-/.test(spec.ride) ? undefined : find(/\|Idle$|^idle$/)],
         ['walk', find(/\|Walk$|Tank_Forward|^move$/)],
         ['run', find(/Gallop$|Tank_Forward|^move$/)],
         ['attack', find(/Attack_Kick|Tank_Forward|^fight$|^work$/)],

@@ -94,6 +94,8 @@ export interface UnitSpec {
   rack?: boolean;
   /** Paint the model's owner-colour material (`baked-owner`) in the team colour. */
   team?: boolean;
+  /** Sculpted rig: a weapon held on its `prop` bone (the bone its clips aim a long gun with). */
+  held?: Weapon;
 }
 
 const H = 0.62; // a person stands about 0.62 tiles tall
@@ -103,7 +105,6 @@ const furs: O = { armor: 'none', helmet: 'none', pants: P.brown, furs: true };
 const peasant: O = { armor: 'none', helmet: 'none', pants: P.brown };
 const workman: O = { armor: 'none', helmet: 'cap', pants: P.grey, long: true };
 const leather: O = { armor: 'leather', helmet: 'cap', pants: P.brown };
-const mail: O = { armor: 'mail', helmet: 'kettle', pants: P.grey, long: true };
 const knight: O = { armor: 'plate', helmet: 'great', pants: P.grey, long: true, kit: { plume: true, cloak: true } };
 const musketeer: O = { armor: 'none', helmet: 'cap', pants: P.navy, long: true, belts: true };
 const future: O = { armor: 'plate', helmet: 'visor', pants: P.black, long: true };
@@ -134,7 +135,8 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         rig('inf-warrior'),
         rig('inf-warrior'),
         man(leather, 'one', 'axe', 'shield_round'),
-        man(mail, 'one', 'sword', 'shield_kite'),
+        // Man-at-Arms: great helm, mail, surcoat, kite shield and sword (tools/assets/graft.mjs).
+        rig('inf-manatarms'),
         rig('inf-musketman'),
         rig('inf-rifleman'),
         rig('inf-marine'),
@@ -145,7 +147,8 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         man(furs, 'throw', 'javelin'),
         man(leather, 'bow', undefined, 'bow'),
         man({ ...leather, armor: 'mail' }, 'bow', undefined, 'bow'),
-        man(mail, 'rifle', 'crossbow'),
+        // Crossbowman: helm, mail and surcoat on the musketeer's rig, crossbow on its prop bone.
+        { ...rig('inf-crossbowman'), held: 'crossbow' },
         rig('inf-musketman'),
         rig('inf-rifleman'),
         rig('inf-marine'),
@@ -162,23 +165,12 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
       ], era);
     case 'cavalry':
       // Sculpted, rigged rider-and-horse models (one skin, their own idle/move/fight/die clips).
-      if (era >= 2 && era <= 5) {
-        const r = (['rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era - 2];
-        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true };
+      // Stone and Bronze: the sculpted warrior on a bay horse (tools/assets/recipes/rider-warrior.json).
+      if (era <= 5) {
+        const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
+        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      if (era >= 6) return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
-      return {
-        ride: faction === 'sun' ? 'real/horse-grey' : (['real/horse-bay', 'real/horse-chestnut'] as const)[era % 2], rideLen: 0.84, rideYaw: FACE_Z, seat: 0.7,
-        tack: pick<Tack>(['blanket', 'blanket', 'saddle', 'barded', 'shabraque', 'shabraque'], era),
-        ...pick<UnitSpec>([
-          man({ ...furs, kit: { cloak: true } }, 'spear', 'javelin'),
-          man({ ...leather, kit: { cloak: true } }, 'spear', 'spear', 'shield_round'),
-          man(mail, 'one', 'sword', 'shield_round'),
-          man(knight, 'spear', 'lance', 'shield_kite'),
-          man({ ...musketeer, helmet: 'kettle', kit: { cloak: true } }, 'one', 'sabre'),
-          man({ ...musketeer, kit: { plume: true } }, 'one', 'sabre'),
-        ], era),
-      } as UnitSpec;
+      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
     case 'siege':
       return pick<UnitSpec>([
         { ride: 'vehicles/siege-catapult', rideLen: 1.2, grip: 'unarmed', scale: 1, real: true },

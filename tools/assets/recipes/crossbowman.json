@@ -1,0 +1,7 @@
+{
+  "skeleton": "../../../public/models/real/inf-musketman.glb",
+  "parts": [
+    { "file": "cc0/crusader.glb", "bones": ["hips","spine","chest","neck","head","shoulder.L","upper_arm.L","forearm.L","hand.L","shoulder.R","upper_arm.R","forearm.R","hand.R"], "hips": [-0.06, 9], "scale": "torso", "drop": { "hand.R": 0.09, "hand.L": 0.09, "forearm.L": 0.07, "upper_arm.L": 0.08 } },
+    { "file": "cc0/explorer.glb", "bones": ["hips","thigh.L","shin.L","foot.L","thigh.R","shin.R","foot.R"], "hips": [-9, -0.02], "scale": "legs", "tint": "#95a3c8", "owner": false }
+  ]
+}
