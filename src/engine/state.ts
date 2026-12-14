@@ -172,7 +172,7 @@ export interface AiState {
   lastGrumble: number;
   /** Has the commander introduced themselves. */
   greeted: boolean;
-  /** Difficulty index into DIFFICULTIES (0 easy, 1 normal, 2 hard). */
+  /** Difficulty index into DIFFICULTIES (0 easy, 1 normal, 2 hard, 3 brutal). */
   level: number;
   /** Where the current attack wave is headed (-1 = none). */
   waveX: number;
@@ -183,6 +183,22 @@ export interface AiState {
   bell: boolean;
   /** Tick the raid bell last rang. */
   bellAt: number;
+  /** Enemy fighters seen lately, by role (fades over time). */
+  intel: Record<string, number>;
+  /** Strength of the biggest enemy army seen lately (fades over time). */
+  foePower: number;
+  /** Unit out scouting (0 = none), and when the next scout goes. */
+  scout: EntityId;
+  nextScout: number;
+  /** Units in the current attack wave, its strength at launch, and the tick it started mustering (-1 = not mustering). */
+  wave: EntityId[];
+  wavePower: number;
+  musterAt: number;
+  /** Riders out raiding, and when the next raid may go. */
+  raiders: EntityId[];
+  nextRaid: number;
+  /** Enemy fighters near home at the last think (to spot a repelled attack). */
+  homeThreat: number;
 }
 
 export interface Components {
@@ -392,7 +408,8 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
   };
   s.players.forEach((p) => {
     const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
-    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9 };
+    if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9,
+      intel: {}, foePower: 0, scout: 0, nextScout: difficulty(level).scoutEvery ? 90 * SIM_HZ : -1, wave: [], wavePower: 0, musterAt: -1, raiders: [], nextRaid: difficulty(level).raidEvery ? difficulty(level).firstAttack : -1, homeThreat: 0 };
   });
   if (opts.scenario === 'training') {
     s.players[0].resources = { wood: 500, food: 700, gold: 150, stone: 200 };

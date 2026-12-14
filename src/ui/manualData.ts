@@ -2,7 +2,7 @@ import { CARRY_CAP, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
 import { ERAS, eraName } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
-import { DIFFICULTIES } from '../entities/difficulty';
+import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
 import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
@@ -55,6 +55,19 @@ export function eraNames(kind: EntityKind): string {
   return names.join(' → ');
 }
 
+/** What a difficulty level does in a fight, in a few words. */
+function tactics(d: Difficulty): string {
+  const t: string[] = [];
+  if (d.scoutEvery) t.push('scouts');
+  if (d.counter >= 0.5) t.push('counters your army');
+  else if (d.counter) t.push('some counters');
+  if (d.raidEvery) t.push('raids gatherers');
+  if (d.edge) t.push('attacks when stronger');
+  if (d.retreatAt) t.push('retreats');
+  if (d.micro) t.push('focus fire, pulls back the wounded');
+  return t.length ? t.join(', ') : 'basic';
+}
+
 function trainedAt(kind: EntityKind): string {
   const b = BUILDINGS.find((k) => KINDS[k].trains?.includes(kind));
   return b ? eraName(b, Math.max(KINDS[kind].minEra ?? 0, KINDS[b].minEra ?? 0), KINDS[b].name) : '';
@@ -87,7 +100,7 @@ function countersTable(): Block {
   for (const [a, targets] of Object.entries(COUNTERS)) {
     for (const [t, m] of Object.entries(targets ?? {})) rows.push([ROLE_NAME[a as UnitRole], ROLE_NAME[t as UnitRole], `×${m}`]);
   }
-  return { table: { head: ['Attacker', 'Strong against', 'Damage'], rows } };
+  return { table: { head: ['Attacker', 'Against', 'Damage (above 1 strong, below 1 weak)'], rows } };
 }
 
 function buildingsTable(): Block {
@@ -204,10 +217,10 @@ export function manualPages(): Page[] {
         },
         { h: 'Starting options' },
         { p: 'Pick one of four peoples on the start screen. Each plays differently: see Factions and heroes.' },
-        { p: `Choose your opponent's people (or a random one) and the difficulty: Easy, Normal or Hard. See Difficulty below.` },
+        { p: `Choose your opponent's people (or a random one) and the difficulty: ${DIFFICULTIES.map((d) => d.name).join(', ').replace(/, ([^,]*)$/, ' or $1')}. See Difficulty below.` },
         { p: `New to Epochs? Play Training from the start screen: a short guided mission that walks you through every step.` },
         { h: 'Difficulty' },
-        { p: 'No level cheats: the computer gathers at the same rates as you. Higher levels simply play better.' },
+        { p: 'No level cheats: the computer gathers at the same rates as you. Higher levels simply play better: they scout your base, train units that counter your army, raid your gatherers, wait until they are stronger before attacking and pull a losing attack back home.' },
         {
           table: {
             head: ['Level', 'Workers', 'First attack', 'Between waves', 'Upgrades', 'Fight tactics'],
@@ -217,7 +230,7 @@ export function manualPages(): Page[] {
               `about ${Math.round(d.firstAttack / SIM_HZ / 60 * 2) / 2} min`,
               `${Math.round(d.waveGap / SIM_HZ)} s`,
               d.research === 'refits' ? 'refits only' : d.research === 'eager' ? 'eager' : 'when rich',
-              d.micro ? 'focus fire, pulls back the wounded' : 'basic',
+              tactics(d),
             ]),
           },
         },

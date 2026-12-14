@@ -5,6 +5,7 @@ import { FORD_SPEED, speedFor } from '../src/engine/stats';
 import { MAP_TYPES } from '../src/entities/maptypes';
 import { step } from '../src/systems';
 import { garrisonBoost, hitDamage, HIGH_GROUND } from '../src/systems/combat';
+import { canReach } from '../src/engine/world';
 
 const run = (s: GameState, ticks: number) => {
   for (let i = 0; i < ticks; i++) step(s, []);
@@ -68,6 +69,16 @@ describe('map types', () => {
       }
     });
   }
+
+  it('forests never seal a start off: the capitals can always walk to each other', () => {
+    for (const t of MAP_TYPES)
+      for (let seed = 1; seed <= 12; seed++) {
+        const s = createGame(seed, 64, { ai: [false, false], mapType: t.id });
+        const a = s.c.position[capitalOf(s, 0)];
+        const b = s.c.position[capitalOf(s, 1)];
+        expect(canReach(s, 0, a.x + 1.5, a.y + 3.5, b.x, b.y, b.x + 3, b.y + 3), `${t.id} seed ${seed}`).toBe(true);
+      }
+  });
 
   it('rivers get bridges and fords', () => {
     const s = createGame(7, 64, { ai: [false, false], mapType: 'riverlands' });

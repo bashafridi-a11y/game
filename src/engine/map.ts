@@ -47,7 +47,7 @@ export const RESOURCE_AMOUNT: Record<ResourceKind, number> = {
   [ResourceKind.None]: 0,
   [ResourceKind.Tree]: 100,
   [ResourceKind.Berries]: 125,
-  [ResourceKind.Gold]: 800,
+  [ResourceKind.Gold]: 1400,
   [ResourceKind.Stone]: 350,
   [ResourceKind.Crop]: 175,
 };
@@ -374,6 +374,8 @@ export function generateMap(width: number, height: number, seed: number, starts:
     cluster(s.x + 5 * flip, s.y - 2 * flip, ResourceKind.Berries, 6, 11);
     cluster(s.x - 3 * flip, s.y + 6 * flip, ResourceKind.Gold, 7, 12);
     cluster(s.x + 6 * flip, s.y + 5 * flip, ResourceKind.Stone, 5, 13);
+    // A second, farther gold seam: worth a storehouse once the first runs low.
+    cluster(s.x + 11 * flip, s.y - 7 * flip, ResourceKind.Gold, 5, 14);
   });
 
   // --- Contested mines and berry patches mid-map (plateaus favoured: worth holding).
@@ -385,7 +387,78 @@ export function generateMap(width: number, height: number, seed: number, starts:
     cluster(x, y, kind, 5, 20 + k);
   }
 
+  for (let i = 1; i < starts.length; i++) forestRoad(m, starts[0], starts[i]);
   return m;
+}
+
+/**
+ * Forests must never seal a start off from the others. If no open path joins
+ * two starts, cut the cheapest one through the woods (two tiles wide, so an
+ * army can march it): trees cost a little more to cross than open ground,
+ * mines and water can't be crossed.
+ */
+function forestRoad(m: TileMap, a: StartSpot, b: StartSpot): void {
+  const n = m.width * m.height;
+  const ground = (i: number) => m.terrain[i] !== Terrain.Water && m.terrain[i] !== Terrain.Cliff;
+  const cost = (i: number) => (!ground(i) ? -1 : m.resource[i] === ResourceKind.Tree ? 6 : m.resource[i] === ResourceKind.None || m.resource[i] === ResourceKind.Crop ? 1 : -1);
+  const from = idx(m, a.x, a.y);
+  const to = idx(m, b.x, b.y);
+  if (reachable(m, from, to)) return;
+  // Dijkstra with a bucket queue (small integer costs, so it stays deterministic and fast).
+  const dist = new Int32Array(n).fill(-1);
+  const prev = new Int32Array(n).fill(-1);
+  const buckets: number[][] = [[from]];
+  dist[from] = 0;
+  for (let d = 0; d < buckets.length && dist[to] < 0; d++) {
+    for (const cur of buckets[d] ?? []) {
+      if (dist[cur] !== d) continue;
+      const x = cur % m.width;
+      const y = (cur / m.width) | 0;
+      for (const [dx, dy] of N4) {
+        if (!inBounds(m, x + dx, y + dy)) continue;
+        const j = idx(m, x + dx, y + dy);
+        const c = cost(j);
+        if (c < 0 || (dist[j] >= 0 && dist[j] <= d + c)) continue;
+        dist[j] = d + c;
+        prev[j] = cur;
+        (buckets[d + c] ??= []).push(j);
+      }
+    }
+  }
+  if (dist[to] < 0) return;
+  for (let i = to; i !== from && i >= 0; i = prev[i]) {
+    const x = i % m.width;
+    const y = (i / m.width) | 0;
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]] as const) {
+      if (!inBounds(m, x + dx, y + dy)) continue;
+      const j = idx(m, x + dx, y + dy);
+      if (m.resource[j] === ResourceKind.Tree) {
+        m.resource[j] = ResourceKind.None;
+        m.amount[j] = 0;
+      }
+    }
+  }
+}
+
+/** Can you walk from tile i to tile j past every resource (trees, mines) and water? */
+function reachable(m: TileMap, i: number, j: number): boolean {
+  const seen = new Uint8Array(m.width * m.height);
+  const q = [i];
+  seen[i] = 1;
+  while (q.length) {
+    const cur = q.pop()!;
+    if (cur === j) return true;
+    const x = cur % m.width;
+    const y = (cur / m.width) | 0;
+    for (const [dx, dy] of N4) {
+      if (!inBounds(m, x + dx, y + dy)) continue;
+      const k = idx(m, x + dx, y + dy);
+      if (seen[k] || !isPassable(m, x + dx, y + dy)) continue;
+      seen[k] = 1;
+      q.push(k);
+    }
+  }
+  return false;
 }
 
 /**
