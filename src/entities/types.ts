@@ -62,6 +62,8 @@ export interface KindDef {
   role?: UnitRole;
   /** Units that can shelter inside (each adds firepower to a building that shoots). */
   garrison?: number;
+  /** Extra damage multiplier against these roles, on top of COUNTERS (unique units). */
+  bonus?: Partial<Record<UnitRole, number>>;
   /** Wall or gate: built in lines, doesn't keep a player alive, low target priority. */
   fortification?: boolean;
 }
@@ -71,10 +73,10 @@ export type UnitRole = 'infantry' | 'archer' | 'cavalry' | 'siege' | 'vehicle' |
 
 /** Attacker role -> target role -> damage multiplier. Missing = 1. Buildings use vsBuildings. */
 export const COUNTERS: Partial<Record<UnitRole, Partial<Record<UnitRole, number>>>> = {
-  infantry: { cavalry: 1.75, siege: 2 },
-  archer: { infantry: 1.3, support: 1.5, air: 1.2 },
-  cavalry: { archer: 1.6, siege: 2, civilian: 1.5 },
-  vehicle: { infantry: 1.5, archer: 1.5, cavalry: 1.3 },
+  infantry: { cavalry: 1.5, siege: 2, vehicle: 0.6 },
+  archer: { infantry: 1.3, support: 1.5, vehicle: 0.8, air: 0.7 },
+  cavalry: { archer: 1.25, siege: 2, civilian: 1.5, vehicle: 0.5 },
+  vehicle: { infantry: 2, archer: 1.25, cavalry: 2 },
   air: { vehicle: 1.75, siege: 1.75 },
   siege: { infantry: 1.25, archer: 1.25 },
 };
@@ -94,14 +96,14 @@ export const KINDS: Record<EntityKind, KindDef> = {
   // Placeholders: per-faction stats for these live in factions.ts.
   unique: { name: 'Unique Unit', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 1.4, cost: { food: 60, gold: 40 }, buildTime: 18, attack: { damage: 8, range: 0.7, cooldown: 1.5 }, minEra: 3, role: 'infantry' },
   hero: { name: 'Hero', size: 1, maxHp: 260, isBuilding: false, popCap: 0, pop: 1, sight: 8, speed: 1.6, cost: { food: 300, gold: 300 }, buildTime: 40, attack: { damage: 16, range: 0.8, cooldown: 1.4 }, minEra: 2, regen: 1.5, maxOne: true, antiAir: true, role: 'infantry' },
-  cavalry: { name: 'Cavalry', size: 1, maxHp: 70, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2.3, cost: { food: 60, gold: 50 }, buildTime: 20, attack: { damage: 7, range: 0.7, cooldown: 1.6 }, minEra: 1, role: 'cavalry' },
+  cavalry: { name: 'Cavalry', size: 1, maxHp: 95, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2.3, cost: { food: 60, gold: 50 }, buildTime: 20, attack: { damage: 9, range: 0.7, cooldown: 1.6 }, minEra: 1, role: 'cavalry' },
   healer: { name: 'Healer', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.3, cost: { food: 40, gold: 60 }, buildTime: 18, heal: 2, attack: { damage: 0, range: 4, cooldown: 1 }, minEra: 1, role: 'support' },
   worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.6, cost: { food: 50 }, buildTime: 12, attack: { damage: 3, range: 0.6, cooldown: 1.5 }, role: 'civilian' },
   melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 }, role: 'infantry' },
-  ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 4, range: 5, cooldown: 2 }, antiAir: true, role: 'archer' },
+  ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 5, range: 5, cooldown: 2 }, antiAir: true, role: 'archer' },
   siege: { name: 'Siege Engine', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 0.9, cost: { wood: 120, gold: 60 }, buildTime: 25, attack: { damage: 16, range: 6, cooldown: 4 }, vsBuildings: 3, minEra: 2, role: 'siege' },
   tank: { name: 'Tank', size: 1, maxHp: 120, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 1.3, cost: { wood: 100, gold: 150, stone: 50 }, buildTime: 30, attack: { damage: 16, range: 4, cooldown: 2.5 }, vsBuildings: 1.5, minEra: 5, role: 'vehicle' },
-  aircraft: { name: 'Aircraft', size: 1, maxHp: 80, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, minEra: 6, role: 'air' },
+  aircraft: { name: 'Aircraft', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, minEra: 6, role: 'air' },
 };
 
 /** Strike: cost and charge time of one silo launch, and its blast. */

@@ -33,6 +33,8 @@ export interface FactionDef {
     strike: string;
     win: string;
     lose: string;
+    /** The commander pulls a losing attack back home. */
+    retreat: string;
     playerEra: string; // {era}
   };
 }
@@ -49,7 +51,7 @@ export const FACTIONS: FactionDef[] = [
     cropYield: 1,
     patches: {
       melee: { speed: 1.6 },
-      unique: { name: 'Cinder Berserker', maxHp: 70, speed: 1.65, attack: { damage: 10, range: 0.7, cooldown: 1.3 }, regen: 1, role: 'infantry' },
+      unique: { name: 'Cinder Berserker', maxHp: 60, speed: 1.65, attack: { damage: 9, range: 0.7, cooldown: 1.3 }, regen: 1, role: 'infantry' },
       hero: { name: 'Brannagh the Unburnt', maxHp: 320, attack: { damage: 20, range: 0.8, cooldown: 1.2 }, regen: 2.5, role: 'infantry' },
     },
     uniqueBlurb: 'Fast axe-swinging infantry that heals itself between fights.',
@@ -62,6 +64,7 @@ export const FACTIONS: FactionDef[] = [
       strike: 'I have a very large firework, and it has your name on it!',
       win: 'Hah! Ashes to ashes, and you to the ashes!',
       lose: 'Bah! Next time I bring two Brannaghs!',
+      retreat: 'Back to the fire, lads! We are not running, we are fetching bigger axes!',
       playerEra: 'Ooh, the {era}. Fancy. Still flammable, though.',
     },
   },
@@ -75,7 +78,7 @@ export const FACTIONS: FactionDef[] = [
     advanceTime: 1,
     cropYield: 1.5,
     patches: {
-      unique: { name: 'Harpoon Thrower', maxHp: 40, speed: 1.5, attack: { damage: 7, range: 4, cooldown: 1.8 }, antiAir: true, role: 'archer' },
+      unique: { name: 'Harpoon Thrower', maxHp: 50, speed: 1.5, attack: { damage: 7, range: 4, cooldown: 1.8 }, antiAir: true, role: 'archer', bonus: { cavalry: 3, siege: 1.6, vehicle: 1.6 } },
       hero: { name: 'Admiral Quillon Vane', maxHp: 240, speed: 1.7, attack: { damage: 14, range: 5, cooldown: 1.4 }, antiAir: true, role: 'archer' },
     },
     uniqueBlurb: 'Ranged skirmisher whose barbed harpoons punish riders and engines.',
@@ -88,6 +91,7 @@ export const FACTIONS: FactionDef[] = [
       strike: 'Silo primed. Consider this a very, very big tidal wave.',
       win: 'Another victory for the river. Pip pip!',
       lose: 'Retreat! Er, strategic sailing in the other direction!',
+      retreat: 'All hands, come about! This is a tactical tide, not a retreat.',
       playerEra: 'The {era}? How quaint. We had that ages ago.',
     },
   },
@@ -101,7 +105,7 @@ export const FACTIONS: FactionDef[] = [
     advanceTime: 0.75,
     cropYield: 1,
     patches: {
-      unique: { name: 'Sun Lancer', maxHp: 110, speed: 2.1, attack: { damage: 10, range: 0.8, cooldown: 1.7 }, role: 'cavalry' },
+      unique: { name: 'Sun Lancer', maxHp: 90, speed: 2.1, attack: { damage: 9, range: 0.8, cooldown: 1.7 }, role: 'cavalry' },
       hero: { name: 'Empress Saffira', maxHp: 300, speed: 2.2, attack: { damage: 17, range: 0.9, cooldown: 1.3 }, regen: 1.5, role: 'cavalry' },
     },
     uniqueBlurb: 'Heavy lancers in gilded armour that ride down archers.',
@@ -114,6 +118,7 @@ export const FACTIONS: FactionDef[] = [
       strike: 'The Dominion has a sun of its own now. Look up. Smile.',
       win: 'As foretold. Someone fetch me a bigger crown.',
       lose: 'This is merely a... tactical abdication.',
+      retreat: 'Fall back! The Empress has decided this battlefield is beneath her.',
       playerEra: 'The {era}? Adorable. Shall I send you a gift basket?',
     },
   },
@@ -133,7 +138,7 @@ export const FACTIONS: FactionDef[] = [
       house: { maxHp: 690 },
       storehouse: { maxHp: 1000 },
       barracks: { maxHp: 1500 },
-      unique: { name: 'Bombardier', maxHp: 55, speed: 1.2, attack: { damage: 12, range: 4.5, cooldown: 2.6 }, vsBuildings: 2.5, role: 'archer' },
+      unique: { name: 'Bombardier', maxHp: 50, speed: 1.2, attack: { damage: 10, range: 4.5, cooldown: 2.6 }, vsBuildings: 2.5, role: 'archer' },
       hero: { name: 'Chief Engineer Odo Gearwright', maxHp: 280, speed: 1.4, attack: { damage: 18, range: 5, cooldown: 1.8 }, vsBuildings: 2, regen: 1.5, antiAir: true, role: 'archer' },
     },
     uniqueBlurb: 'Grenadiers with fizzing charges that crack walls.',
@@ -146,6 +151,7 @@ export const FACTIONS: FactionDef[] = [
       strike: 'Strike silo calibrated to within one sheep. Fire in the hole!',
       win: 'Exactly as calculated. Well, give or take a catapult.',
       lose: 'Back to the drawing board. Literally. I have a very large board.',
+      retreat: 'Recall the crews! Nobody touch the wreckage, it is still under warranty.',
       playerEra: 'The {era}? Your engineering is still held together with string.',
     },
   },

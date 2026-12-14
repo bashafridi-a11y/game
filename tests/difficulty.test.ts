@@ -32,6 +32,6 @@ describe('AI difficulty', () => {
     expect(easy.ai[1].waves).toBe(0); // easy has not attacked yet
     expect(fighters(easy)).toBeLessThanOrEqual(DIFFICULTIES[0].armyCap + 2);
     expect(Object.keys(easy.players[1].tech).length).toBe(0); // easy only refits
-    expect(DIFFICULTIES.map((d) => d.id)).toEqual(['easy', 'normal', 'hard']);
+    expect(DIFFICULTIES.map((d) => d.id)).toEqual(['easy', 'normal', 'hard', 'brutal']);
   }, 60_000);
 });

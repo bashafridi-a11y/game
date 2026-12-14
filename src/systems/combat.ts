@@ -75,7 +75,7 @@ export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
   const db = defOf(s, b);
   let dmg = damageFor(s, a);
   if (db.isBuilding) dmg *= da.vsBuildings ?? (da.role === 'archer' ? 0.5 : 1);
-  else if (da.role && db.role) dmg *= COUNTERS[da.role]?.[db.role] ?? 1;
+  else if (da.role && db.role) dmg *= (COUNTERS[da.role]?.[db.role] ?? 1) * (da.bonus?.[db.role] ?? 1);
   if (da.isBuilding && da.garrison) dmg *= garrisonBoost(s, a);
   if (!da.flying && !db.flying && heightOf(s, a) > heightOf(s, b)) dmg *= HIGH_GROUND;
   return dmg * (1 - armourFor(s, b));

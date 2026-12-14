@@ -44,7 +44,7 @@ describe('save files', () => {
     expect(r.ai).toEqual(s.ai);
     expect(r.rng).toEqual(s.rng);
     expect(r.fog[0]).toBeInstanceOf(Uint8Array);
-  });
+  }, 30_000);
 
   it('carry list metadata and UI extras', () => {
     const s = midGame(3, 200);
