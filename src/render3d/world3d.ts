@@ -52,6 +52,8 @@ import { Assets } from './assets';
 import { buildingGeometry } from './buildings3d';
 import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
 import { allModels, teamOf } from './catalog';
+import { makePier, registerNavy } from './navy3d';
+import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
 import { Nature } from './nature';
@@ -273,6 +275,7 @@ export class Renderer3D {
     this.composer.addPass(this.smaa);
 
     this.scene.add(this.fx3.root);
+    registerNavy(this.assets);
     void this.assets.load(allModels());
   }
 
@@ -444,6 +447,8 @@ export class Renderer3D {
           const sx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
           const sy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
           const style: ShotStyle = def.heal ? 'heal'
+            : kind === 'siegeship' ? (era <= 3 ? 'stone' : era >= 6 ? 'rocket' : 'shell')
+            : kind === 'warship' ? (era <= 3 ? 'arrow' : 'shell')
             : kind === 'siege' ? (era <= 3 ? 'stone' : era >= 6 ? 'rocket' : 'shell')
             : kind === 'tank' ? (era >= 7 ? 'beam' : 'shell')
             : kind === 'aircraft' ? (era >= 7 ? 'beam' : 'bullet')
@@ -452,8 +457,8 @@ export class Renderer3D {
             : era >= 4 && kind !== 'capital' ? (era >= 7 ? 'beam' : 'bullet') : 'arrow';
           const g0 = gy(sx, sy);
           const g1 = gy(cb.shotX, cb.shotY);
-          const h0 = g0 + (def.flying ? AIR_ALT : def.isBuilding ? (kind === 'tower' ? 2.0 : 1.1) : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
-          const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
+          const h0 = def.naval ? 0.35 : g0 + (def.flying ? AIR_ALT : def.isBuilding ? (kind === 'tower' ? 2.0 : 1.1) : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
+          const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
           shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: g1 + 0.3, t: age / dur, arc, style });
           // Muzzle flash as a gun fires; impact effects once, when the shot lands.
           const key = `${id}:${cb.lastShot}`;
@@ -491,6 +496,7 @@ export class Renderer3D {
             e.mb = mb;
             e.height = mb.height;
             if (!fort && kind !== 'farm') e.obj.add(apron(def.size, id));
+            if (kind === 'dock') e.obj.add(makePier(def.size, waterSide(s.map, pos.x, pos.y, def.size), eraStyle(era), owner.color));
           } else {
             const mesh = new Mesh(buildingGeometry(kind, style, owner.color), MAT);
             mesh.castShadow = kind !== 'farm';
@@ -569,8 +575,15 @@ export class Renderer3D {
       const iz = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
       e.x = ix;
       e.z = iz;
-      const uy = def.flying ? 0 : gy(ix, iz);
+      const uy = def.flying ? 0 : def.naval ? 0.02 : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
+      if (def.naval) {
+        // Ships ride the swell: a slow bob, pitch and roll, each on its own phase.
+        const ph = t * 1.4 + hash2(id, 4, 4) * 6.3;
+        e.obj.position.y += Math.sin(ph) * 0.012;
+        e.obj.rotation.x = Math.sin(ph * 0.8 + 1) * 0.025;
+        e.obj.rotation.z = Math.sin(ph * 0.6) * 0.03;
+      }
 
       // Animation and facing come from the sim state each frame.
       const w = s.c.worker[id];
@@ -605,7 +618,10 @@ export class Renderer3D {
       }
       if (moving) {
         const heavy = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
-        if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
+        if (def.naval) {
+          // A wake of white water astern.
+          if (Math.random() < dt * 6) this.fx3.emit('steam', ix - (pos.x - pr!.x) * 8, 0.05, iz - (pos.y - pr!.y) * 8, 1, 0.25);
+        } else if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
       }
       let tool: Tool3 = 'none';
       if (w) {
@@ -912,4 +928,16 @@ export class Renderer3D {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
   }
+}
+
+/** Which side of a dock's footprint faces the most water: 0 +X, 1 +Z (map y), 2 -X, 3 -Z. */
+function waterSide(m: TileMap, x: number, y: number, size: number): number {
+  const counts = [0, 0, 0, 0];
+  for (let k = 0; k < size; k++) {
+    if (isSailable(m, x + size, y + k)) counts[0]++;
+    if (isSailable(m, x + k, y + size)) counts[1]++;
+    if (isSailable(m, x - 1, y + k)) counts[2]++;
+    if (isSailable(m, x + k, y - 1)) counts[3]++;
+  }
+  return counts.indexOf(Math.max(...counts));
 }

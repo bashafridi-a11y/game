@@ -7,8 +7,9 @@ import type { ResearchItem } from './upgrades';
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
 export type EntityKind =
-  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower'
-  | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero';
+  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'dock'
+  | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero'
+  | 'fisher' | 'warship' | 'siegeship' | 'transport';
 /** What a building can queue: units, era advancement, strikes and research (see upgrades.ts). */
 export type ProductionItem = EntityKind | 'advance' | 'strike' | ResearchItem;
 
@@ -66,10 +67,14 @@ export interface KindDef {
   bonus?: Partial<Record<UnitRole, number>>;
   /** Wall or gate: built in lines, doesn't keep a player alive, low target priority. */
   fortification?: boolean;
+  /** Sails: moves only on open water (see isSailable). */
+  naval?: boolean;
+  /** Building that must stand on the shore of open water (docks). */
+  coastal?: boolean;
 }
 
 /** Unit classes for counters: spear beats horse, horse beats bow, bow beats foot. */
-export type UnitRole = 'infantry' | 'archer' | 'cavalry' | 'siege' | 'vehicle' | 'air' | 'support' | 'civilian';
+export type UnitRole = 'infantry' | 'archer' | 'cavalry' | 'siege' | 'vehicle' | 'air' | 'support' | 'civilian' | 'naval';
 
 /** Attacker role -> target role -> damage multiplier. Missing = 1. Buildings use vsBuildings. */
 export const COUNTERS: Partial<Record<UnitRole, Partial<Record<UnitRole, number>>>> = {
@@ -77,8 +82,10 @@ export const COUNTERS: Partial<Record<UnitRole, Partial<Record<UnitRole, number>
   archer: { infantry: 1.3, support: 1.5, vehicle: 0.8, air: 0.7 },
   cavalry: { archer: 1.25, siege: 2, civilian: 1.5, vehicle: 0.5 },
   vehicle: { infantry: 2, archer: 1.25, cavalry: 2 },
-  air: { vehicle: 1.75, siege: 1.75 },
-  siege: { infantry: 1.25, archer: 1.25 },
+  air: { vehicle: 1.75, siege: 1.75, naval: 1.5 },
+  siege: { infantry: 1.25, archer: 1.25, naval: 1.5 },
+  // Warships hunt siege ships and fishing boats, and win ship-to-ship fights against their own kind.
+  naval: { naval: 1.2, siege: 1.5, civilian: 1.4 },
 };
 
 export const KINDS: Record<EntityKind, KindDef> = {
@@ -92,6 +99,7 @@ export const KINDS: Record<EntityKind, KindDef> = {
   wall: { name: 'Wall', size: 1, maxHp: 700, isBuilding: true, popCap: 0, pop: 0, sight: 2, speed: 0, cost: { stone: 5, wood: 2 }, buildTime: 6, buildable: true, fortification: true },
   gate: { name: 'Gate', size: 1, maxHp: 900, isBuilding: true, popCap: 0, pop: 0, sight: 3, speed: 0, cost: { stone: 20, wood: 15 }, buildTime: 14, buildable: true, fortification: true },
   tower: { name: 'Tower', size: 2, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 9, speed: 0, cost: { wood: 50, stone: 125 }, buildTime: 40, buildable: true, attack: { damage: 5, range: 7, cooldown: 2 }, antiAir: true, garrison: 5, minEra: 1 },
+  dock: { name: 'Dock', size: 3, maxHp: 1500, isBuilding: true, popCap: 0, pop: 0, sight: 7, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['fisher', 'warship', 'siegeship', 'transport'], dropSite: true, buildable: true, coastal: true },
   farm: { name: 'Farm', size: 2, maxHp: 200, isBuilding: true, popCap: 0, pop: 0, sight: 1, speed: 0, cost: { wood: 60 }, buildTime: 10, buildable: true },
   // Placeholders: per-faction stats for these live in factions.ts.
   unique: { name: 'Unique Unit', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 1.4, cost: { food: 60, gold: 40 }, buildTime: 18, attack: { damage: 8, range: 0.7, cooldown: 1.5 }, minEra: 3, role: 'infantry' },
@@ -103,6 +111,11 @@ export const KINDS: Record<EntityKind, KindDef> = {
   ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 5, range: 5, cooldown: 2 }, antiAir: true, role: 'archer' },
   siege: { name: 'Siege Engine', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 0.9, cost: { wood: 120, gold: 60 }, buildTime: 25, attack: { damage: 16, range: 6, cooldown: 4 }, vsBuildings: 3, minEra: 2, role: 'siege' },
   tank: { name: 'Tank', size: 1, maxHp: 120, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 1.3, cost: { wood: 100, gold: 150, stone: 50 }, buildTime: 30, attack: { damage: 16, range: 4, cooldown: 2.5 }, vsBuildings: 1.5, minEra: 5, role: 'vehicle' },
+  // Ships sail on open water only (see isSailable in engine/map.ts).
+  fisher: { name: 'Fishing Boat', size: 1, maxHp: 40, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.7, cost: { wood: 60 }, buildTime: 14, naval: true, role: 'civilian' },
+  warship: { name: 'Warship', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 8, speed: 1.9, cost: { wood: 140, gold: 40 }, buildTime: 26, attack: { damage: 7, range: 5, cooldown: 2 }, antiAir: true, naval: true, minEra: 1, role: 'naval' },
+  siegeship: { name: 'Siege Ship', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.3, cost: { wood: 180, gold: 90 }, buildTime: 34, attack: { damage: 18, range: 7, cooldown: 4.5 }, vsBuildings: 3, naval: true, minEra: 2, role: 'siege' },
+  transport: { name: 'Transport', size: 1, maxHp: 140, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2, cost: { wood: 120 }, buildTime: 22, garrison: 8, naval: true, minEra: 1, role: 'naval' },
   aircraft: { name: 'Aircraft', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, minEra: 6, role: 'air' },
 };
 
@@ -115,6 +128,8 @@ export function unlocked(kind: EntityKind, era: number): boolean {
 
 /** Military kinds (for AI and HUD grouping). */
 export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'tank', 'aircraft'];
+/** Fighting ships (the AI runs them as a separate fleet). */
+export const FLEET_KINDS: EntityKind[] = ['warship', 'siegeship'];
 
 /** Time to advance to the next era, in seconds. */
 export const ADVANCE_TIME = 30;

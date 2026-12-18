@@ -27,6 +27,8 @@ export interface MapTypeDef {
   highlands: 0 | 1 | 2;
   /** Forest noise threshold (lower = denser woods). */
   forest: number;
+  /** A wide sea between the players, with land bridges at both ends and shoals of fish. */
+  sea?: boolean;
 }
 
 export const MAP_TYPES: MapTypeDef[] = [
@@ -36,6 +38,7 @@ export const MAP_TYPES: MapTypeDef[] = [
   { id: 'wildwood', name: 'Wildwood', blurb: 'Steaming jungle, thick with trees and cut by a river.', climate: Biome.Jungle, lakes: 0.76, river: true, highlands: 0, forest: 0.52 },
   { id: 'dunesea', name: 'Dune Sea', blurb: 'Open desert, rocky mesas and green oases.', climate: Biome.Desert, lakes: 0.74, river: false, highlands: 1, forest: 0.7 },
   { id: 'frostmark', name: 'Frostmark', blurb: 'Snowfields, pine forests and frozen ridges.', climate: Biome.Snow, lakes: 0.72, river: false, highlands: 1, forest: 0.57 },
+  { id: 'inlandsea', name: 'Inland Sea', blurb: 'A great sea between the realms, rich in fish. Land bridges at either end; fleets rule the middle.', climate: Biome.Temperate, lakes: 0.84, river: false, highlands: 0, forest: 0.56, sea: true },
   { id: 'fourwinds', name: 'Four Winds', blurb: 'Every climate at once, from jungle to tundra.', climate: 'mixed', lakes: 0.74, river: true, highlands: 1, forest: 0.6 },
 ];
 

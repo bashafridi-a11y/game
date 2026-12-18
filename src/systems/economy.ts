@@ -1,16 +1,33 @@
-import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds, isPassable } from '../engine/map';
-import { CARRY_CAP, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
+import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds } from '../engine/map';
+import { CARRY_CAP, FISH_CARRY, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
 import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type WorkerJob } from '../engine/state';
-import { distToEntity, distToRect, nearestDropSite, nearestResource, canReach } from '../engine/world';
+import { distToEntity, distToRect, nearestDropSite, nearestResource, canReach, moveKey, SEA } from '../engine/world';
 import { KINDS } from '../entities/types';
 import { maxHpFor } from '../engine/stats';
 import { factionOf } from '../entities/factions';
-import { orderPath } from './movement';
+import { orderPath, passFor } from './movement';
 
 /** Within this distance (tiles) of a target's edge counts as "next to it". */
 const REACH = 0.85;
 const GIVE_UP_TICKS = 20 * 8;
 const RESEEK_RADIUS = 8;
+
+/** How much a gatherer carries per trip. */
+export function carryCap(s: GameState, id: EntityId): number {
+  return s.c.kind[id] === 'fisher' ? FISH_CARRY : CARRY_CAP;
+}
+
+/** Can this gatherer work this resource? Fishing boats fish; workers do everything on land. */
+export function canGather(s: GameState, id: EntityId, kind: ResourceKind): boolean {
+  if (!s.c.worker[id] || kind === ResourceKind.None) return false;
+  return (s.c.kind[id] === 'fisher') === (kind === ResourceKind.Fish);
+}
+
+/** Where a gatherer unloads: fishing boats only at docks. */
+function dropFor(s: GameState, id: EntityId) {
+  const p = s.c.position[id];
+  return nearestDropSite(s, s.c.owner[id], p.x, p.y, s.c.kind[id] === 'fisher' ? 'dock' : undefined);
+}
 
 export function setIdle(w: WorkerJob): void {
   w.task = 'idle';
@@ -39,7 +56,7 @@ export function orderGather(s: GameState, id: EntityId, x: number, y: number): v
   const w = s.c.worker[id];
   if (!w || !inBounds(s.map, x, y)) return;
   const kind = s.map.resource[idx(s.map, x, y)] as ResourceKind;
-  if (kind === ResourceKind.None) return;
+  if (!canGather(s, id, kind)) return;
   w.task = 'gather';
   w.resX = x;
   w.resY = y;
@@ -50,7 +67,7 @@ export function orderGather(s: GameState, id: EntityId, x: number, y: number): v
     w.carry = 0;
     w.carryKind = null;
   }
-  w.phase = w.carry >= CARRY_CAP ? 'toDrop' : 'toRes';
+  w.phase = w.carry >= carryCap(s, id) ? 'toDrop' : 'toRes';
   delete s.c.mover[id];
 }
 
@@ -75,7 +92,7 @@ export function orderDropOff(s: GameState, id: EntityId): void {
 /** Construct a site, or repair a finished damaged building. */
 export function orderBuild(s: GameState, id: EntityId, site: EntityId): void {
   const w = s.c.worker[id];
-  if (!w || (s.c.construction[site] === undefined && !needsRepair(s, site))) return;
+  if (!w || s.c.kind[id] !== 'worker' || (s.c.construction[site] === undefined && !needsRepair(s, site))) return;
   w.task = 'build';
   w.phase = 'toSite';
   w.buildId = site;
@@ -87,7 +104,7 @@ function pathTo(s: GameState, id: EntityId, x0: number, y0: number, size: number
   if (s.c.mover[id]) return;
   // Walled off (trees, cliffs, buildings): give up now instead of searching the whole map.
   const at = s.c.position[id];
-  if (!canReach(s, s.c.owner[id], at.x, at.y, x0, y0, x0 + size, y0 + size)) {
+  if (!canReach(s, moveKey(s, id), at.x, at.y, x0, y0, x0 + size, y0 + size)) {
     w.stuck = GIVE_UP_TICKS + 1;
     return;
   }
@@ -99,7 +116,7 @@ function pathTo(s: GameState, id: EntityId, x0: number, y0: number, size: number
     const d = Math.hypot(p.x - cx, p.y - cy);
     const tx = d > 0 ? cx + ((p.x - cx) / d) * 0.5 : 0;
     const ty = d > 0 ? cy + ((p.y - cy) / d) * 0.5 : 0;
-    if (d > 0 && d < 2 && isPassable(s.map, Math.floor(tx), Math.floor(ty), s.c.owner[id])) {
+    if (d > 0 && d < 2 && passFor(s, id)(Math.floor(tx), Math.floor(ty))) {
       s.c.mover[id] = { path: [tx, ty], goalX: tx, goalY: ty, stuckTicks: 0 };
       w.stuck += 4;
     } else w.stuck += 10;
@@ -189,7 +206,7 @@ export function economySystem(s: GameState): void {
 
     // Gathering.
     if (w.phase === 'toDrop') {
-      const drop = nearestDropSite(s, owner, p.x, p.y);
+      const drop = dropFor(s, id);
       if (drop === null) {
         setIdle(w);
         continue;
@@ -212,7 +229,7 @@ export function economySystem(s: GameState): void {
     const kind = s.map.resource[i] as ResourceKind;
     if (kind === ResourceKind.None || s.map.amount[i] === 0) {
       // Depleted: look for more of the same nearby.
-      const next = nearestResource(s, w.resKind as ResourceKind, w.resX + 0.5, w.resY + 0.5, RESEEK_RADIUS);
+      const next = nearestResource(s, w.resKind as ResourceKind, w.resX + 0.5, w.resY + 0.5, RESEEK_RADIUS, s.c.kind[id] === 'fisher' ? SEA : -1);
       if (next) {
         w.resX = next[0];
         w.resY = next[1];
@@ -240,13 +257,13 @@ export function economySystem(s: GameState): void {
         s.map.resource[i] = ResourceKind.None;
         // Keep carryKind so the re-seek finds the same resource type.
       }
-      if (w.carry >= CARRY_CAP) w.phase = 'toDrop';
+      if (w.carry >= carryCap(s, id)) w.phase = 'toDrop';
     } else {
       w.phase = 'toRes';
       pathTo(s, id, w.resX, w.resY, 1, w);
       if (w.stuck > GIVE_UP_TICKS) {
         // Can't reach this tile (crowded or walled off): try another nearby.
-        const next = nearestResource(s, kind, p.x, p.y, RESEEK_RADIUS, owner);
+        const next = nearestResource(s, kind, p.x, p.y, RESEEK_RADIUS, moveKey(s, id));
         if (next && (next[0] !== w.resX || next[1] !== w.resY)) {
           w.resX = next[0];
           w.resY = next[1];

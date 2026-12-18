@@ -1,15 +1,30 @@
 import { speedFor } from '../engine/stats';
-import { idx, inBounds, isPassable } from '../engine/map';
+import { idx, inBounds, isPassable, isSailable } from '../engine/map';
 import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
 import { SIM_DT, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 
 const ARRIVE_EPS = 0.06;
 const UNIT_RADIUS = 0.28;
+/** Ships keep at least this far apart (hulls are bigger than soldiers). */
+const SHIP_GAP = 0.9;
 
 /** Walkability for a player's ground units (their own gates are open to them). */
 export function passableFn(s: GameState, player = -1) {
   return (x: number, y: number) => isPassable(s.map, x, y, player);
+}
+
+/** Where ships can go. */
+export function sailableFn(s: GameState) {
+  return (x: number, y: number) => isSailable(s.map, x, y);
+}
+
+/** Where a unit can move: ships on water, aircraft anywhere on the map, the rest on foot (own gates open). */
+export function passFor(s: GameState, id: EntityId) {
+  const d = KINDS[s.c.kind[id]];
+  if (d.flying) return (x: number, y: number) => inBounds(s.map, x, y);
+  if (d.naval) return sailableFn(s);
+  return passableFn(s, s.c.owner[id]);
 }
 
 /**
@@ -28,7 +43,7 @@ export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: numbe
     s.c.mover[id] = { path: [tx, ty], goalX: tx, goalY: ty, stuckTicks: 0 };
     return true;
   }
-  const pass = passableFn(s, s.c.owner[id]);
+  const pass = passFor(s, id);
   const sx = Math.floor(p.x);
   const sy = Math.floor(p.y);
   const tiles = findPath(s.map, sx, sy, goal, pass);
@@ -66,15 +81,23 @@ const RANK_ORDER: Record<string, number> = { infantry: 0, cavalry: 1, vehicle: 1
  * of the slowest member so the group arrives together.
  */
 export function groupMove(s: GameState, ids: EntityId[], x: number, y: number, formation = false): void {
-  const units = ids.filter((id) => KINDS[s.c.kind[id]].speed > 0);
+  const movers = ids.filter((id) => KINDS[s.c.kind[id]].speed > 0);
+  // Ships and land units each go to the free spots nearest the target in their own element.
+  const fleet = movers.filter((id) => KINDS[s.c.kind[id]].naval);
+  const units = movers.filter((id) => !KINDS[s.c.kind[id]].naval);
+  if (fleet.length) moveGroup(s, fleet, x, y, formation, sailableFn(s), 20);
   if (!units.length) return;
   const flying = units.every((id) => KINDS[s.c.kind[id]].flying);
   const pass = flying ? (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < s.map.width && ty < s.map.height : passableFn(s, s.c.owner[units[0]]);
+  moveGroup(s, units, x, y, formation, pass, 12);
+}
+
+function moveGroup(s: GameState, units: EntityId[], x: number, y: number, formation: boolean, pass: (x: number, y: number) => boolean, maxR: number): void {
   if (formation && units.length > 1) {
     formationMove(s, units, x, y, pass);
     return;
   }
-  const spots = nearestFreeTiles(s.map, x, y, units.length, pass);
+  const spots = nearestFreeTiles(s.map, x, y, units.length, pass, maxR);
   if (!spots.length) return;
   // Assign closest units to closest spots for a tidy formation (deterministic order).
   const order = [...units].sort((a, b) => {
@@ -155,7 +178,7 @@ export function movementSystem(s: GameState): void {
   for (const id of s.entities) {
     const mv = s.c.mover[id];
     if (!mv) continue;
-    const pass = passableFn(s, s.c.owner[id]);
+    const pass = passFor(s, id);
     const p = s.c.position[id];
     let budget = Math.min(speedFor(s, id), mv.cap ?? Infinity) * SIM_DT;
     const flies = !!KINDS[s.c.kind[id]].flying;
@@ -199,8 +222,13 @@ function separate(s: GameState): void {
   const m = s.map;
   const buckets = new Map<number, EntityId[]>();
   const units: EntityId[] = [];
+  const fleet: EntityId[] = [];
   for (const id of s.entities) {
     if (KINDS[s.c.kind[id]].speed <= 0 || KINDS[s.c.kind[id]].flying || s.c.inside[id] !== undefined) continue;
+    if (KINDS[s.c.kind[id]].naval) {
+      fleet.push(id);
+      continue;
+    }
     const p = s.c.position[id];
     const k = idx(m, Math.floor(p.x), Math.floor(p.y));
     let b = buckets.get(k);
@@ -208,6 +236,26 @@ function separate(s: GameState): void {
     b.push(id);
     units.push(id);
   }
+  // Ships keep apart from each other only (land units pass along the shore beside them).
+  for (let i = 0; i < fleet.length; i++)
+    for (let j = i + 1; j < fleet.length; j++) {
+      const a = fleet[i];
+      const b = fleet[j];
+      const pa = s.c.position[a];
+      const pb = s.c.position[b];
+      let dx = pb.x - pa.x;
+      let dy = pb.y - pa.y;
+      let d = Math.hypot(dx, dy);
+      if (d >= SHIP_GAP) continue;
+      if (d < 1e-4) {
+        dx = ((a * 7 + b * 13) % 5) - 2 || 1;
+        dy = ((a * 11 + b * 3) % 5) - 2 || 1;
+        d = Math.hypot(dx, dy);
+      }
+      const push = (SHIP_GAP - d) * 0.3;
+      nudge(s, a, (-dx / d) * push, (-dy / d) * push);
+      nudge(s, b, (dx / d) * push, (dy / d) * push);
+    }
   const minD = UNIT_RADIUS * 2;
   for (const a of units) {
     const pa = s.c.position[a];
@@ -247,7 +295,7 @@ function nudge(s: GameState, id: EntityId, dx: number, dy: number): void {
   const p = s.c.position[id];
   const nx = p.x + dx;
   const ny = p.y + dy;
-  if (isPassable(s.map, Math.floor(nx), Math.floor(ny), s.c.owner[id])) {
+  if (passFor(s, id)(Math.floor(nx), Math.floor(ny))) {
     p.x = nx;
     p.y = ny;
   }

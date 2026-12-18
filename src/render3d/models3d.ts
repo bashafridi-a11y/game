@@ -247,6 +247,11 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           m.roughness = 0.65;
           m.metalness = 0;
           mesh.material = m;
+        } else if (mm.name === 'proc-owner') {
+          // Procedural hulls: sails, strakes and stripes simply take the owner's colour.
+          const m = mm.clone();
+          m.color.set(color).multiplyScalar(0.85);
+          mesh.material = m;
         } else if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
         else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12));
       });
@@ -262,11 +267,22 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         prop.add(grip);
       }
     }
-    v.position.y = hover;
     body.add(v);
     const b = assets.box(spec.ride)!;
     const k = spec.rigH ? spec.rigH / b.size.y : (spec.rideLen ?? 1) / Math.max(b.size.x, b.size.z);
     rideTop = b.size.y * k;
+    // Ships float: the model's own y = 0 is its waterline, so the hull below it sinks out of sight.
+    const draught = spec.float ? Math.min(0, b.min.y) * k : 0;
+    v.position.y = hover + draught;
+    if (spec.float) rideTop += draught;
+    if (spec.deck) {
+      const d = assets.fitted(spec.deck.model, { length: spec.deck.len });
+      if (d) {
+        reskin(d, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
+        d.position.y = spec.deck.y;
+        body.add(d);
+      }
+    }
     if (!spec.rigH && !/horse/i.test(spec.ride) && (rank > 0 || gear > 0)) {
       const type = kind === 'tank' ? 'tank' : kind === 'aircraft' ? 'air' : /real\/(gaz|uaz)/.test(spec.ride) ? 'car' : kind === 'siege' ? 'siege' : null;
       if (type) {

@@ -11,6 +11,7 @@ import { isResearch, lineOf, parseResearch, researchAt } from '../entities/upgra
 import { applyCommand } from './commands';
 import { difficulty } from '../entities/difficulty';
 import { cooldownTicks, damageFor, maxHpFor, rangeFor } from '../engine/stats';
+import { navyThink } from './aiNavy';
 
 /**
  * Computer opponent. Runs inside the deterministic simulation and acts only
@@ -562,6 +563,9 @@ function think(s: GameState, p: number): void {
     } else if (!pr.queue.length && !blockReason(s, silo, 'strike')) issue(s, { type: 'train', player: p, ids: [silo], item: 'strike' });
   }
 
+  // --- Navy: a dock, fishing boats and, where the water reaches the enemy, a fleet.
+  navyThink(s, p, { home, workers, saving, foeHome: enemyHome(s, p) });
+
   // --- Advance eras when the economy can carry it.
   const next = ERAS[pl.era + 1];
   const advancing = mine(s, p).some((id) => s.c.production[id]?.queue.includes('advance'));
@@ -580,13 +584,14 @@ function think(s: GameState, p: number): void {
   const foeHome = enemyHome(s, p);
 
   // --- Defend home.
-  const threats = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].speed > 0 && s.c.inside[id] === undefined && distToEntity(s, home[0], home[1], id) < 14);
+  // (Enemy ships are the fleet's business: soldiers can't chase them.)
+  const threats = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].speed > 0 && !KINDS[s.c.kind[id]].naval && s.c.inside[id] === undefined && distToEntity(s, home[0], home[1], id) < 14);
   // Raid bell: outnumbered at home, workers run for cover in the capital and towers; out again once clear.
   const fighters = threats.filter((id) => s.c.kind[id] !== 'worker');
   const guards = army.filter((id) => distToEntity(s, home[0], home[1], id) < 16);
   const bellAge = s.tick - ai.bellAt;
   if (fighters.length >= 3 && fighters.length > guards.length && !ai.bell && bellAge > BELL_COOLDOWN) {
-    const shelters = mine(s, p).filter((id) => (KINDS[s.c.kind[id]].garrison ?? 0) > 0 && s.c.construction[id] === undefined);
+    const shelters = mine(s, p).filter((id) => KINDS[s.c.kind[id]].isBuilding && (KINDS[s.c.kind[id]].garrison ?? 0) > 0 && s.c.construction[id] === undefined);
     const free = new Map(shelters.map((id) => [id, (KINDS[s.c.kind[id]].garrison ?? 0) - garrisonOf(s, id).length]));
     for (const w of workers) {
       const [wx, wy] = center(s, w);
@@ -600,7 +605,7 @@ function think(s: GameState, p: number): void {
   } else if (ai.bell && (!fighters.length || fighters.length <= guards.length || bellAge > BELL_MAX)) {
     // All clear, the army is home, or it's been long enough: back to work.
     ai.bell = false;
-    issue(s, { type: 'ungarrison', player: p, ids: mine(s, p).filter((id) => KINDS[s.c.kind[id]].garrison) });
+    issue(s, { type: 'ungarrison', player: p, ids: mine(s, p).filter((id) => KINDS[s.c.kind[id]].isBuilding && KINDS[s.c.kind[id]].garrison) });
   }
   if (!ai.bell) {
     // Stragglers who reached shelter after the all-clear go back to work too.

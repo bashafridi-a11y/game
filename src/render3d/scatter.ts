@@ -229,9 +229,9 @@ export class Scatter {
     const m = this.m;
     const out: Placement[] = [];
     const q = new Quaternion();
-    const place = (model: string, x: number, z: number, h: number, yaw: number, tint = 1, sx = 1) => {
+    const place = (model: string, x: number, z: number, h: number, yaw: number, tint = 1, sx = 1, y?: number) => {
       q.setFromAxisAngle(UP, yaw);
-      out.push({ model, m: new Matrix4().compose(new Vector3(x, groundY(m, x, z) - 0.02, z), q, new Vector3(h * sx, h, h * sx)), tint });
+      out.push({ model, m: new Matrix4().compose(new Vector3(x, y ?? groundY(m, x, z) - 0.02, z), q, new Vector3(h * sx, h, h * sx)), tint });
     };
     const near = (x: number, y: number, kind: ResourceKind) =>
       [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
@@ -266,6 +266,13 @@ export class Scatter {
           place(STONE[Math.floor(h3 * STONE.length)], x + 0.5, y + 0.5, 0.36 + h1 * 0.12, h2 * 6.283, 1, 1.5);
         } else if (r === ResourceKind.Berries) {
           place(BERRIES[Math.floor(h3 * BERRIES.length)], x + 0.5 + jx * 0.5, y + 0.5 + jz * 0.5, 0.42 + h1 * 0.12, h2 * 6.283, tint, 1.3);
+        } else if (r === ResourceKind.Fish) {
+          // A shoal: tuna milling just under the surface, one breaking it.
+          for (let k = 0; k < 4; k++) {
+            const a = hash2(x * 3 + k, y, 51) * 6.283;
+            const d = 0.12 + hash2(x, y * 3 + k, 52) * 0.25;
+            place('real/fish-tuna', x + 0.5 + Math.cos(a) * d, y + 0.5 + Math.sin(a) * d, 0.09 + h1 * 0.03, a + 1.6, 1, 1, k === 0 ? -0.03 : -0.09 - h2 * 0.05);
+          }
         } else if (r === ResourceKind.Crop) {
           const lv = this.cropLevel[i];
           for (let k = 0; k < 4; k++) {

@@ -69,6 +69,7 @@ export const ABILITY_BY_ROLE: Partial<Record<UnitRole, AbilityId>> = {
   vehicle: 'overdrive',
   air: 'rapidFire',
   support: 'triage',
+  naval: 'volley',
 };
 export const ABILITY_RANK = 2;
 /** Top-rank units recharge their move this much faster. */
@@ -97,7 +98,7 @@ export function rankForXp(xp: number): number {
 
 /** Kinds that gain experience: every fighting unit except workers. */
 export function earnsXp(kind: EntityKind): boolean {
-  return kind !== 'worker' && !['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo'].includes(kind);
+  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && !['dock', 'capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo'].includes(kind);
 }
 
 // ---------------------------------------------------------------- Morale
@@ -135,7 +136,7 @@ export const MORALE = {
 
 /** Kinds that never rout (heroes are fearless; vehicle and aircraft crews are sealed in). */
 export function fearless(kind: EntityKind): boolean {
-  return kind === 'hero' || kind === 'tank' || kind === 'aircraft';
+  return kind === 'hero' || kind === 'tank' || kind === 'aircraft' || kind === 'warship' || kind === 'siegeship';
 }
 
 export function moraleState(morale: number, routing: boolean): 'Steady' | 'Wavering' | 'Routing' {
@@ -144,7 +145,7 @@ export function moraleState(morale: number, routing: boolean): 'Steady' | 'Waver
 
 // ---------------------------------------------------------------- Research
 
-export type LineId = 'foot' | 'missile' | 'mounted' | 'siege' | 'vehicle' | 'air';
+export type LineId = 'foot' | 'missile' | 'mounted' | 'siege' | 'vehicle' | 'air' | 'naval';
 export type TechStat = 'attack' | 'armour' | 'vitality' | 'range';
 export type TechId = `${LineId}.${TechStat}`;
 export type RefitId = `refit.${LineId}`;
@@ -170,6 +171,7 @@ export const LINES: LineDef[] = [
   { id: 'siege', name: 'Siege', kinds: ['siege'], building: 'barracks', minEra: 2, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.3 },
   { id: 'vehicle', name: 'Vehicle', kinds: ['tank'], building: 'factory', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.6 },
   { id: 'air', name: 'Air', kinds: ['aircraft'], building: 'airfield', minEra: 6, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.8 },
+  { id: 'naval', name: 'Naval', kinds: ['warship', 'siegeship'], building: 'dock', minEra: 1, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.4 },
 ];
 
 export interface StatDef {

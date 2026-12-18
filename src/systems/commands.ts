@@ -6,7 +6,7 @@ import { canAfford, canPlace, pay } from '../engine/world';
 import { KINDS, STRIKE, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { orderAttack, orderAttackMove, setPassive } from './combat';
-import { needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
+import { canGather, needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 
@@ -15,7 +15,7 @@ function evictUnits(s: GameState, building: EntityId): void {
   const p = s.c.position[building];
   const size = KINDS[s.c.kind[building]].size;
   for (const id of s.entities) {
-    if (KINDS[s.c.kind[id]].isBuilding || KINDS[s.c.kind[id]].flying) continue;
+    if (KINDS[s.c.kind[id]].isBuilding || KINDS[s.c.kind[id]].flying || KINDS[s.c.kind[id]].naval || s.c.inside[id] !== undefined) continue;
     const u = s.c.position[id];
     if (u.x >= p.x && u.y >= p.y && u.x < p.x + size && u.y < p.y + size) {
       const spot = nearestFreeTiles(s.map, u.x, u.y, 1, passableFn(s, s.c.owner[id]))[0];
@@ -83,12 +83,13 @@ export function applyCommand(s: GameState, cmd: Command): void {
       const tx = Math.floor(cmd.x);
       const ty = Math.floor(cmd.y);
       if (!inBounds(s.map, tx, ty) || s.map.resource[idx(s.map, tx, ty)] === 0) break;
-      for (const id of owned) if (s.c.worker[id]) orderGather(s, id, tx, ty);
+      // Workers take land resources, fishing boats the fish.
+      for (const id of owned) if (canGather(s, id, s.map.resource[idx(s.map, tx, ty)])) orderGather(s, id, tx, ty);
       break;
     }
     case 'build': {
       const def = KINDS[cmd.kind];
-      const workers = owned.filter((id) => s.c.worker[id]);
+      const workers = owned.filter((id) => s.c.kind[id] === 'worker');
       const cost = costOf(cmd.kind, player.faction);
       if (!def.buildable || !unlocked(cmd.kind, player.era) || !workers.length || !canPlace(s, cmd.kind, cmd.x, cmd.y) || !canAfford(player.resources, cost)) break;
       pay(player.resources, cost);
@@ -101,7 +102,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
     }
     case 'buildLine': {
       const def = KINDS[cmd.kind];
-      const workers = owned.filter((id) => s.c.worker[id]);
+      const workers = owned.filter((id) => s.c.kind[id] === 'worker');
       if (!def.buildable || def.size !== 1 || !unlocked(cmd.kind, player.era) || !workers.length) break;
       const cost = costOf(cmd.kind, player.faction);
       let first: EntityId = 0;
@@ -122,15 +123,23 @@ export function applyCommand(s: GameState, cmd: Command): void {
       const b = cmd.target;
       const cap = s.c.kind[b] !== undefined ? defOf(s, b).garrison ?? 0 : 0;
       if (!cap || s.c.owner[b] !== cmd.player || s.c.construction[b] !== undefined) break;
+      const ship = !KINDS[s.c.kind[b]].isBuilding;
+      const boarding: EntityId[] = [];
       for (const id of owned) {
-        if (!canShelter(s, id)) continue;
+        if (id === b || !(ship ? canBoard(s, id) : canShelter(s, id))) continue;
         clearOrders(s, id);
         s.c.enter[id] = b;
+        boarding.push(id);
+      }
+      // An idle transport sails in to the shore nearest its passengers.
+      if (ship && boarding.length && !s.c.mover[b]) {
+        const p = s.c.position[boarding[0]];
+        groupMove(s, [b], p.x, p.y);
       }
       break;
     }
     case 'ungarrison':
-      for (const id of cmd.ids) if (s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && KINDS[s.c.kind[id]].isBuilding) ejectAll(s, id);
+      for (const id of cmd.ids) if (s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && KINDS[s.c.kind[id]].garrison) ejectAll(s, id);
       break;
     case 'help': {
       // Workers on an own building: build it, repair it, or drop off what they carry.
@@ -139,7 +148,8 @@ export function applyCommand(s: GameState, cmd: Command): void {
       if (s.c.construction[cmd.target] !== undefined || needsRepair(s, cmd.target)) {
         for (const id of workers) orderBuild(s, id, cmd.target);
       } else if (KINDS[s.c.kind[cmd.target]].dropSite) {
-        for (const id of workers) orderDropOff(s, id);
+        // Fishing boats unload only at docks.
+        for (const id of workers) if (s.c.kind[id] !== 'fisher' || s.c.kind[cmd.target] === 'dock') orderDropOff(s, id);
       }
       break;
     }
@@ -183,6 +193,12 @@ export function lineTiles(x0: number, y0: number, x1: number, y1: number): Array
 export function canShelter(s: GameState, id: EntityId): boolean {
   const role = defOf(s, id).role;
   return !KINDS[s.c.kind[id]].isBuilding && (role === 'infantry' || role === 'archer' || role === 'civilian' || role === 'support');
+}
+
+/** Anyone who walks can board a transport (soldiers, riders, machines, workers); ships and aircraft can't. */
+export function canBoard(s: GameState, id: EntityId): boolean {
+  const d = KINDS[s.c.kind[id]];
+  return !d.isBuilding && !d.naval && !d.flying && d.speed > 0;
 }
 
 export function commandSystem(s: GameState, cmds: Command[]): void {

@@ -40,6 +40,7 @@ const BUILDS: [EntityKind, number, string][] = [
   ['tower', 7, 'shoots raiders; shelter up to 5 inside for more arrows'],
   ['wall', 8, 'click the start, then the end of a line; blocks enemies'],
   ['gate', 9, 'a door in your wall: lets your own units through'],
+  ['dock', 10, 'on the shore: fishing boats, warships and transports; drop-off for food'],
 ];
 const RES_NAME: Record<number, [string, string]> = {
   [ResourceKind.Tree]: ['Forest', 'Wood'],
@@ -47,6 +48,7 @@ const RES_NAME: Record<number, [string, string]> = {
   [ResourceKind.Gold]: ['Gold Mine', 'Gold'],
   [ResourceKind.Stone]: ['Stone Quarry', 'Stone'],
   [ResourceKind.Crop]: ['Farm Field', 'Food'],
+  [ResourceKind.Fish]: ['Fish Shoal', 'Food'],
 };
 const resName = (r: number): [string, string] => RES_NAME[r] ?? ['Resource', 'Resources'];
 
@@ -305,7 +307,7 @@ export class Hud {
       if (s.c.production[first]?.queue.length)
         out.push({ key: keyOf('cancel'), tag: 'cancel', label: 'Cancel last', hint: 'Cancel the last queued item (full refund)', enabled: true, run: () => this.cmds.push({ type: 'cancel', player: this.player, ids: [first] }) });
     }
-    if (own.some((id) => s.c.worker[id])) {
+    if (own.some((id) => s.c.kind[id] === 'worker')) {
       for (const [k, slot, what] of BUILDS) {
         const key = slotKey(slot);
         if (!unlocked(k, pl.era)) continue;
@@ -326,10 +328,10 @@ export class Hud {
     // Shelter: let everyone out of a building, or send units into the nearest one with room.
     const holding = own.filter((id) => KINDS[s.c.kind[id]].garrison && garrisonOf(s, id).length);
     if (holding.length)
-      out.push({ key: keyOf('shelter'), tag: 'ungarrison', label: `Let out (${holding.reduce((n, id) => n + garrisonOf(s, id).length, 0)})`, hint: 'Everyone sheltering inside comes out', enabled: true, run: () => this.cmds.push({ type: 'ungarrison', player: this.player, ids: holding }) });
+      out.push({ key: keyOf('shelter'), tag: 'ungarrison', label: `${holding.some((id) => !KINDS[s.c.kind[id]].isBuilding) ? 'Unload' : 'Let out'} (${holding.reduce((n, id) => n + garrisonOf(s, id).length, 0)})`, hint: 'Everyone inside comes out (a transport lands its passengers on the shore beside it)', enabled: true, run: () => this.cmds.push({ type: 'ungarrison', player: this.player, ids: holding }) });
     const shelterers = own.filter((id) => canShelter(s, id));
     if (shelterers.length && !KINDS[kind].isBuilding) {
-      const spots = s.entities.filter((b) => s.c.owner[b] === this.player && (KINDS[s.c.kind[b]].garrison ?? 0) > 0 && s.c.construction[b] === undefined);
+      const spots = s.entities.filter((b) => s.c.owner[b] === this.player && KINDS[s.c.kind[b]].isBuilding && (KINDS[s.c.kind[b]].garrison ?? 0) > 0 && s.c.construction[b] === undefined);
       out.push({
         key: keyOf('shelter'),
         tag: 'shelter',

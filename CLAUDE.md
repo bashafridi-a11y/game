@@ -100,8 +100,16 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   - Research: per unit line (`LINES`: foot, missile, mounted, siege at the barracks; vehicle at the factory; air at the airfield) players research `'<line>.<stat>'` (attack, armour, vitality, range; 3 levels, era-gated) and `'refit.<line>'`. Levels live in `player.tech`, refit eras in `player.lineEra`. Soldier lines no longer upgrade on era advance: they keep their era until refitted (`unitEra(pl, kind)`); buildings, workers, healers and heroes still follow the player's era.
   - Always read a unit's max HP, damage, range and armour through `maxHpFor`/`damageFor`/`rangeFor`/`armourFor`, its era through `unitEra`, and its visual upgrade state through `unitLook(s, id)`. Wrap anything that changes max HP in `keepHealthRatio`.
   - HUD: military buildings get an Upgrades page (B cycles lines); ranked units show chevron badges (`render/rank.ts`).
+- **Navy** (`dock`, `fisher`, `warship`, `siegeship`, `transport`; `KindDef.naval`, `KindDef.coastal`; per-era names from Canoe Landing / Fishing Raft to Sea Citadel / Rail Dreadnought in `entities/eras.ts`):
+  - Ships move on `isSailable` tiles (Water, Ford, Bridge) via `passFor(s, id)`; their movement key is `SEA` (`moveKey`, `regionLabels`, `canReach` in `engine/world.ts`). `groupMove` sends ships and land units in separate groups. A dock needs open sea (`SEA_MIN` tiles) along one side (`onCoast`); ships launch on the nearest water tile.
+  - Fishing boats are workers (`WorkerJob`) that gather only `ResourceKind.Fish` (`canGather`, `FISH_CARRY`) and drop off only at docks (`dropFor`). Fish shoals come from `placeFish` in `engine/map.ts`.
+  - Transports carry 8 foot units with the garrison commands: boarders walk to the shore by the ship (`garrison.ts`), passengers ride along, `ungarrison` lands them within 2 tiles of shore, and they drown if the ship sinks out at sea. Right-click an own transport to board (`canBoard`).
+  - Combat: land melee cannot hit ships; the `naval` role has its own counters; ships research the `naval` line at the dock.
+  - Map type `inlandsea` (Inland Sea) puts a sea band between the starts (`MapTypeDef.sea`), land bridges at the ends.
+  - AI (`systems/aiNavy.ts`, `navyThink`): builds a dock near the coast, fishes, and when the sea reaches the enemy coast trains a fleet, guards home waters and sails out in waves (`AiState.nextFleet`).
+  - 3D: `render3d/navy3d.ts` (procedural raft, skiff, trawler, galley, destroyer, cruiser registered as `proc/*` models, and `makePier`); CC0 ships `real/ship-*.glb`; `UnitSpec.float` sets ships at the waterline with bob and wake; `UnitSpec.deck` adds a catapult or trebuchet. Command button 11 (`slot11`, default Y) holds the dock in the build menu. Headless report: `tools/balance/navy.sim.ts` (env MAP, SEEDS, MINUTES).
 - Farms finish as walkable crop tiles (`ResourceKind.Crop`) gathered like berries.
-- **Lands** (`entities/maptypes.ts`): map types (Greenvale, Riverlands, Highlands, Wildwood, Dune Sea, Frostmark, Four Winds) set climate, river, highlands, lakes and forest; picked in the start menu or with `?map=`.
+- **Lands** (`entities/maptypes.ts`): map types (Greenvale, Riverlands, Highlands, Wildwood, Dune Sea, Frostmark, Inland Sea, Four Winds) set climate, river, highlands, lakes and forest; picked in the start menu or with `?map=`.
   - `TileMap` layers: `terrain` (Grass, Water, Shore, Ford, Bridge, Cliff), `biome` (Temperate, Jungle, Desert, Snow; looks only), `elev` (half levels: even = flat level `elev/2`, odd = ramp), `gate` (owner+1 on gate tiles).
   - Water and Cliff block; fords slow ground units (`FORD_SPEED`); bridges are plain ground. Buildings need Grass/Shore on one flat level (`canPlace`). `connectRegions` in `engine/map.ts` cuts ramps so every open tile is reachable (tested for every map type).
   - High ground: a shooter on a higher level deals `HIGH_GROUND` (×1.25) damage.
@@ -194,7 +202,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
    Tauri macOS packaging: config in `src-tauri/`, build on a Mac (see README).
 6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
    Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
-   unit sprites (`render/units.ts`). Not yet: navy, sound, difficulty levels.
+   unit sprites (`render/units.ts`). Navy came in step 14.
 7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
 8. ✅ CC0 model packs, textured terrain, water and post-processing.
 9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.
@@ -202,3 +210,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 11. ✅ Varied lands (map types, biomes, rivers with bridges and fords, cliffs and ramps), walls, gates, towers, garrisons, AI towns with farm rings and defences.
 12. ✅ Sculpted rigged infantry and riders, rank and upgrade looks for soldiers and machines.
 13. ✅ Story campaign: The Long Road (`entities/campaign.ts`, `systems/mission.ts`, `ui/campaign.ts`).
+14. ✅ Navy: docks, fishing boats, warships, bombard ships and transports in every era; Inland Sea map; AI fleets.

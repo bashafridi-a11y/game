@@ -21,6 +21,8 @@ export const enum ResourceKind {
   Stone = 4,
   /** Planted field from a farm: renewable-ish food. */
   Crop = 5,
+  /** A shoal of fish in open water: food for fishing boats. */
+  Fish = 6,
 }
 
 /** Serializable tile map. Flat typed arrays indexed by y * width + x. */
@@ -50,6 +52,7 @@ export const RESOURCE_AMOUNT: Record<ResourceKind, number> = {
   [ResourceKind.Gold]: 1400,
   [ResourceKind.Stone]: 350,
   [ResourceKind.Crop]: 175,
+  [ResourceKind.Fish]: 250,
 };
 
 export function idx(m: TileMap, x: number, y: number): number {
@@ -73,6 +76,16 @@ export function isPassable(m: TileMap, x: number, y: number, player = -1): boole
   // Fields (crops) can be walked over; trees, bushes and rocks block.
   if (r !== ResourceKind.None && r !== ResourceKind.Crop) return false;
   return m.occupant[i] === 0 || (player >= 0 && m.gate[i] === player + 1);
+}
+
+/**
+ * Can a ship float on tile (x, y)? Open water, river fords (shallow but
+ * navigable) and the water under bridges. Fish shoals don't block.
+ */
+export function isSailable(m: TileMap, x: number, y: number): boolean {
+  if (!inBounds(m, x, y)) return false;
+  const t = m.terrain[idx(m, x, y)];
+  return t === Terrain.Water || t === Terrain.Ford || t === Terrain.Bridge;
 }
 
 /** Can buildings stand on this tile's terrain (not water, cliffs, fords or bridges)? */
@@ -211,6 +224,23 @@ export function generateMap(width: number, height: number, seed: number, starts:
   if (T.river) {
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) if (riverDist(x + 0.5, y + 0.5) < riverHalf(x, y)) m.terrain[idx(m, x, y)] = Terrain.Water;
+  }
+
+  // --- Sea: a wide band of open water between the players, tapering off before
+  // the map's far corners so land bridges still join the two shores.
+  if (T.sea) {
+    const umax = (width - 1) / Math.SQRT2;
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const u = (x + 0.5 - (y + 0.5)) / Math.SQRT2;
+        const d = (x + y + 1 - (width - 1)) / Math.SQRT2;
+        const t = Math.abs(u) / umax;
+        const taper = t < 0.48 ? 1 : t > 0.7 ? 0 : 1 - (t - 0.48) / 0.22;
+        if (taper <= 0 || distToStart(x, y) < 13) continue;
+        const half = (width * 0.11 + valueNoise(u / 7, 9.5, seed + 451) * 3) * Math.sqrt(taper);
+        const off = (valueNoise(u / 10, 1.5, seed + 450) - 0.5) * 6;
+        if (Math.abs(d - off) < half) m.terrain[idx(m, x, y)] = Terrain.Water;
+      }
   }
 
   // --- Elevation: plateaus (and second tiers) away from starts and the river.
@@ -387,8 +417,90 @@ export function generateMap(width: number, height: number, seed: number, starts:
     cluster(x, y, kind, 5, 20 + k);
   }
 
+  placeFish(m, starts, seed);
   for (let i = 1; i < starts.length; i++) forestRoad(m, starts[0], starts[i]);
   return m;
+}
+
+/** Open water big enough to sail (tiles); smaller ponds get no fish and no docks. */
+export const SEA_MIN = 40;
+
+/** Sailable regions (4-way) and their sizes. */
+export function seaRegions(m: TileMap): { label: Int32Array; size: number[] } {
+  const n = m.width * m.height;
+  const label = new Int32Array(n).fill(-1);
+  const size: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (label[i] >= 0 || !isSailable(m, i % m.width, (i / m.width) | 0)) continue;
+    const c = size.length;
+    let count = 0;
+    const q = [i];
+    label[i] = c;
+    while (q.length) {
+      const cur = q.pop()!;
+      count++;
+      const x = cur % m.width;
+      const y = (cur / m.width) | 0;
+      for (const [dx, dy] of N4) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!isSailable(m, nx, ny)) continue;
+        const j = idx(m, nx, ny);
+        if (label[j] < 0) {
+          label[j] = c;
+          q.push(j);
+        }
+      }
+    }
+    size.push(count);
+  }
+  return { label, size };
+}
+
+/**
+ * Shoals of fish: scattered over open water big enough to sail, plus a
+ * fishing ground off each start's nearest coast. Only on plain water tiles
+ * with water all round (boats can reach them from every side).
+ */
+function placeFish(m: TileMap, starts: StartSpot[], seed: number): void {
+  const { label, size } = seaRegions(m);
+  const open = (x: number, y: number) => {
+    if (!inBounds(m, x, y)) return false;
+    const i = idx(m, x, y);
+    if (m.terrain[i] !== Terrain.Water || label[i] < 0 || size[label[i]] < SEA_MIN || m.resource[i] !== ResourceKind.None) return false;
+    for (const [dx, dy] of N4) if (!isSailable(m, x + dx, y + dy)) return false;
+    return true;
+  };
+  const put = (x: number, y: number) => {
+    const i = idx(m, x, y);
+    m.resource[i] = ResourceKind.Fish;
+    m.amount[i] = RESOURCE_AMOUNT[ResourceKind.Fish];
+  };
+  for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) if (open(x, y) && hash2(x, y, seed + 60) < 0.04) put(x, y);
+  for (const st of starts) {
+    // Nearest open water within reach of the town: a fishing ground of up to five shoals.
+    let best: [number, number] | null = null;
+    let bestD = 24;
+    for (let y = Math.max(0, st.y - 24); y <= Math.min(m.height - 1, st.y + 24); y++)
+      for (let x = Math.max(0, st.x - 24); x <= Math.min(m.width - 1, st.x + 24); x++) {
+        const d = Math.hypot(x - st.x, y - st.y);
+        if (d < bestD && open(x, y)) {
+          bestD = d;
+          best = [x, y];
+        }
+      }
+    if (!best) continue;
+    let placed = 0;
+    for (let r = 0; r <= 3 && placed < 5; r++)
+      for (let dy = -r; dy <= r && placed < 5; dy++)
+        for (let dx = -r; dx <= r && placed < 5; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || (dx + dy) % 2 !== 0) continue;
+          if (open(best[0] + dx, best[1] + dy)) {
+            put(best[0] + dx, best[1] + dy);
+            placed++;
+          }
+        }
+  }
 }
 
 /**

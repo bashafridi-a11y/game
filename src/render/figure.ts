@@ -604,6 +604,42 @@ function tankSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   return { canvas: c, ax: gx, ay: gy };
 }
 
+/** Boats and ships: a hull on the water, sails in team colour early on, grey steel later. */
+function shipSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
+  const [c, ctx] = makeCanvas(64, 52);
+  const gx = 30;
+  const gy = 44;
+  const { kind, era } = look;
+  const small = kind === 'fisher';
+  const len = small ? 14 : kind === 'transport' ? 24 : 22;
+  const steel = era >= 5;
+  const hull = steel ? (era >= 6 ? '#8a9299' : '#4a4c50') : '#7a5a3a';
+  // Water ripples round the hull.
+  ellipse(ctx, gx, gy - 1, len + 4, 4, 'rgba(220,240,255,0.35)');
+  const bob = anim === 'walk' ? frame % 2 : 0;
+  const top = gy - 6 - bob;
+  for (let k = 0; k < 5; k++) rect(ctx, gx - len + k * 2, top + k, (len - k * 2) * 2, 1, k === 0 ? shadeHex(hull, 1.25) : k > 3 ? shadeHex(hull, 0.7) : hull);
+  rect(ctx, gx + len - 2, top - 1, 4, 3, shadeHex(hull, 0.9)); // bow
+  if (!steel) {
+    // Mast and sail.
+    const h = small ? 12 : 22;
+    line(ctx, gx, top, gx, top - h, '#4a3424', 2);
+    rect(ctx, gx - (small ? 4 : 8), top - h + 2, small ? 8 : 16, Math.round(h * 0.6), look.color);
+    rect(ctx, gx - (small ? 4 : 8), top - h + 2, small ? 8 : 16, 1, shadeHex(look.color, 1.3));
+    if (kind === 'warship' || kind === 'siegeship') for (let x = gx - len + 4; x < gx + len - 4; x += 4) line(ctx, x, top + 3, x - 2, top + 7, '#3a2a1a', 1);
+    if (kind === 'siegeship') rect(ctx, gx + 8, top - 4, 6, 4, '#5e4020');
+  } else {
+    // Superstructure, funnel and a gun.
+    rect(ctx, gx - 6, top - 7, 12, 7, shadeHex(hull, 1.15));
+    rect(ctx, gx - 6, top - 3, 12, 2, look.color);
+    rect(ctx, gx - 12, top - 10, 4, 10, '#2a2a2a');
+    if (kind !== 'fisher' && kind !== 'transport') line(ctx, gx + 8, top - 3, gx + 18, top - 5, '#1a1a1a', 2);
+  }
+  if (anim === 'attack' && frame === 1 && kind !== 'fisher' && kind !== 'transport') ellipse(ctx, gx + len + 2, top - 4, 3, 2, '#ffd040');
+  outline(c);
+  return { canvas: c, ax: gx, ay: gy };
+}
+
 function siegeSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   const [c, ctx] = makeCanvas(56, 48);
   const gx = 26;
@@ -712,6 +748,7 @@ export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): 
   if (kind === 'tank') return tankSprite(look, anim, frame);
   if (kind === 'siege') return siegeSprite(look, anim, frame);
   if (kind === 'aircraft') return aircraftSprite(look, anim, frame, tick);
+  if (kind === 'fisher' || kind === 'warship' || kind === 'siegeship' || kind === 'transport') return shipSprite(look, anim, frame);
   return humanoid(look, anim, frame);
 }
 

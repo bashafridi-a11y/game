@@ -41,6 +41,7 @@ export function buildingSpec(kind: EntityKind, era: number, team: Team, variant:
       case 'storehouse': return { model: 'rts/Storage_FirstAge_Level2', fill: 0.95, flag: true, props: [['ph/wooden_crate_01', -0.42, 0.44, 0.22], ['ph/wine_barrel_01', 0.44, 0.4, 0.18]] };
       case 'barracks': return { model: era === 0 ? 'rts/Barracks_FirstAge_Level1' : 'rts/Barracks_FirstAge_Level2', fill: 0.95, flag: true };
       case 'farm': return { model: 'rts/Farm_FirstAge_Level2_Wheat', fill: 0.95 };
+      case 'dock': return { model: 'rts/Storage_FirstAge_Level2', fill: 0.62, flag: true, props: [['rts/Logs', -0.4, 0.38, 0.4], ['ph/wooden_barrels_01', 0.36, -0.4, 0.25]] };
       default: break;
     }
   }
@@ -51,6 +52,7 @@ export function buildingSpec(kind: EntityKind, era: number, team: Team, variant:
       case 'storehouse': return { model: variant % 2 ? `hex/market_${team}` : `hex/lumbermill_${team}`, fill: 0.95, props: [['ph/wooden_barrels_01', 0.44, 0.44, 0.3], ['ph/wooden_crate_01', -0.44, 0.42, 0.22]] };
       case 'barracks': return { model: `hex/barracks_${team}`, fill: 0.95, props: [['hex/tent', 0.42, -0.42, 0.45], ['ph/wooden_crate_01', -0.45, 0.44, 0.2]] };
       case 'farm': return { model: 'hex/grain', fill: 0.95 };
+      case 'dock': return { model: `hex/lumbermill_${team}`, fill: 0.66, props: [['ph/wooden_barrels_01', 0.4, 0.4, 0.28], ['hex/crate_A_big', -0.42, 0.4, 0.22], ['hex/sack', -0.4, -0.42, 0.18]] };
       default: break;
     }
   }
@@ -63,6 +65,7 @@ export function buildingSpec(kind: EntityKind, era: number, team: Team, variant:
     case 'factory': return { model: 'space/basemodule_garage', fill: 0.95, flag: true, props: [['space/containers_A', -0.42, 0.42, 0.45]] };
     case 'airfield': return { model: 'space/landingpad_large', fill: 0.95, flag: true };
     case 'silo': return { model: 'space/drill_structure', fill: 0.9, flag: true };
+    case 'dock': return { model: era >= 7 ? 'space/cargodepot_B' : 'space/cargodepot_A', fill: 0.7, flag: true, props: [['space/containers_A', -0.4, 0.4, 0.4]] };
     default: return { model: 'space/structure_low', fill: 0.9 };
   }
 }
@@ -90,6 +93,10 @@ export interface UnitSpec {
   rigH?: number;
   /** Horse tack and barding (realistic horses only). */
   tack?: Tack;
+  /** Ship: sits with its waterline (the model's y = 0) on the water, hull below. */
+  float?: boolean;
+  /** Ship: a model carried on deck (siege engine), fitted to `len` tiles at `y` tiles above the waterline. */
+  deck?: { model: string; len: number; y: number };
   /** Rocket pods on the roof (rocket artillery). */
   rack?: boolean;
   /** Paint the model's owner-colour material (`baked-owner`) in the team colour. */
@@ -188,6 +195,17 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
       return era >= 7
         ? { ride: 'real/stealth', rideLen: 2.1, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: 0.9, team: true }
         : { ride: 'real/bomber', rideLen: 1.9, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: 0.8, team: true };
+    // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
+    // procedural hulls (navy3d.ts) for the raft, skiff, trawler, galley, destroyer and cruiser.
+    case 'fisher':
+      return ship(era === 0 ? 'proc/raft' : era <= 4 ? 'proc/skiff' : 'proc/trawler', era === 0 ? 0.6 : era <= 4 ? 0.75 : 0.95);
+    case 'warship':
+      return era <= 2 ? ship('proc/galley', 1.5) : era === 3 ? ship('real/ship-sail', 1.5) : era === 4 ? ship('real/ship-frigate', 1.8) : era === 5 ? ship('real/ship-ironclad', 1.9) : ship('proc/destroyer', 2.1);
+    case 'siegeship':
+      return era <= 3 ? { ...ship('proc/galley', 1.6), deck: { model: era <= 2 ? 'vehicles/siege-catapult' : 'vehicles/siege-trebuchet', len: 0.45, y: 0.14 } }
+        : era === 4 ? ship('real/ship-frigate', 1.9) : era === 5 ? ship('real/ship-ironclad', 2.0) : ship('proc/cruiser', 2.3);
+    case 'transport':
+      return era <= 4 ? ship('real/ship-sail', 1.6) : ship('real/ship-transport', 2.2);
     case 'unique':
       if (faction === 'ashen') return man({ ...furs, helmet: 'none' }, 'two', 'greataxe', undefined, H * 1.1);
       if (faction === 'tide') return man({ ...leather, helmet: 'hood' }, 'rifle', 'crossbow');
@@ -201,6 +219,10 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
     default:
       return man(peasant, 'unarmed');
   }
+}
+
+function ship(model: string, len: number): UnitSpec {
+  return { ride: model, rideLen: len, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true, float: true };
 }
 
 /** Animation clip names (Quaternius Universal Animation Library) per action and grip. */
@@ -232,7 +254,7 @@ export function clipFor(action: 'idle' | 'walk' | 'attack' | 'work' | 'death' | 
 /** Every model the game may show, for preloading. */
 export function allModels(): string[] {
   const out = new Set<string>(['hex/scaffolding', 'hex/destroyed', 'hex/flag_blue', 'hex/flag_red']);
-  const kinds: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo'];
+  const kinds: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo', 'dock'];
   for (let era = 0; era < 8; era++) {
     for (const team of ['blue', 'red'] as Team[]) {
       for (const k of kinds) {
@@ -243,18 +265,20 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'unique', 'hero'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {
           const u = unitSpec(k, era, f, v);
-          if (u.ride) out.add(u.ride);
+          if (u.ride && !u.ride.startsWith('proc/')) out.add(u.ride);
+          if (u.deck) out.add(u.deck.model);
         }
       }
     }
   }
   for (const n of NATURE_MODELS) out.add(n);
   for (const n of ['real/deer', 'real/horse-bay', 'real/horse-chestnut', 'real/horse-grey', 'real/bison', 'real/caribou', 'real/fox']) out.add(n);
+  out.add('real/fish-tuna');
   out.add('human/mannequin');
   out.add('human/anims2');
   return [...out];
