@@ -16,7 +16,8 @@ Desktop: Tauri (macOS Apple Silicon / Universal).
 - `npm run dev` — dev server on http://localhost:1420 (fixed port for Tauri)
 - `npm run typecheck` — `tsc --noEmit`, must stay at zero errors
 - `npm test` — Vitest unit tests (sim + math; no DOM)
-- `npm run build` — typecheck + production bundle in `dist/`
+- `npm run build` — typecheck + production bundle in `dist/` (three.js core and add-ons are separate chunks)
+- CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on every PR; keep it green.
 - URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?fx=low` no ambient occlusion, `?faction=ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward, `?map=riverlands` land type (see `entities/maptypes.ts`).
 
 ## Folder structure
@@ -202,7 +203,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
    Tauri macOS packaging: config in `src-tauri/`, build on a Mac (see README).
 6. ✅ Factions (4, with unique units and heroes), cavalry/healers/siege, Factory/tanks, Airfield/aircraft,
    Strike Silo, counter system, campy commander taunts, faction-select menu (`ui/menu.ts`),
-   unit sprites (`render/units.ts`). Navy came in step 14.
+   unit sprites (`render/units.ts`). Navy is step 17 below.
 7. ✅ Real-time 3D renderer (`src/render3d`), see "Rendering" above. `?renderer=2d` keeps the old pixel renderer.
 8. ✅ CC0 model packs, textured terrain, water and post-processing.
 9. ✅ Realism pass: realistic humans, photo materials, procedural trees, HDRI light, 3D effects, glass HUD.
@@ -210,4 +211,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 11. ✅ Varied lands (map types, biomes, rivers with bridges and fords, cliffs and ramps), walls, gates, towers, garrisons, AI towns with farm rings and defences.
 12. ✅ Sculpted rigged infantry and riders, rank and upgrade looks for soldiers and machines.
 13. ✅ Story campaign: The Long Road (`entities/campaign.ts`, `systems/mission.ts`, `ui/campaign.ts`).
-14. ✅ Navy: docks, fishing boats, warships, bombard ships and transports in every era; Inland Sea map; AI fleets.
+14. ✅ Players' comforts: veterancy, morale and upgrades; controls settings, manual, control groups, training mission; save/load with autosave; audio (voices, SFX, mixer); Quit.
+15. ✅ Difficulty levels Easy to Brutal, balance pass from equal-cost duels, smarter AI (`tools/balance`).
+16. ✅ CI on GitHub (`.github/workflows/ci.yml`: typecheck, tests, build on every PR and push to main); three.js split into its own cached chunks (`vite.config.ts`).
+17. ✅ Navy: docks, fishing boats, warships, bombard ships and transports in every era; Inland Sea map; AI fleets.
