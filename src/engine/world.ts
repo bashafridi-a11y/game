@@ -1,6 +1,6 @@
 import { KINDS, type EntityKind } from '../entities/types';
 import { RESOURCE_NAME } from './resources';
-import { ResourceKind, buildableTerrain, idx, inBounds, isPassable } from './map';
+import { ResourceKind, SEA_MIN, buildableTerrain, idx, inBounds, isPassable, isSailable } from './map';
 import type { EntityId, GameState, Resources } from './state';
 
 /** Read-only world queries shared by systems, AI and UI. */
@@ -45,15 +45,31 @@ export function canPlace(s: GameState, kind: EntityKind, x: number, y: number): 
       if (!buildableTerrain(s.map.terrain[i]) || s.map.elev[i] !== h || s.map.resource[i] !== ResourceKind.None || s.map.occupant[i] !== 0) return false;
     }
   }
-  return true;
+  return !KINDS[kind].coastal || onCoast(s, x, y, size);
 }
 
-/** Nearest completed drop site owned by `player`, optionally accepting a resource kind. */
-export function nearestDropSite(s: GameState, player: number, x: number, y: number): EntityId | null {
+/** Docks: at least two water tiles of a sailable sea (not a pond) touch the footprint's sides. */
+export function onCoast(s: GameState, x: number, y: number, size: number): boolean {
+  const lab = regionLabels(s, SEA);
+  const sizes = regionSizes(s, SEA);
+  let n = 0;
+  for (let k = 0; k < size; k++) {
+    for (const [tx, ty] of [[x + k, y - 1], [x + k, y + size], [x - 1, y + k], [x + size, y + k]]) {
+      if (!isSailable(s.map, tx, ty)) continue;
+      const r = lab[idx(s.map, tx, ty)];
+      if (r >= 0 && sizes[r] >= SEA_MIN) n++;
+    }
+  }
+  return n >= 2;
+}
+
+/** Nearest completed drop site owned by `player` (with `kind`, only that kind: fishing boats unload at docks). */
+export function nearestDropSite(s: GameState, player: number, x: number, y: number, kind?: EntityKind): EntityId | null {
   let best: EntityId | null = null;
   let bestD = Infinity;
   for (const id of s.entities) {
     if (s.c.owner[id] !== player || !KINDS[s.c.kind[id]].dropSite || s.c.construction[id] !== undefined) continue;
+    if (kind && s.c.kind[id] !== kind) continue;
     const d = distToEntity(s, x, y, id);
     if (d < bestD) {
       bestD = d;
@@ -63,14 +79,18 @@ export function nearestDropSite(s: GameState, player: number, x: number, y: numb
   return best;
 }
 
-/** True if a resource tile has at least one walkable neighbour. */
+/** True if a resource tile has at least one walkable neighbour (fish: a ship can float on it). */
 export function reachableResource(s: GameState, x: number, y: number): boolean {
+  if (inBounds(s.map, x, y) && s.map.resource[idx(s.map, x, y)] === ResourceKind.Fish) return isSailable(s.map, x, y);
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && isPassable(s.map, x + dx, y + dy)) return true;
   return false;
 }
 
-/** Nearest resource tile of a given kind within `radius` of (x, y), or null. */
-/** With `player`, only tiles that player's unit at (x, y) can walk up to. */
+/**
+ * Nearest resource tile of a given kind within `radius` of (x, y), or null.
+ * With `player` (a movement key: a player id, or SEA for ships), only tiles
+ * that unit at (x, y) can get to.
+ */
 export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: number, radius: number, player = -1): [number, number] | null {
   let best: [number, number] | null = null;
   let bestD = Infinity;
@@ -83,7 +103,7 @@ export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: 
       const i = idx(s.map, tx, ty);
       if (s.map.resource[i] !== kind || s.map.amount[i] === 0) continue;
       const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
-      if (d < bestD && d <= radius && reachableResource(s, tx, ty) && (player < 0 || canReach(s, player, x, y, tx, ty, tx + 1, ty + 1))) {
+      if (d < bestD && d <= radius && reachableResource(s, tx, ty) && (player === -1 || canReach(s, player, x, y, tx, ty, tx + 1, ty + 1))) {
         bestD = d;
         best = [tx, ty];
       }
@@ -99,45 +119,90 @@ export function resourceNameAt(s: GameState, x: number, y: number) {
 
 /**
  * Walkable regions for one player (gates open for their owner), labelled by a
- * 4-way flood fill. Derived data, cached per tick and never stored in the state.
+ * 4-way flood fill; with the key SEA, the sailable regions ships move in.
+ * Derived data, cached per tick and never stored in the state.
  */
-const regionCache = new WeakMap<GameState, { tick: number; labels: Map<number, Int32Array> }>();
+const regionCache = new WeakMap<GameState, { tick: number; labels: Map<number, Int32Array>; sizes: Map<number, number[]> }>();
 
-export function regionLabels(s: GameState, player: number): Int32Array {
+/** Movement key for the open sea (regionLabels, canReach, nearestResource). */
+export const SEA = -2;
+
+/** Movement key of a unit: SEA for ships, else its owner (whose gates open for it). */
+export function moveKey(s: GameState, id: EntityId): number {
+  return KINDS[s.c.kind[id]]?.naval ? SEA : s.c.owner[id];
+}
+
+function cacheOf(s: GameState) {
   let c = regionCache.get(s);
   if (!c || c.tick !== s.tick) {
-    c = { tick: s.tick, labels: new Map() };
+    c = { tick: s.tick, labels: new Map(), sizes: new Map() };
     regionCache.set(s, c);
   }
+  return c;
+}
+
+export function regionLabels(s: GameState, player: number): Int32Array {
+  const c = cacheOf(s);
   const hit = c.labels.get(player);
   if (hit) return hit;
   const m = s.map;
   const w = m.width;
   const n = w * m.height;
+  const open = player === SEA ? (x: number, y: number) => isSailable(m, x, y) : (x: number, y: number) => isPassable(m, x, y, player);
   const lab = new Int32Array(n).fill(-1);
+  const sizes: number[] = [];
   const stack: number[] = [];
   let next = 0;
   for (let i = 0; i < n; i++) {
-    if (lab[i] >= 0 || !isPassable(m, i % w, (i / w) | 0, player)) continue;
+    if (lab[i] >= 0 || !open(i % w, (i / w) | 0)) continue;
     lab[i] = next;
     stack.push(i);
+    let count = 0;
     while (stack.length) {
       const cur = stack.pop()!;
+      count++;
       const x = cur % w;
       const y = (cur / w) | 0;
       for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
         if (nx < 0 || ny < 0 || nx >= w || ny >= m.height) continue;
         const j = ny * w + nx;
-        if (lab[j] < 0 && isPassable(m, nx, ny, player)) {
+        if (lab[j] < 0 && open(nx, ny)) {
           lab[j] = next;
           stack.push(j);
         }
       }
     }
+    sizes.push(count);
     next++;
   }
   c.labels.set(player, lab);
+  c.sizes.set(player, sizes);
   return lab;
+}
+
+/** Tile count of each region of `regionLabels(s, player)`. */
+export function regionSizes(s: GameState, player: number): number[] {
+  regionLabels(s, player);
+  return cacheOf(s).sizes.get(player)!;
+}
+
+/**
+ * Is any tile that `open` accepts within `r` tiles of an entity's footprint?
+ * Ships use it to tell whether they can sail within range of a target on land,
+ * and soldiers whether they can stand within range of a ship.
+ */
+export function within(s: GameState, target: EntityId, r: number, open: (x: number, y: number) => boolean): boolean {
+  const p = s.c.position[target];
+  const def = KINDS[s.c.kind[target]];
+  const w = def.isBuilding ? def.size : 0;
+  const x0 = p.x;
+  const y0 = p.y;
+  for (let ty = Math.floor(y0 - r - 1); ty <= Math.ceil(y0 + w + r); ty++)
+    for (let tx = Math.floor(x0 - r - 1); tx <= Math.ceil(x0 + w + r); tx++) {
+      if (!inBounds(s.map, tx, ty) || !open(tx, ty)) continue;
+      if (distToRect(tx + 0.5, ty + 0.5, x0, y0, w, w) <= r + 0.3) return true;
+    }
+  return false;
 }
 
 /**

@@ -31,10 +31,10 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'factory', 'airfield', 'silo'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'dock', 'factory', 'airfield', 'silo'];
 const ROLE_NAME: Record<UnitRole, string> = {
-  infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian',
+  infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
 
 export function costText(c: Partial<Resources>): string {

@@ -1,4 +1,4 @@
-import { AnimationClip, Box3, Mesh, Object3D, Vector3, type Material } from 'three';
+import { AnimationClip, Box3, Group, Mesh, Object3D, Vector3, type Material } from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
@@ -51,6 +51,14 @@ export class Assets {
     };
     await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
     this.done = true;
+  }
+
+  /** Add a model built in code (procedural hulls) under a name, as if loaded. */
+  register(name: string, scene: Object3D): void {
+    const g = new Group();
+    g.add(scene);
+    this.gltfs.set(name, { scene: g, scenes: [g], animations: [], cameras: [], asset: {}, parser: null, userData: {} } as unknown as GLTF);
+    this.bounds.delete(name);
   }
 
   has(name: string): boolean {

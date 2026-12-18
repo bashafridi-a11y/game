@@ -1,12 +1,13 @@
 import { SIM_DT, alive, defOf, garrisonOf, removeEntity, say, type EntityId, type GameState } from '../engine/state';
-import { levelAt } from '../engine/map';
-import { distToEntity, distToRect, canReach } from '../engine/world';
+import { isPassable, isSailable, levelAt } from '../engine/map';
+import { distToEntity, distToRect, canReach, moveKey, within } from '../engine/world';
+import { nearestFreeTiles } from '../engine/pathfinding';
 import { COUNTERS, KINDS, STRIKE } from '../entities/types';
 import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, keepHealthRatio, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
-import { orderPath } from './movement';
+import { orderPath, passFor } from './movement';
 import { moraleOnDeath, shake } from './morale';
 import { MORALE } from '../entities/upgrades';
 
@@ -63,6 +64,21 @@ export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
   const da = defOf(s, a);
   if (da.heal) return false;
   if (KINDS[s.c.kind[b]].flying && !da.antiAir) return false;
+  // Swords and spears can't reach a ship; bows, guns, towers and other ships can.
+  if (KINDS[s.c.kind[b]].naval && !da.naval && !da.isBuilding && !da.flying && (da.attack?.range ?? 0) < 2) return false;
+  return true;
+}
+
+/**
+ * Can `a` get within its reach of `b` at all? A ship needs water within range
+ * of the target, a soldier on foot needs land within range of a ship.
+ */
+export function inStrikingDistance(s: GameState, a: EntityId, b: EntityId, reach: number): boolean {
+  const da = KINDS[s.c.kind[a]];
+  if (da.flying || da.speed <= 0) return true;
+  const owner = s.c.owner[a];
+  if (da.naval) return within(s, b, reach + BODY, (x, y) => isSailable(s.map, x, y));
+  if (KINDS[s.c.kind[b]].naval) return within(s, b, reach + BODY, (x, y) => isPassable(s.map, x, y, owner));
   return true;
 }
 
@@ -163,10 +179,13 @@ function worth(s: GameState, id: EntityId): number {
 function scan(s: GameState, id: EntityId, radius: number): EntityId {
   let best = 0;
   let bestScore = Infinity;
+  const naval = !!KINDS[s.c.kind[id]].naval;
   for (const other of s.entities) {
     if (!isEnemy(s, id, other) || !canHit(s, id, other)) continue;
     const d = gap(s, id, other);
     if (d > radius) continue;
+    // Across the water's edge: only if this unit can get within range.
+    if ((naval || KINDS[s.c.kind[other]].naval) && d > rangeFor(s, id) && !inStrikingDistance(s, id, other, rangeFor(s, id))) continue;
     const def = KINDS[s.c.kind[other]];
     // Prefer fighters, then workers, then buildings.
     const score = d + (def.fortification ? 40 : def.isBuilding ? 30 : def.attack && s.c.kind[other] !== 'worker' ? 0 : 6);
@@ -183,7 +202,19 @@ function chase(s: GameState, id: EntityId, target: EntityId): boolean {
   const tp = s.c.position[target];
   const td = KINDS[s.c.kind[target]];
   const p = s.c.position[id];
-  if (!KINDS[s.c.kind[id]].flying) {
+  const da = KINDS[s.c.kind[id]];
+  if ((da.naval || td.naval) && !da.flying) {
+    // Across the water's edge: head for the nearest tile of our own element within range
+    // (ships close in by water, soldiers shoot at ships from the shore).
+    const half = td.isBuilding ? td.size / 2 : 0;
+    const cx = tp.x + half;
+    const cy = tp.y + half;
+    const r = Math.max(1, Math.floor(rangeFor(s, id) + half));
+    const spot = nearestFreeTiles(s.map, cx, cy, 1, passFor(s, id), r)[0];
+    if (!spot || !canReach(s, moveKey(s, id), p.x, p.y, spot[0], spot[1], spot[0] + 1, spot[1] + 1)) return false;
+    orderPath(s, id, { x0: spot[0], y0: spot[1], x1: spot[0] + 1, y1: spot[1] + 1, adjacent: false });
+    return true;
+  } else if (!da.flying) {
     const x0 = td.isBuilding ? tp.x : Math.floor(tp.x);
     const y0 = td.isBuilding ? tp.y : Math.floor(tp.y);
     const size = td.isBuilding ? td.size : 1;

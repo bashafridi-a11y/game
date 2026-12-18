@@ -94,7 +94,7 @@ export function speedFor(s: GameState, id: EntityId): number {
   if (KINDS[s.c.kind[id]].isBuilding) return base;
   // Wading through a ford slows ground units.
   const p = s.c.position[id];
-  const wading = !KINDS[s.c.kind[id]].flying && inBounds(s.map, Math.floor(p.x), Math.floor(p.y)) && s.map.terrain[idx(s.map, Math.floor(p.x), Math.floor(p.y))] === Terrain.Ford;
+  const wading = !KINDS[s.c.kind[id]].flying && !KINDS[s.c.kind[id]].naval && inBounds(s.map, Math.floor(p.x), Math.floor(p.y)) && s.map.terrain[idx(s.map, Math.floor(p.x), Math.floor(p.y))] === Terrain.Ford;
   return base * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1) * (wading ? FORD_SPEED : 1);
 }
 

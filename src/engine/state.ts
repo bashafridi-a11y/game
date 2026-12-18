@@ -199,6 +199,8 @@ export interface AiState {
   nextRaid: number;
   /** Enemy fighters near home at the last think (to spot a repelled attack). */
   homeThreat: number;
+  /** When the fleet next sails against the enemy coast. */
+  nextFleet: number;
 }
 
 export interface Components {
@@ -282,7 +284,7 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
   if (def.isBuilding) setOccupancy(s, id, id);
   if (def.trains) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   if (def.attack) s.c.combat[id] = { target: 0, cooldown: 0, amX: -1, amY: -1, passive: false, forced: false, lastShot: -999, shotX: 0, shotY: 0, repath: 0 };
-  if (kind === 'worker') s.c.worker[id] = { task: 'idle', phase: 'toRes', resX: -1, resY: -1, resKind: 0, carryKind: null, carry: 0, work: 0, buildId: 0, stuck: 0 };
+  if (kind === 'worker' || kind === 'fisher') s.c.worker[id] = { task: 'idle', phase: 'toRes', resX: -1, resY: -1, resKind: 0, carryKind: null, carry: 0, work: 0, buildId: 0, stuck: 0 };
   return id;
 }
 
@@ -312,14 +314,21 @@ export function garrisonOf(s: GameState, building: EntityId): EntityId[] {
   return out;
 }
 
-/** Let everyone out of a building onto free tiles around it. */
+/**
+ * Let everyone out of a building onto free tiles around it. A transport lands
+ * its passengers only on the shore right beside it: out at sea they stay aboard.
+ */
 export function ejectAll(s: GameState, building: EntityId): void {
   const units = garrisonOf(s, building);
   if (!units.length) return;
   const p = s.c.position[building];
-  const size = KINDS[s.c.kind[building]].size;
+  const def = KINDS[s.c.kind[building]];
+  const size = def.size;
   const owner = s.c.owner[building];
-  const spots = nearestFreeTiles(s.map, p.x + size / 2, p.y + size / 2, units.length, (x, y) => isPassable(s.map, x, y, owner), size + 6);
+  const cx = def.isBuilding ? p.x + size / 2 : p.x;
+  const cy = def.isBuilding ? p.y + size / 2 : p.y;
+  const spots = nearestFreeTiles(s.map, cx, cy, units.length, (x, y) => isPassable(s.map, x, y, owner), def.isBuilding ? size + 6 : 2);
+  if (!spots.length && !def.isBuilding) return;
   units.forEach((u, k) => {
     delete s.c.inside[u];
     const spot = spots[k % Math.max(1, spots.length)];
@@ -329,9 +338,14 @@ export function ejectAll(s: GameState, building: EntityId): void {
 
 export function removeEntity(s: GameState, id: EntityId): void {
   if (!alive(s, id)) return;
-  if (KINDS[s.c.kind[id]].isBuilding) {
+  const def = KINDS[s.c.kind[id]];
+  if (def.isBuilding) {
     setOccupancy(s, id, 0);
     ejectAll(s, id);
+  } else if (def.garrison) {
+    // A sunk transport: whoever can reach the shore swims for it, the rest go down with her.
+    ejectAll(s, id);
+    for (const u of garrisonOf(s, id)) removeEntity(s, u);
   }
   for (const u of s.entities) if (s.c.enter[u] === id) delete s.c.enter[u];
   const comps = s.c as unknown as Record<string, Record<number, unknown>>;
@@ -409,7 +423,8 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
   s.players.forEach((p) => {
     const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
     if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9,
-      intel: {}, foePower: 0, scout: 0, nextScout: difficulty(level).scoutEvery ? 90 * SIM_HZ : -1, wave: [], wavePower: 0, musterAt: -1, raiders: [], nextRaid: difficulty(level).raidEvery ? difficulty(level).firstAttack : -1, homeThreat: 0 };
+      intel: {}, foePower: 0, scout: 0, nextScout: difficulty(level).scoutEvery ? 90 * SIM_HZ : -1, wave: [], wavePower: 0, musterAt: -1, raiders: [], nextRaid: difficulty(level).raidEvery ? difficulty(level).firstAttack : -1, homeThreat: 0,
+      nextFleet: difficulty(level).firstAttack };
   });
   if (opts.scenario === 'training') {
     s.players[0].resources = { wood: 500, food: 700, gold: 150, stone: 200 };

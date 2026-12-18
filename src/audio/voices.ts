@@ -37,7 +37,8 @@ export function speakerOf(s: GameState, id: EntityId): Speaker | null {
     case 'archer': return { id, group: 'archer', band };
     case 'siege':
     case 'vehicle':
-    case 'air': return { id, group: 'crew', band };
+    case 'air':
+    case 'naval': return { id, group: 'crew', band };
     default: return { id, group: 'infantry', band };
   }
 }

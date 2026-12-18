@@ -4,7 +4,7 @@ import type { EntityId, GameState } from '../engine/state';
 import type { SelectionController } from './selection';
 import { KINDS } from '../entities/types';
 import { needsRepair } from '../systems/economy';
-import { canShelter } from '../systems/commands';
+import { canBoard, canShelter } from '../systems/commands';
 
 /**
  * Context-sensitive right-click (classic RTS rules): on an enemy, attack; on
@@ -33,8 +33,10 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
       return true;
     }
     // Own tower or capital: shelter inside (workers only take cover in towers; at the capital they drop off).
+    // Own transport: board it.
     if (target !== null && s.c.owner[target] === player && (KINDS[s.c.kind[target]]?.garrison ?? 0) > 0 && s.c.construction[target] === undefined) {
-      const go = own.filter((id) => canShelter(s, id) && (!s.c.worker[id] || s.c.kind[target] === 'tower'));
+      const ship = !KINDS[s.c.kind[target]].isBuilding;
+      const go = own.filter((id) => (ship ? id !== target && canBoard(s, id) : canShelter(s, id) && (!s.c.worker[id] || s.c.kind[target] === 'tower')));
       if (go.length) {
         cmds.push({ type: 'garrison', player, ids: go, target });
         return true;

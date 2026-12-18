@@ -72,7 +72,8 @@ export function sfxPath(id: SfxId): string {
 /** The weapon sound of a unit or building firing, from its kind and era (same buckets as the 3D shots). */
 export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean): SfxId | null {
   if (heal) return null;
-  if (kind === 'siege') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
+  if (kind === 'siege' || kind === 'siegeship') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
+  if (kind === 'warship') return era <= 3 ? 'bow' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'tank') return era >= 7 ? 'railgun' : 'tank_fire';
   if (kind === 'aircraft') return era >= 7 ? 'railgun' : 'mg';
   if (range < 2) return era <= 1 ? 'club_hit' : 'sword_clash';

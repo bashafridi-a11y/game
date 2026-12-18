@@ -18,7 +18,7 @@ export function portrait(kind: EntityKind, era: number, faction: string, color: 
   const style = eraStyle(era);
   let src: HTMLCanvasElement;
   if (def.isBuilding) {
-    const raw = kind === 'capital' && style === 0 ? hearthCampSprite(color) : kind === 'capital' && style === 1 ? keepSprite(color) : buildingSprite(kind as BuildingArt, style, color, def.size);
+    const raw = kind === 'capital' && style === 0 ? hearthCampSprite(color) : kind === 'capital' && style === 1 ? keepSprite(color) : buildingSprite((kind === 'dock' ? 'storehouse' : kind) as BuildingArt, style, color, def.size);
     src = finishBuilding(raw, raw.ay + def.size * 32, false).canvas;
   } else {
     src = unitFrame({ kind, era, faction, color, tool: kind === 'worker' ? 'hammer' : 'none' }, 'idle', 0, 0).canvas;

@@ -104,7 +104,7 @@ export class Renderer {
       const raw =
         kind === 'capital' && style === 0 ? hearthCampSprite(color)
         : kind === 'capital' && style === 1 ? keepSprite(color)
-        : buildingSprite(kind as BuildingArt, style, color, size);
+        : buildingSprite((kind === 'dock' ? 'storehouse' : kind) as BuildingArt, style, color, size);
       const flat = kind === 'farm' || kind === 'airfield' || kind === 'silo';
       return finishBuilding(raw, raw.ay + size * TILE_H, !flat);
     });

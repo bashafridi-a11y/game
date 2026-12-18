@@ -7,8 +7,8 @@ import { ADVANCE_TIME, KINDS, STRIKE, unlocked, type EntityKind, type Production
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
 import { keepHealthRatio, techLevel, unitEra } from '../engine/stats';
 import type { Player } from '../engine/state';
-import { groupMove, passableFn } from './movement';
-import { orderGather } from './economy';
+import { groupMove, passableFn, sailableFn } from './movement';
+import { canGather, orderGather } from './economy';
 import { idx, inBounds } from '../engine/map';
 
 export const MAX_QUEUE = 5;
@@ -173,15 +173,18 @@ export function productionSystem(s: GameState): void {
     }
     const bp = s.c.position[id];
     const size = KINDS[s.c.kind[id]].size;
-    const pass = KINDS[item].flying ? () => true : passableFn(s, owner);
-    const spot = nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size + 0.5, 1, pass)[0];
+    // Ships are launched on the nearest water beside the dock.
+    const pass = KINDS[item].flying ? () => true : KINDS[item].naval ? sailableFn(s) : passableFn(s, owner);
+    const spot = KINDS[item].naval
+      ? nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size / 2, 1, pass, size + 4)[0]
+      : nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size + 0.5, 1, pass)[0];
     if (!spot) continue;
     const unit = spawn(s, item, owner, spot[0] + 0.5, spot[1] + 0.5);
     if (pr.rallyX >= 0) {
       // Workers rallied onto a resource go straight to work.
       const rx = Math.floor(pr.rallyX);
       const ry = Math.floor(pr.rallyY);
-      if (s.c.worker[unit] && inBounds(s.map, rx, ry) && s.map.resource[idx(s.map, rx, ry)] !== 0) orderGather(s, unit, rx, ry);
+      if (s.c.worker[unit] && inBounds(s.map, rx, ry) && canGather(s, unit, s.map.resource[idx(s.map, rx, ry)])) orderGather(s, unit, rx, ry);
       else groupMove(s, [unit], pr.rallyX, pr.rallyY);
     }
   }
