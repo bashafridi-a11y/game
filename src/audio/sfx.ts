@@ -1,4 +1,5 @@
 import { ResourceKind } from '../engine/map';
+import { becameField } from '../engine/world';
 import type { EntityId, GameState } from '../engine/state';
 import { defOf } from '../engine/state';
 import { unitEra } from '../engine/stats';
@@ -206,7 +207,7 @@ export class SfxDirector {
       this.lastShot.delete(id);
       this.nextWork.delete(id);
       this.nextEngine.delete(id);
-      if (!e.visible) continue;
+      if (!e.visible || becameField(s, e.kind, e.x, e.y)) continue;
       if (e.building) this.out.emit('collapse', e.x, e.y);
       else if (e.machine) this.out.emit(e.kind === 'siege' ? 'collapse' : 'expl_large', e.x, e.y);
       else this.out.emit('cry', e.x, e.y);

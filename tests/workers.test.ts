@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Command } from '../src/engine/commands';
 import { ResourceKind, Terrain, idx } from '../src/engine/map';
 import { createGame, spawn } from '../src/engine/state';
-import { canPlace } from '../src/engine/world';
+import { becameField, canPlace } from '../src/engine/world';
 import { step } from '../src/systems';
 import { edgePush } from '../src/ui/input';
 import { idleWorkers, workerJob } from '../src/ui/workers';
@@ -52,5 +52,23 @@ describe('edge scrolling', () => {
     expect(edgePush(500, 2, 1000, 800)).toEqual([0, -1]);
     expect(edgePush(500, -30, 1000, 800)).toEqual([0, -1]);
     expect(edgePush(1010, 799, 1000, 800)).toEqual([1, 1]);
+  });
+});
+
+describe('a finished farm', () => {
+  it('turns into a field instead of collapsing', () => {
+    const s = createGame(3, 64, { ai: [false, false] });
+    s.map.terrain.fill(Terrain.Grass);
+    s.map.elev.fill(0);
+    s.map.resource.fill(ResourceKind.None);
+    s.players[0].resources.wood = 500;
+    const w = spawn(s, 'worker', 0, 22, 40);
+    step(s, [{ type: 'build', player: 0, ids: [w], kind: 'farm', x: 22, y: 42 }]);
+    const farm = s.entities.find((id) => s.c.kind[id] === 'farm')!;
+    expect(becameField(s, 'farm', 23, 43)).toBe(false); // torn down before it is done: that one falls
+    for (let i = 0; i < 4000 && s.c.kind[farm]; i++) step(s, []);
+    expect(s.c.kind[farm]).toBeUndefined();
+    expect(becameField(s, 'farm', 23, 43)).toBe(true);
+    expect(becameField(s, 'house', 23, 43)).toBe(false);
   });
 });

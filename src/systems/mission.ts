@@ -407,7 +407,7 @@ const SCRIPTS: Record<string, Script> = {
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'kell', 'Flint, in the eastern hills. Grandmother said it was there. Grandmother was right about everything, so: east.'));
       once(s, m, 'hint', secs(s) >= 25, () => line(s, 'maro', 'The quarry lies out past the woods, towards the Ashen camp. Send your Clubmen first, and keep the gatherers working at home.'));
-      once(s, m, 'found', isDone(m, 'find'), () => line(s, 'kell', 'There! Grey stone, sharp as a bad joke. Get a storehouse up beside it before the hunters come back.'));
+      once(s, m, 'found', isDone(m, 'find'), () => line(s, 'kell', 'There! Grey stone, sharp as a bad joke. Get a cache pit dug beside it before the hunters come back.'));
       once(s, m, 'claimed', isDone(m, 'claim'), () => {
         line(s, 'scout', 'Hunters coming out of the frost woods! A whole band of them, heading for the quarry!');
         m.vars.bandAt = s.tick + 20 * 35;

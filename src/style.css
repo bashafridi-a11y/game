@@ -65,7 +65,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
   box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
   padding: 0 3px; line-height: 1.05; overflow: hidden;
 }
-.cmd:disabled { filter: saturate(0.4) brightness(0.6); cursor: not-allowed; }
+.cmd:disabled { filter: saturate(0.4) brightness(0.6); }
 .cmd.empty { background: rgba(10, 8, 6, 0.45); box-shadow: inset 1px 1px 0 var(--bevel-lo); }
 
 .panel-status { border-left-width: 0; border-right-width: 0; display: flex; align-items: stretch; }
@@ -99,7 +99,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 }
 
 .cmd { overflow: hidden; padding: 0 2px; position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 42px; }
-.cmd:not(:disabled) { cursor: pointer; }
+/* The plain arrow on every button: the Mac app was seen keeping the previous pointer where `pointer` was asked for. */
+.cmd { cursor: default; }
 .cmd:not(:disabled):hover { filter: brightness(1.2); }
 .cmd:not(:disabled):active { box-shadow: inset 1px 1px 0 var(--bevel-lo), inset -1px -1px 0 var(--bevel-hi); }
 .cmd.active { outline: 2px solid var(--gold); }
@@ -238,7 +239,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .res { white-space: nowrap; flex-shrink: 0; }
 /* Idle workers: keeps its place when hidden so the bar never jumps. */
 .idle-btn {
-  visibility: hidden; min-width: 62px; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid rgba(241, 210, 122, 0.55); cursor: pointer;
+  visibility: hidden; min-width: 62px; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid rgba(241, 210, 122, 0.55); cursor: default;
   background: rgba(241, 210, 122, 0.14); color: #f1d27a; font-family: var(--ui-font); font-size: 13px; font-weight: 600; white-space: nowrap;
 }
 .idle-btn.show { visibility: visible; }

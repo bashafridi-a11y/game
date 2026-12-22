@@ -42,6 +42,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { treeMaterials } from './trees';
 import { HALF_W, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
+import { becameField } from '../engine/world';
 import { Biome } from '../entities/maptypes';
 import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
@@ -100,6 +101,8 @@ interface Ent {
   /** How the unit moves on screen (units only). */
   mo: Motion;
   ring: Mesh;
+  /** What it is (kept up to date for buildings only). */
+  kind: EntityKind;
   /** When its ring appeared, for the pop on selection. */
   ringAt: number;
   x: number;
@@ -493,7 +496,7 @@ export class Renderer3D {
       obj.add(disc);
     }
     this.scene.add(obj);
-    return { key, obj, building, size: 1, height: 1, mo: makeMotion(0, 0, 0), ring, ringAt: -1e9, x: 0, z: 0, hidden: false };
+    return { key, obj, building, size: 1, height: 1, mo: makeMotion(0, 0, 0), ring, ringAt: -1e9, x: 0, z: 0, hidden: false, kind: 'house' };
   }
 
   render(
@@ -632,6 +635,7 @@ export class Renderer3D {
             e.height = 1.1;
           }
           e.size = def.size;
+          e.kind = kind;
           this.ents.set(id, e);
         }
         if (e.hidden) {
@@ -821,8 +825,8 @@ export class Renderer3D {
         continue;
       }
       this.ents.delete(id);
-      if (e.hidden) {
-        this.scene.remove(e.obj); // fell unseen
+      if (e.hidden || (e.building && becameField(s, e.kind, e.x, e.z))) {
+        this.scene.remove(e.obj); // fell unseen, or a farm that is a field of crops now
         continue;
       }
       e.ring.visible = false;

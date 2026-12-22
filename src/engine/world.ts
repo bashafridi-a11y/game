@@ -226,3 +226,8 @@ export function canReach(s: GameState, player: number, x: number, y: number, x0:
   }
   return false;
 }
+
+/** Did a building that is gone finish as a field (a farm turned into crops), not fall? (x, y) is any spot on it. */
+export function becameField(s: GameState, kind: EntityKind, x: number, y: number): boolean {
+  return kind === 'farm' && s.map.resource[idx(s.map, Math.floor(x), Math.floor(y))] === ResourceKind.Crop;
+}
