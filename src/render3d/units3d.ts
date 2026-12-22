@@ -9,7 +9,7 @@ import { MAT, MAT_GLOW, MAT_SHINY, ball, box, cone, cyl, merge, part, rock, shad
  * All designs are original to Epochs.
  */
 export type Anim3 = 'idle' | 'walk' | 'attack' | 'work';
-export type Tool3 = 'none' | 'axe' | 'pick' | 'basket' | 'hammer';
+export type Tool3 = 'none' | 'axe' | 'pick' | 'basket' | 'hammer' | 'hoe';
 
 export interface Look3 {
   kind: EntityKind;
@@ -198,7 +198,8 @@ function humanoid(look: Look3): Rig {
   const sc = gear.scale ?? 1;
   rig.scale.setScalar(sc);
   let shownTool: Tool3 = 'none';
-  const update = (anim: Anim3, t: number, tool: Tool3) => {
+  const update = (anim: Anim3, t: number, job: Tool3) => {
+    const tool = job === 'hoe' ? 'basket' : job; // the stand-ins have no hoe
     if (look.kind === 'worker' && tool !== shownTool) {
       if (tools[shownTool]) tools[shownTool]!.visible = false;
       if (tools[tool]) tools[tool]!.visible = true;

@@ -2,16 +2,16 @@ import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGe
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
-import { buildingSpec, clipFor, unitSpec, type Team } from './catalog';
+import { buildingSpec, unitSpec, type Team } from './catalog';
 import { adornRank, adornRider, dressHorse, upArmour } from './gear';
-import { makeHuman, makeProp } from './human';
+import { dressFolk, makePoser, makeVisor, type Load, type Poser } from './folk';
+import { makeProp } from './props';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Anim3, Tool3 } from './units3d';
 
 /**
- * Scene objects: animated units (realistic UAL mannequins with outfits and
- * props, mounts and vehicles) and buildings, all re-skinned with photo PBR
+ * Scene objects: animated units (sculpted figures, dressed
+ * villagers, mounts and vehicles) and buildings, all re-skinned with photo PBR
  * materials (see pbr.ts).
  */
 
@@ -26,15 +26,12 @@ function reskin(root: Object3D, mode: 'building' | 'vehicle', era: number, team:
   });
 }
 
-/** Props are built along +Y from the grip; this turns them to lie across the closed fist. */
-const GRIP_X = Math.PI / 2;
-const FACE_Z = Math.PI / 2;
 
 export interface ModelUnit {
   root: Group;
   body: Group;
   height: number;
-  update: (anim: Anim3, dt: number, tool: Tool3, carrying?: boolean) => void;
+  update: (anim: Anim3, dt: number, tool: Tool3, load?: Load | null) => void;
   die: () => void;
 }
 
@@ -134,8 +131,8 @@ const steelCache = new Map<string, MeshStandardMaterial>();
  * The rigs' single baked texture holds armour, leather and hide alike. Light, unsaturated texels
  * are armour: make them polished metal so they catch the sky, and leave the rest matte.
  */
-function steelMaterial(src: MeshStandardMaterial, grade = 1): MeshStandardMaterial {
-  const ck = `${src.uuid}|${grade}`;
+function steelMaterial(src: MeshStandardMaterial, grade = 1, tint?: string): MeshStandardMaterial {
+  const ck = `${src.uuid}|${grade}|${tint ?? ''}`;
   let m = steelCache.get(ck);
   if (m) return m;
   m = src.clone();
@@ -143,9 +140,13 @@ function steelMaterial(src: MeshStandardMaterial, grade = 1): MeshStandardMateri
   m.roughness = 0.75;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uGrade = { value: grade };
+    // Ceramic armour: a pale tint that keeps the baked shading.
+    sh.uniforms.uTint = { value: new Color(tint ?? '#ffffff') };
+    sh.uniforms.uTintK = { value: tint ? 0.85 : 0 };
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform float uGrade;
+uniform float uGrade, uTintK;
+uniform vec3 uTint;
 float steelOf(vec3 c) {
   float l = dot(c, vec3(0.333));
   float s = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
@@ -169,7 +170,8 @@ float steelOf(vec3 c) {
   diffuseColor.rgb = mix(diffuseColor.rgb, plate, steel);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.76, 0.3), trim);
   steel = max(steel, trim);
-  float gold = max(trim, etch * steel);`)
+  float gold = max(trim, etch * steel);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uTint * clamp(0.45 + dot(diffuseColor.rgb, vec3(0.333)) * 4.0, 0.45, 1.0), uTintK);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(mix(0.42, 0.3, uGrade), 0.22, gold), steel);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.92, steel);');
   };
@@ -178,21 +180,18 @@ float steelOf(vec3 c) {
   return m;
 }
 
+let seedCounter = 0;
+
 export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string, rank = 0, gear = 0, variant = 0): ModelUnit | null {
   const spec = { ...unitSpec(kind, era, faction, variant) };
-  // Promotion dress on the hand-dressed mannequins: pauldrons when Blooded, a plume when
-  // Hardened; Storied veterans and fully upgraded lines get heavier armour.
-  if (spec.human && (rank > 0 || gear > 0)) {
-    const o = spec.human.outfit;
-    const kit = { ...o.kit };
-    if (rank >= 1 && (o.armor === 'mail' || o.armor === 'plate' || o.armor === 'leather')) kit.pauldrons = true;
-    if (rank >= 2) kit.plume = true;
-    // Storied veterans and fully researched lines step up a grade of armour.
-    const steps = (rank >= 3 ? 1 : 0) + (gear >= 3 ? 1 : 0);
-    const ladder = ['leather', 'mail', 'plate'] as const;
-    const at = ladder.indexOf(o.armor as (typeof ladder)[number]);
-    const armor = at >= 0 ? ladder[Math.min(2, at + steps)] : o.armor;
-    spec.human = { ...spec.human, outfit: { ...o, armor, kit } };
+  rank = Math.max(rank, spec.minRank ?? 0);
+  // Promotion dress on the hand-dressed soldiers: pauldrons when Blooded or up-armoured, and
+  // Storied veterans and fully researched lines step up a grade of armour.
+  if (spec.folk && kind !== 'worker' && kind !== 'healer' && (rank > 0 || gear > 0)) {
+    const d = { ...spec.folk.dress };
+    if ((rank >= 1 || gear >= 1) && !d.fur) d.pauldrons = true;
+    if (rank >= 3 || gear >= 3) d.finish = d.finish === 'mail' || d.finish === 'plate' ? 'plate' : 'mail';
+    spec.folk = { ...spec.folk, dress: d };
   }
   const elite = /rider-(knight|crusader)/.test(spec.ride ?? '');
   const root = new Group();
@@ -204,35 +203,27 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   let rideActions: Record<string, AnimationAction> = {};
   let rideCur = '';
   const hover = spec.hover ?? 0;
-  let rigInst: Object3D | null = null;
-  if (spec.ride) {
+  let folkDress: ReturnType<typeof dressFolk> | null = null;
+  let poser: Poser | null = null;
+  {
     const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
-    if (spec.ride.includes('Horse')) {
-      // Coat: matte, less saturated, with a fine hair-like normal texture; smooth
-      // normals so the low-poly body reads as a rounded animal, not facets.
-      v.traverse((o) => {
-        const mesh = o as Mesh;
-        if (!mesh.isMesh) return;
-        if (!mesh.geometry.userData.smooth) {
-          const g = mergeVertices(mesh.geometry.clone().deleteAttribute('normal'), 1e-3);
-          g.computeVertexNormals();
-          g.userData.smooth = true;
-          mesh.geometry = g;
-        }
-        const m = (mesh.material as MeshStandardMaterial).clone();
-        const l = (m.color.r + m.color.g + m.color.b) / 3;
-        m.color.lerp(new Color(l, l, l), 0.35).multiplyScalar(l > 0.6 ? 0.72 : 0.85);
-        m.roughness = 0.62;
-        m.normalMap = pbrTex('plaster_n', false);
-        m.normalScale.set(0.4, 0.4);
-        mesh.material = m;
-      });
-    }
     if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, color, era);
     if (elite) adornRider(v.children[0].children[0], color);
-    if (spec.tools) rigInst = v.children[0].children[0];
-    if (spec.rigH) adornRank(v.children[0].children[0], rank, color, elite, spec.ride.includes('rider-'));
+    const rigScene = v.children[0].children[0];
+    if (spec.rigH || /rider-/.test(spec.ride)) adornRank(rigScene, rank, color, elite, spec.ride.includes('rider-'));
+    if (spec.folk) {
+      // The rig's own farming tool is one of ours now; hide it.
+      rigScene.traverse((o) => {
+        if ((o as Mesh).isMesh && /001/.test(((o as Mesh).material as Material).name)) o.visible = false;
+      });
+      rigScene.traverse((o) => {
+        if ((o as Mesh).isMesh) smoothByPosition((o as Mesh).geometry);
+      });
+      folkDress = dressFolk(rigScene, spec.folk.dress, color, variant * 5 + seedCounter++ % 5);
+      poser = makePoser(rigScene, spec.folk, color);
+    }
+    if (spec.visor) makeVisor(rigScene, color);
     if (spec.team || spec.rack) {
       v.traverse((o) => {
         const mesh = o as Mesh;
@@ -253,7 +244,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           m.color.set(color).multiplyScalar(0.85);
           mesh.material = m;
         } else if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
-        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12));
+        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12), spec.tint);
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
@@ -338,98 +329,6 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     }
   }
 
-  let mixer: AnimationMixer | null = null;
-  const actions = new Map<string, AnimationAction>();
-  let current: AnimationAction | null = null;
-  const tools: Partial<Record<Tool3, Object3D>> = {};
-  let shownTool: Tool3 = 'none';
-  if (spec.human) {
-    const hum = makeHuman(assets, spec.human.outfit, color, spec.scale);
-    if (!hum) return null;
-    const c = hum.root;
-    c.rotation.y = FACE_Z;
-    if (spec.ride) {
-      c.position.y = rideTop * (spec.seat ?? 0.6) - spec.scale * 0.2;
-      c.position.x = -0.04;
-    }
-    body.add(c);
-    const hold = (side: 'R' | 'L', prop?: Parameters<typeof makeProp>[0]) => {
-      if (!prop) return null;
-      const bone = hum.bone(side === 'R' ? 'hand_r' : 'hand_l');
-      if (!bone) return null;
-      const item = makeProp(prop, color);
-      const grip = new Group();
-      grip.add(item);
-      grip.position.set(0, 0.08, side === 'R' ? 0.02 : 0.02);
-      grip.rotation.x = GRIP_X;
-      if (prop === 'bow') grip.rotation.set(0, 0, 0);
-      bone.add(grip);
-      return grip;
-    };
-    hold('R', spec.human.right);
-    hold('L', spec.human.left);
-    if (kind === 'worker') {
-      for (const t of ['axe', 'pick', 'hammer', 'basket'] as Tool3[]) {
-        const item = hold(t === 'basket' ? 'L' : 'R', t === 'axe' ? 'axe_tool' : (t as 'pick'));
-        if (item) {
-          item.visible = false;
-          tools[t] = item;
-        }
-      }
-    }
-    mixer = new AnimationMixer(c);
-    height = Math.max(height, (spec.ride ? c.position.y : 0) + spec.scale);
-  }
-
-  if (rigInst && kind === 'worker') {
-    // Tools in the villager rig's hands. The rig is in metres like the props, and its bones
-    // carry the fit scale, so props need no extra scaling. Blender bones run along +Y, so the
-    // shaft (prop +Y) is turned across the palm (bone X) for a fist grip.
-    const right = rigInst.getObjectByName('handR') ?? rigInst.getObjectByName('woman_handR');
-    const left = rigInst.getObjectByName('handL') ?? rigInst.getObjectByName('woman_handL');
-    // The villager outfits are plain homespun: a team-coloured sash and neckerchief, painted
-    // in the shader from bind-pose (geometry) coordinates, mark the side.
-    const woman = !!rigInst.getObjectByName('woman_hips');
-    rigInst.traverse((o) => {
-      const mesh = o as Mesh;
-      if (!mesh.isMesh) return;
-      mesh.material = villagerCloth(mesh.material as MeshStandardMaterial, color, woman);
-    });
-    for (const t of ['axe', 'pick', 'hammer', 'basket'] as Tool3[]) {
-      const hand = t === 'basket' ? left : right;
-      if (!hand) continue;
-      const item = makeProp(t === 'axe' ? 'axe_tool' : (t as 'pick'), color);
-      const grip = new Group();
-      grip.add(item);
-      if (t === 'basket') grip.position.set(0, 0.1, 0);
-      else {
-        grip.rotation.set(0, 0, -Math.PI / 2);
-        grip.position.set(0, 0.07, 0.02);
-      }
-      grip.visible = false;
-      hand.add(grip);
-      tools[t] = grip;
-    }
-  }
-
-  const play = (name: string, once = false) => {
-    if (!mixer) return;
-    let a = actions.get(name);
-    if (!a) {
-      const clip = assets.clips.get(name);
-      if (!clip) return;
-      a = mixer.clipAction(clip);
-      if (once) {
-        a.setLoop(LoopOnce, 1);
-        a.clampWhenFinished = true;
-      }
-      actions.set(name, a);
-    }
-    if (a === current) return;
-    a.reset().play();
-    if (current) a.crossFadeFrom(current, 0.18, false);
-    current = a;
-  };
   const playRide = (name: string) => {
     if (name === rideCur) return;
     const a = rideActions[name] ?? rideActions.idle;
@@ -452,28 +351,26 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     root,
     body,
     height,
-    update(anim, dt, tool, carrying = false) {
+    update(anim, dt, tool, load = null) {
       const s = dt / 1000;
       if (!dead) {
-        if (kind === 'worker' && tool !== shownTool) {
-          if (tools[shownTool]) tools[shownTool]!.visible = false;
-          if (tools[tool]) tools[tool]!.visible = true;
-          shownTool = tool;
-        }
-        if (spec.human) play(spec.ride ? clipFor('ride', spec.grip, tool) : clipFor(anim, spec.grip, tool, carrying));
-        if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? 'attack' : anim === 'work' && rideActions.work ? 'work' : 'idle');
+        if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
         if (hover) body.position.y = Math.sin(performance.now() / 450 + offset * 3) * 0.04;
       }
-      if (first && mixer) {
-        mixer.update(offset);
+      if (first && rideMixer) {
+        rideMixer.update(offset);
         first = false;
       }
-      mixer?.update(s);
+      if (!dead) poser?.before();
       rideMixer?.update(s);
+      if (!dead) {
+        poser?.after(anim, tool, s);
+        if (kind === 'worker') folkDress?.setLoad(load);
+      }
     },
     die() {
+      if (!dead) poser?.before(); // hand the arms back to the fall
       dead = true;
-      if (spec.human && !spec.ride) play(clipFor('death', spec.grip, 'none'), true);
       const d = rideActions.die;
       if (d && rideMixer) {
         d.setLoop(LoopOnce, 1);
@@ -535,28 +432,4 @@ export function makeRubble(assets: Assets, size: number): Object3D | null {
   const r = assets.fitted('hex/destroyed', { footprint: size * 0.9 });
   if (r) reskin(r, 'building', 1, 'red', '#6a5a4a');
   return r;
-}
-
-/** Paints a team-coloured waist sash and neckerchief onto a villager rig's baked material. */
-function villagerCloth(src: MeshStandardMaterial, color: string, woman: boolean): MeshStandardMaterial {
-  const m = src.clone();
-  const team = new Color(color);
-  // Geometry-space bands (metres, standing on y = 0, centred on x = 0).
-  const sash = woman ? [0.98, 1.06, 0.2] : [0.96, 1.04, 0.19];
-  const kerchief = woman ? [1.36, 1.43, 0.13] : [1.44, 1.51, 0.13];
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTeamCloth = { value: team };
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBindPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBindPos = position;');
-    const band = (b: number[]) => `(step(${b[0].toFixed(3)}, vBindPos.y) * step(vBindPos.y, ${b[1].toFixed(3)}) * step(abs(vBindPos.x), ${b[2].toFixed(3)}))`;
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBindPos;\nuniform vec3 uTeamCloth;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float clothK = max(${band(sash)}, ${band(kerchief)});
-        float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = mix(diffuseColor.rgb, uTeamCloth * (0.45 + lum * 1.4), clothK);`);
-  };
-  m.customProgramCacheKey = () => `villager-cloth-${woman ? 1 : 0}`;
-  return m;
 }
