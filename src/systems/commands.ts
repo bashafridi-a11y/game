@@ -3,7 +3,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
 import { defOf, ejectAll, say, spawn, type EntityId, type GameState } from '../engine/state';
 import { canAfford, canPlace, pay } from '../engine/world';
-import { KINDS, STRIKE, unlocked } from '../entities/types';
+import { KINDS, STRIKE, hasRally, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { orderAttack, orderAttackMove, setPassive } from './combat';
 import { canGather, needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
@@ -162,7 +162,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'rally':
       for (const id of owned) {
         const pr = s.c.production[id];
-        if (pr) {
+        if (pr && hasRally(s.c.kind[id])) {
           pr.rallyX = cmd.x;
           pr.rallyY = cmd.y;
         }

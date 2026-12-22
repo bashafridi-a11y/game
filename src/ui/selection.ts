@@ -1,7 +1,7 @@
 import type { CommandQueue } from '../engine/commands';
 import { worldToScreen } from '../engine/iso';
 import type { EntityId, GameState } from '../engine/state';
-import { KINDS } from '../entities/types';
+import { hasRally, KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
 import { settings } from './settings';
 
@@ -237,7 +237,7 @@ export class SelectionController {
     const w = { x: wx, y: wy };
     if (!units.length) {
       // Buildings: set the rally point for new units.
-      const producers = own.filter((id) => this.s.c.production[id]);
+      const producers = own.filter((id) => this.s.c.production[id] && hasRally(this.s.c.kind[id]));
       if (producers.length) {
         this.cmds.push({ type: 'rally', player: this.player, ids: producers, x: w.x, y: w.y });
         this.marker = { x: w.x, y: w.y, age: 0 };

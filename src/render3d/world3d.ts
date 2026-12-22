@@ -40,11 +40,11 @@ import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, type EntityKind } from '../entities/types';
-import { maxHpFor, unitEra, unitLook } from '../engine/stats';
+import { maxHpFor, levelOf, unitEra, unitLook } from '../engine/stats';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import type { Camera } from '../render/camera';
-import type { ShotStyle } from '../render/effects';
+import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
 import { SoftFog } from '../render/fog';
 import { bakeGround, type Ground } from '../render/ground';
@@ -62,7 +62,7 @@ import { Scatter } from './scatter';
 import { Wildlife } from './wildlife';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
 import { groundY } from './height';
-import { makeBridges, makeFort, wallMask } from './fort3d';
+import { isFort, makeBridges, makeFort, wallMask } from './fort3d';
 import { AIR_ALT, makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
 type Interp = { prev: Map<EntityId, { x: number; y: number }>; alpha: number };
@@ -170,8 +170,9 @@ void main(){
   // Rich, warm, saturated look: classic hand-painted strategy-game palette.
   c.rgb = mix(vec3(l), c.rgb, 1.24);
   c.rgb *= vec3(1.05, 1.01, 0.9);
-  vec3 s = c.rgb;
-  c.rgb = s * s * (3.0 - 2.0 * s) * 0.35 + s * 0.65;
+  // The curve is only valid up to 1: beyond it turns negative, and hot orange would go green.
+  vec3 s = min(c.rgb, 1.0);
+  c.rgb = s * s * (3.0 - 2.0 * s) * 0.35 + c.rgb * 0.65;
   c.rgb *= mix(vec3(0.95, 0.98, 1.04), vec3(1.04, 1.0, 0.95), smoothstep(0.1, 0.7, l));
   vec2 d = vUv - 0.5;
   c.rgb *= 1.0 - dot(d, d) * 0.3;
@@ -444,24 +445,20 @@ export class Renderer3D {
       // Projectiles leave from the shooter (2D overlay, same timings as before).
       if (cb && (def.attack!.range >= 2 || def.heal)) {
         const age = s.tick - cb.lastShot + interp.alpha;
-        const dur = kind === 'siege' ? 12 : era >= 4 && kind !== 'capital' ? 3 : 6;
+        const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
           const sx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
           const sy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-          const style: ShotStyle = def.heal ? 'heal'
-            : kind === 'siegeship' ? (era <= 3 ? 'stone' : era >= 6 ? 'rocket' : 'shell')
-            : kind === 'warship' ? (era <= 3 ? 'arrow' : 'shell')
-            : kind === 'siege' ? (era <= 3 ? 'stone' : era >= 6 ? 'rocket' : 'shell')
-            : kind === 'tank' ? (era >= 7 ? 'beam' : 'shell')
-            : kind === 'aircraft' ? (era >= 7 ? 'beam' : 'bullet')
-            : kind === 'ranged' && era === 0 ? 'stone'
-            : kind === 'ranged' && era === 6 ? 'rocket'
-            : era >= 4 && kind !== 'capital' ? (era >= 7 ? 'beam' : 'bullet') : 'arrow';
+          const style = shotStyle(kind, era);
           const g0 = gy(sx, sy);
           const g1 = gy(cb.shotX, cb.shotY);
-          const h0 = def.naval ? 0.35 : g0 + (def.flying ? AIR_ALT : def.isBuilding ? (kind === 'tower' ? 2.0 : 1.1) : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
-          const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
+          const h0 = def.naval ? 0.35 : g0 + (def.flying ? AIR_ALT : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
+          const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
           shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: g1 + 0.3, t: age / dur, arc, style });
+          for (let k = 0; k < (cb.extra?.length ?? 0); k += 2) {
+            const [ex, ey] = [cb.extra![k], cb.extra![k + 1]];
+            shots3.push({ x0: sx, y0: sy, h0, x1: ex, y1: ey, h1: gy(ex, ey) + 0.3, t: age / dur, arc, style });
+          }
           // Muzzle flash as a gun fires; impact effects once, when the shot lands.
           const key = `${id}:${cb.lastShot}`;
           if (age < 1 && (style === 'bullet' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
@@ -471,11 +468,16 @@ export class Renderer3D {
           }
           if (age >= dur - 1 && !this.impacts.has(key)) {
             this.impacts.add(key);
-            if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' ? 0.8 : 0.55, g1);
+            if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' || kind === 'bombard' ? 0.8 : 0.55, g1);
             else if (style === 'stone') {
               this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 8, 1.2);
               this.fx3.emit('debris', cb.shotX, g1 + 0.1, cb.shotY, 8, 0.6);
             } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 2, 0.4);
+            else if (style === 'flame') {
+              this.fx3.emit('fire', cb.shotX, g1 + 0.1, cb.shotY, 14, 2.2);
+              this.fx3.emit('smoke', cb.shotX, g1 + 0.3, cb.shotY, 1, 0.5);
+              this.fx3.light(cb.shotX, g1 + 0.6, cb.shotY, 0.4, 12);
+            } else if (style === 'plasma') this.fx3.emit('plasma', cb.shotX, g1 + 0.1, cb.shotY, 14, 2);
             else if (style === 'heal') this.fx3.emit('heal', cb.shotX, g1 + 0.2, cb.shotY, 6);
             else if (style === 'beam') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 5, 0.6);
           }
@@ -486,13 +488,14 @@ export class Renderer3D {
         const style = eraStyle(era);
         const team = teamOf(owner.color);
         const variant = Math.floor(hash2(id, 5, 5) * 7);
-        const fort = kind === 'wall' || kind === 'gate' || kind === 'tower';
-        const mask = fort && kind !== 'tower' ? wallMask(s.map, pos.x, pos.y, (o) => s.c.owner[o] === s.c.owner[id] && (s.c.kind[o] === 'wall' || s.c.kind[o] === 'gate' || s.c.kind[o] === 'tower')) : 0;
-        const key = fort ? `f|${kind}|${era}|${team}|${mask}` : models ? `m|${kind}|${era}|${team}|${variant}` : `b|${kind}|${style}|${owner.color}`;
+        const fort = isFort(kind);
+        const level = levelOf(s, id);
+        const mask = kind === 'wall' || kind === 'gate' ? wallMask(s.map, pos.x, pos.y, (o) => s.c.owner[o] === s.c.owner[id] && isFort(s.c.kind[o])) : 0;
+        const key = fort ? `f|${kind}|${era}|${team}|${mask}|${level}` : models ? `m|${kind}|${era}|${team}|${variant}` : `b|${kind}|${style}|${owner.color}`;
         let e = this.ents.get(id);
         if (!e || e.key !== key) {
           if (e) this.scene.remove(e.obj);
-          const mb = fort ? makeFort(kind, era, team, mask, id) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant) : null;
+          const mb = fort ? makeFort(kind, era, team, mask, id, level) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant) : null;
           if (mb) {
             e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
             e.mb = mb;
@@ -522,6 +525,13 @@ export class Renderer3D {
           if (e.mb.scaffold) e.mb.scaffold.visible = cons !== undefined && cons < 0.95;
         } else e.obj.children[0].scale.y = cons !== undefined ? 0.12 + 0.88 * cons : 1;
         e.ring.visible = sel;
+        if (e.mb?.turret && cb && cb.lastShot > 0) {
+          // Swing the weapon round to its last target.
+          const want = Math.atan2(-(cb.shotY - cz), cb.shotX - cx);
+          const turn = want - e.mb.turret.rotation.y;
+          e.mb.turret.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dtMs / 70);
+        }
+        if (e.mb?.flame !== undefined && cons === undefined && Math.random() < dt * 14) this.fx3.emit(era >= 7 ? 'plasma' : 'fire', cx, by + e.mb.flame, cz, 1, 1.4);
         const top = e.height * k + by;
         if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') {
           // Burning: flames licking over the roof, a column of black smoke, a flickering glow.
@@ -723,8 +733,8 @@ export class Renderer3D {
       const key = `${models}|${g.kind}|${owner.era}|${owner.color}`;
       if (!this.ghost || this.ghost.key !== key) {
         if (this.ghost) this.scene.remove(this.ghost.obj);
-        const fortKind = g.kind === 'wall' || g.kind === 'gate' || g.kind === 'tower';
-        const mb = fortKind ? makeFort(g.kind, owner.era, teamOf(owner.color), g.kind === 'wall' ? 0b00010001 : 0b00010001, 0) : models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0) : null;
+        const fortKind = isFort(g.kind);
+        const mb = fortKind ? makeFort(g.kind, owner.era, teamOf(owner.color), 0b00010001, 0) : models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0) : null;
         let obj: Object3D;
         if (mb) {
           obj = mb.root;

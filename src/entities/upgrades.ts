@@ -98,7 +98,7 @@ export function rankForXp(xp: number): number {
 
 /** Kinds that gain experience: every fighting unit except workers. */
 export function earnsXp(kind: EntityKind): boolean {
-  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && !['dock', 'capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo'].includes(kind);
+  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && !['dock', 'capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo', 'wall', 'gate', 'tower', 'repeater', 'bombard', 'firetower', 'castle'].includes(kind);
 }
 
 // ---------------------------------------------------------------- Morale

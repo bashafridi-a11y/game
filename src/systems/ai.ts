@@ -1,8 +1,9 @@
 import type { Command } from '../engine/commands';
 import { ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { RESOURCE_NAME } from '../engine/resources';
-import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName } from '../engine/state';
+import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
+import { TOWER_KINDS, isStronghold, isTower } from '../entities/defences';
 import { ERAS } from '../entities/eras';
 import { ARMY_KINDS, COUNTERS, KINDS, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
@@ -10,7 +11,7 @@ import { blockReason, costOf, itemCost } from './production';
 import { isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
 import { applyCommand } from './commands';
 import { difficulty } from '../entities/difficulty';
-import { cooldownTicks, damageFor, maxHpFor, rangeFor } from '../engine/stats';
+import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor } from '../engine/stats';
 import { navyThink } from './aiNavy';
 
 /**
@@ -455,13 +456,16 @@ function think(s: GameState, p: number): void {
 
   // --- Defences: towers on the approaches, then a wall with a gate across the enemy's road.
   const [ex, ey] = enemyDir(s, p, home);
-  const towers = mine(s, p, 'tower');
+  const towers = mine(s, p).filter((id) => isTower(s.c.kind[id]));
   const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
-  if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => s.c.kind[id] === 'tower') && res.stone >= 160) {
+  if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
     const ang = [0, 0.8, -0.8, Math.PI][towers.length] ?? 0;
     const dx = ex * Math.cos(ang) - ey * Math.sin(ang);
     const dy = ex * Math.sin(ang) + ey * Math.cos(ang);
-    build('tower', [home[0] + dx * 8, home[1] + dy * 8], 0, 4);
+    // One of each type in turn; a plain tower while the next type is locked or too dear.
+    const next = TOWER_KINDS[towers.length % TOWER_KINDS.length];
+    const kind = unlocked(next, pl.era) && canAfford(res, costOf(next, pl.faction)) ? next : 'tower';
+    build(kind, [home[0] + dx * 8, home[1] + dy * 8], 0, 4);
   }
   if (!ai.walled && pl.era >= 2 && workers.length >= 14 && res.stone >= 150 && res.wood >= 100) {
     let gx = Math.floor(home[0] + ex * 11);
@@ -489,6 +493,21 @@ function think(s: GameState, p: number): void {
   // Save up for the next era once a small guard exists (unless under attack).
   const nextEra = ERAS[pl.era + 1];
   const saving = !!nextEra && army.length >= Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize)) && workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack);
+
+  // --- Strongholds, out of spare stone only (Easy sticks to plain towers): one
+  // castle on the enemy's side of town, then raise the works a level at a time.
+  if (lv.research !== 'refits' && !saving && workers.length >= 14) {
+    const spare = (c: Partial<Resources>) => res.wood - (c.wood ?? 0) >= 100 && res.gold - (c.gold ?? 0) >= 50 && res.stone - (c.stone ?? 0) >= 50;
+    if (unlocked('castle', pl.era) && !mine(s, p, 'castle').length && !sites.some((id) => isStronghold(s.c.kind[id]))) {
+      if (spare(costOf('castle', pl.faction))) build('castle', [home[0] + ex * 7, home[1] + ey * 7], 0, 9);
+    } else {
+      const works = mine(s, p).filter((id) => isStronghold(s.c.kind[id]) && s.c.construction[id] === undefined);
+      if (!works.some((id) => s.c.production[id]?.queue.includes('fortify'))) {
+        const pick = works.find((id) => !blockReason(s, id, 'fortify') && spare(itemCost(s, id, 'fortify')!));
+        if (pick !== undefined) issue(s, { type: 'train', player: p, ids: [pick], item: 'fortify' });
+      }
+    }
+  }
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
     if (k === 'factory') return ['tank'];
@@ -697,8 +716,10 @@ function think(s: GameState, p: number): void {
     const left = powerOf(s, ai.wave);
     const c = s.c.position[ai.wave[0]];
     const nearFoes = s.entities.filter((id) => s.c.owner[id] !== p && !KINDS[s.c.kind[id]].isBuilding && s.c.kind[id] !== 'worker' && s.c.position[id] && Math.hypot(s.c.position[id].x - c.x, s.c.position[id].y - c.y) < 9 && s.c.inside[id] === undefined);
-    // Towers and the capital shoot too.
-    const forts = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].isBuilding && KINDS[s.c.kind[id]].attack && distToEntity(s, c.x, c.y, id) < 9).length;
+    // Towers, castles and the capital shoot too.
+    const forts = s.entities
+      .filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].isBuilding && KINDS[s.c.kind[id]].attack && s.c.construction[id] === undefined && distToEntity(s, c.x, c.y, id) < 9)
+      .reduce((sum, id) => sum + (s.c.kind[id] === 'castle' ? 3 : 1) * levelOf(s, id), 0);
     const foePower = powerOf(s, nearFoes) + forts * 12;
     if (lv.retreatAt && left < ai.wavePower * lv.retreatAt && foePower > left * 1.1) {
       issue(s, { type: 'move', player: p, ids: ai.wave, x: home[0] + ex * 4, y: home[1] + ey * 4 });

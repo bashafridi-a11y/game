@@ -3,11 +3,12 @@ import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { garrisonOf, populationOf, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, distToEntity } from '../engine/world';
 import { canShelter } from '../systems/commands';
+import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, describeLevel, isStronghold } from '../entities/defences';
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
-import { KINDS, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { KINDS, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
-import { abilityOf, armourFor, damageFor, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
+import { abilityOf, armourFor, damageFor, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
@@ -37,11 +38,19 @@ const BUILDS: [EntityKind, number, string][] = [
   ['factory', 4, 'builds armoured vehicles'],
   ['airfield', 5, 'builds aircraft'],
   ['silo', 6, 'charges and launches area strikes'],
-  ['tower', 7, 'shoots raiders; shelter up to 5 inside for more arrows'],
-  ['wall', 8, 'click the start, then the end of a line; blocks enemies'],
-  ['gate', 9, 'a door in your wall: lets your own units through'],
   ['dock', 10, 'on the shore: fishing boats, warships and transports; drop-off for food'],
 ];
+/** The Defences page of the worker's build menu. Walls and gates keep their keys on the main page too. */
+const DEFENCES: [EntityKind, number, string][] = [
+  ['tower', 7, 'all-round: good reach, sees far, hits aircraft'],
+  ['repeater', 0, 'a stream of quick shots: cuts down foot soldiers and aircraft; weak against vehicles and siege'],
+  ['bombard', 1, 'one heavy blast, longest reach: smashes groups, siege, vehicles and ships; cannot hit aircraft or anything right beside it'],
+  ['firetower', 2, 'a wash of fire up close: burns whole groups of foot soldiers and riders; short reach'],
+  ['castle', 3, 'the strongest building: a volley at several enemies at once, shelters 15, houses 10, trains elite troops'],
+  ['wall', 8, 'click the start, then the end of a line; blocks enemies'],
+  ['gate', 9, 'a door in your wall: lets your own units through'],
+];
+const DEFENCES_SLOT = 7;
 const RES_NAME: Record<number, [string, string]> = {
   [ResourceKind.Tree]: ['Forest', 'Wood'],
   [ResourceKind.Berries]: ['Berry Bush', 'Food'],
@@ -60,6 +69,8 @@ interface Action {
   cost?: Partial<Resources>;
   hint: string;
   enabled: boolean;
+  /** Works from its key only: no button (walls and gates on the main build page). */
+  hidden?: boolean;
   icon?: HTMLCanvasElement;
   run: () => void;
 }
@@ -120,6 +131,8 @@ export class Hud {
   /** Armory page for the selected military building: index into its lines, -1 = training page. */
   private armory = -1;
   private armoryFor = 0;
+  /** Is the worker's build menu on its Defences page? */
+  private defences = false;
   /** Starts attack-move targeting (wired by main). */
   onAttackMove: (() => void) | null = null;
   /** Unit panel filter: keep only (or with remove, drop) one kind from the selection. */
@@ -201,11 +214,12 @@ export class Hud {
     this.updateFeed(s);
     const sel = selected.filter((id) => s.c.kind[id] !== undefined);
     const actions = this.buildActions(s, sel);
-    const actionKey = actions.map((a) => `${a.label}:${a.key}:${a.enabled}`).join('|') + `|${this.placement.kind}`;
+    const shown = actions.filter((a) => !a.hidden);
+    const actionKey = shown.map((a) => `${a.label}:${a.key}:${a.enabled}`).join('|') + `|${this.placement.kind}`;
     this.current = actions;
     if (actionKey !== this.lastActionKey) {
       this.lastActionKey = actionKey;
-      this.renderActions(actions);
+      this.renderActions(shown);
     }
     const statusKey = sel.length
       ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
@@ -227,6 +241,7 @@ export class Hud {
     const out: Action[] = [];
     const train = (b: EntityId, item: ProductionItem, key: string): Action => {
       if (isResearch(item)) return this.research(s, b, item, key);
+      if (item === 'fortify') return this.fortify(s, own.filter((id) => KINDS[s.c.kind[id]].trains?.includes('fortify')));
       const next = ERAS[pl.era + 1];
       const cost = itemCost(s, b, item) ?? {};
       const reason = blockReason(s, b, item);
@@ -256,6 +271,7 @@ export class Hud {
     if (first !== this.armoryFor) {
       this.armoryFor = first;
       this.armory = -1;
+      this.defences = false;
     }
     if (this.armory >= lines.length) this.armory = -1;
     if (this.armory >= 0 && own.length === 1) {
@@ -280,7 +296,7 @@ export class Hud {
     }
     if (def.trains) {
       def.trains
-        .filter((item) => item === 'advance' || item === 'strike' || unlocked(item as EntityKind, pl.era + 1))
+        .filter((item) => !isUnitItem(item) || unlocked(item, pl.era + 1))
         .forEach((item, i) => out.push(train(first, item, slotKey(i))));
       if (kind === 'silo') {
         const ready = s.c.production[first]?.ready ?? 0;
@@ -308,13 +324,12 @@ export class Hud {
         out.push({ key: keyOf('cancel'), tag: 'cancel', label: 'Cancel last', hint: 'Cancel the last queued item (full refund)', enabled: true, run: () => this.cmds.push({ type: 'cancel', player: this.player, ids: [first] }) });
     }
     if (own.some((id) => s.c.kind[id] === 'worker')) {
-      for (const [k, slot, what] of BUILDS) {
-        const key = slotKey(slot);
-        if (!unlocked(k, pl.era)) continue;
+      const add = ([k, slot, what]: [EntityKind, number, string], hidden = false) => {
+        if (!unlocked(k, pl.era)) return;
         const name = displayName(k, pl.era, pl.faction);
         const cost = costOf(k, pl.faction);
         out.push({
-          key,
+          key: slotKey(slot),
           tag: k,
           label: name,
           cost,
@@ -322,8 +337,27 @@ export class Hud {
           enabled: canAfford(pl.resources, cost),
           icon: portrait(k, pl.era, pl.faction, pl.color, 30),
           run: () => this.placement.start(k),
+          hidden,
         });
+      };
+      if (this.defences) {
+        this.actionsTitle.textContent = 'Defences';
+        for (const d of DEFENCES) add(d);
+        out.push({ key: keyOf('upgrades'), tag: 'back', label: '◂ Back', hint: 'Back to the other buildings', enabled: true, run: () => this.openDefences(false) });
+        return out;
       }
+      for (const d of BUILDS) add(d);
+      const lead = DEFENCES.find(([k]) => unlocked(k, pl.era))![0];
+      out.push({
+        key: slotKey(DEFENCES_SLOT),
+        tag: 'defences',
+        label: 'Defences ▸',
+        hint: `Towers, walls${unlocked('castle', pl.era) ? ', gates and castles' : ' and gates'}`,
+        enabled: true,
+        icon: portrait(lead, pl.era, pl.faction, pl.color, 30),
+        run: () => this.openDefences(true),
+      });
+      for (const d of DEFENCES) if (d[0] === 'wall' || d[0] === 'gate') add(d, true);
     }
     // Shelter: let everyone out of a building, or send units into the nearest one with room.
     const holding = own.filter((id) => KINDS[s.c.kind[id]].garrison && garrisonOf(s, id).length);
@@ -336,7 +370,7 @@ export class Hud {
         key: keyOf('shelter'),
         tag: 'shelter',
         label: 'Shelter',
-        hint: 'Go inside the nearest tower or capital with room (right-click one to pick). Sheltering units mend and add firepower.',
+        hint: 'Go inside the nearest tower, castle or capital with room (right-click one to pick). Sheltering units mend and add firepower.',
         enabled: spots.length > 0,
         run: () => {
           const p0 = s.c.position[shelterers[0]];
@@ -362,6 +396,36 @@ export class Hud {
     if (own.some((id) => KINDS[s.c.kind[id]].speed > 0))
       out.push({ key: keyOf('stop'), tag: 'stop', label: 'Stop', hint: 'Stop current orders', enabled: true, run: () => this.cmds.push({ type: 'stop', player: this.player, ids: own }) });
     return out;
+  }
+
+  private openDefences(on: boolean): void {
+    this.defences = on;
+    this.lastActionKey = '';
+  }
+
+  /** Raise the selected towers and castles a level (each pays its own way). */
+  private fortify(s: GameState, ids: EntityId[]): Action {
+    const pl = s.players[this.player];
+    const ready = ids.filter((id) => !blockReason(s, id, 'fortify'));
+    const id = ready[0] ?? ids.find((b) => levelOf(s, b) < MAX_DEFENCE_LEVEL) ?? ids[0];
+    const kind = s.c.kind[id];
+    const next = levelOf(s, id) + 1;
+    const key = keyOf('upgrades');
+    const icon = techIcon('refit', 0);
+    if (next > MAX_DEFENCE_LEVEL) return { key, tag: 'fortify', label: 'Top level', hint: `${displayName(kind, pl.era, pl.faction)}: fully upgraded (${describeLevel(kind, MAX_DEFENCE_LEVEL)})`, enabled: false, icon, run: () => {} };
+    const cost = itemCost(s, id, 'fortify')!;
+    const reason = blockReason(s, id, 'fortify');
+    const name = DEFENCE_LEVELS[next - 1].name;
+    return {
+      key,
+      tag: 'fortify',
+      label: ids.length > 1 ? `Upgrade all (${ready.length})` : `Upgrade to ${name}`,
+      cost,
+      hint: `Raise ${displayName(kind, pl.era, pl.faction)} to level ${name}: ${describeLevel(kind, next)} · ${costText(cost)}${ids.length > 1 ? ' for this one' : ''} · ${Math.round(itemTime('fortify', pl.faction, next, kind))}s. It keeps shooting meanwhile.${reason ? ` (${reason})` : ''}`,
+      enabled: !reason,
+      icon,
+      run: () => this.cmds.push({ type: 'train', player: this.player, ids: ready, item: 'fortify' }),
+    };
   }
 
   /** A research button: a stat upgrade level or a line refit. */
@@ -445,7 +509,7 @@ export class Hud {
       frame.append(img);
       this.status.append(frame);
       const vet = s.c.vet[id];
-      const head = el('div', 'status-name', vet?.rank ? `${name} · ${RANKS[vet.rank].name}` : name);
+      const head = el('div', 'status-name', vet?.rank ? `${name} · ${RANKS[vet.rank].name}` : isStronghold(kind) ? `${name} · Level ${DEFENCE_LEVELS[levelOf(s, id) - 1].name}` : name);
       const sub = el('div', 'status-sub', `${owner.name} · ${factionOf(owner.faction).name}`);
       sub.style.color = owner.color;
       const bar = el('div', 'hp-bar');
@@ -455,6 +519,10 @@ export class Hud {
       const bits = [`HP ${hp} / ${max}`];
       if (def.heal) bits.push(`Heals ${def.heal}/s`);
       else if (def.attack) bits.push(`Attack ${damageFor(s, id).toFixed(1).replace(/\.0$/, '')}`, `Range ${rangeFor(s, id)}`);
+      const lvl = levelOf(s, id);
+      if ((def.shots?.[lvl - 1] ?? 1) > 1) bits.push(`${def.shots![lvl - 1]} shots at once`);
+      if (def.splash) bits.push(`Blast ${def.splash[lvl - 1]}`);
+      if (def.minRange) bits.push(`Not closer than ${def.minRange}`);
       const arm = armourFor(s, id);
       if (arm > 0) bits.push(`Armour ${Math.round(arm * 100)}%`);
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
@@ -498,11 +566,11 @@ export class Hud {
       if (pr && pr.queue.length) {
         const item = pr.queue[0];
         const total = frontTime(s, id);
-        const label = item === 'advance' ? `Advancing to ${ERAS[owner.era + 1]?.name}` : item === 'strike' ? 'Charging strike' : `${isResearch(item) ? 'Researching' : 'Training'} ${this.itemName(owner, item)}`;
+        const label = item === 'advance' ? `Advancing to ${ERAS[owner.era + 1]?.name}` : item === 'strike' ? 'Charging strike' : item === 'fortify' ? `Raising to level ${DEFENCE_LEVELS[levelOf(s, id)].name}` : `${isResearch(item) ? 'Researching' : 'Training'} ${this.itemName(owner, item)}`;
         const pop = populationOf(s, owner.id);
-        const housed = item !== 'advance' && item !== 'strike' && !isResearch(item) && pop.current >= pop.max;
+        const housed = isUnitItem(item) && pop.current >= pop.max;
         this.status.append(this.progress(housed ? `${label} (need more houses)` : label, pr.progress / total));
-        if (pr.queue.length > 1) this.status.append(el('div', 'status-coords', `Queued: ${pr.queue.slice(1).map((q) => (q === 'advance' ? 'Advance' : q === 'strike' ? 'Strike' : this.itemName(owner, q))).join(', ')}`));
+        if (pr.queue.length > 1) this.status.append(el('div', 'status-coords', `Queued: ${pr.queue.slice(1).map((q) => (q === 'advance' ? 'Advance' : q === 'strike' ? 'Strike' : q === 'fortify' ? 'Upgrade' : this.itemName(owner, q))).join(', ')}`));
       }
       return;
     }

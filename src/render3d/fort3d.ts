@@ -1,25 +1,22 @@
 import {
   BoxGeometry,
   BufferGeometry,
-  Color,
   ConeGeometry,
   CylinderGeometry,
   Euler,
   Group,
-  Matrix4,
-  Mesh,
-  MeshStandardMaterial,
   Quaternion,
   Vector3,
-  type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Terrain, idx, inBounds, type TileMap } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import { eraStyle } from '../entities/eras';
+import { isStronghold } from '../entities/defences';
 import type { EntityKind } from '../entities/types';
 import type { Team } from './catalog';
-import { realSurface, surfaceSet } from './pbr';
+import { CONCRETE, DARK, Kit, METAL, STONE, STONE_DARK, WOOD, WOOD_DARK } from './fortKit';
+import { castle, dressTower, specialTower } from './castle3d';
 import { HSTEP } from './height';
 
 /**
@@ -35,52 +32,6 @@ import { HSTEP } from './height';
 
 /** Neighbour directions, bit k of a wall mask (E, SE, S, SW, W, NW, N, NE in tile x/y). */
 export const DIRS8: Array<[number, number]> = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-
-const WOOD = '#7a5232';
-const WOOD_DARK = '#5a3a22';
-const STONE = '#8f8b82';
-const STONE_DARK = '#6f6b64';
-const CONCRETE = '#bdb8ad';
-const DARK = '#141414';
-const METAL = '#3a3d40';
-
-class Kit {
-  private parts = new Map<string, BufferGeometry[]>();
-  add(geo: BufferGeometry, color: string, pos: Vector3, rot = new Euler(), scale = new Vector3(1, 1, 1)): void {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    g.deleteAttribute('uv');
-    g.applyMatrix4(new Matrix4().compose(pos, new Quaternion().setFromEuler(rot), scale));
-    let l = this.parts.get(color);
-    if (!l) this.parts.set(color, (l = []));
-    l.push(g);
-  }
-  box(color: string, x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0): void {
-    this.add(new BoxGeometry(w, h, d), color, new Vector3(x, y + h / 2, z), new Euler(0, yaw, 0));
-  }
-  build(era: number, team: Team, teamColor: string, glow?: string): Group {
-    const g = new Group();
-    const set = surfaceSet(eraStyle(era), team);
-    for (const [color, list] of this.parts) {
-      const geo = mergeGeometries(list, false)!;
-      geo.computeVertexNormals();
-      let mat: Material;
-      if (color === 'glow') mat = new MeshStandardMaterial({ color: glow ?? teamColor, emissive: new Color(glow ?? teamColor), emissiveIntensity: 2.2 });
-      else mat = realSurface(baseMat(color === 'team' ? teamColor : color), 'building', set, teamColor);
-      const mesh = new Mesh(geo, mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      g.add(mesh);
-    }
-    return g;
-  }
-}
-
-const baseCache = new Map<string, MeshStandardMaterial>();
-function baseMat(color: string): MeshStandardMaterial {
-  let m = baseCache.get(color);
-  if (!m) baseCache.set(color, (m = new MeshStandardMaterial({ color, roughness: 0.9 })));
-  return m;
-}
 
 const LOG = new CylinderGeometry(0.05, 0.055, 1, 6);
 const TIP = new ConeGeometry(0.05, 0.14, 6);
@@ -306,35 +257,67 @@ export interface FortModel {
   model: Group;
   scaffold: null;
   height: number;
+  /** Height shots leave from. */
+  muzzle: number;
+  /** A weapon that turns to face its target (rest pose faces +X). */
+  turret?: Group;
+  /** Height of an open flame on top (fire towers, braziers). */
+  flame?: number;
 }
 
-/** Model for a wall, gate or tower. `mask` holds connected neighbours (see DIRS8). */
-export function makeFort(kind: EntityKind, era: number, team: Team, mask: number, seed: number): FortModel {
+/** Kinds drawn by makeFort. */
+export function isFort(kind: EntityKind): boolean {
+  return kind === 'wall' || kind === 'gate' || isStronghold(kind);
+}
+
+/** Model for a wall, gate, tower or castle. `mask` holds connected neighbours (see DIRS8), `level` is 1..3. */
+export function makeFort(kind: EntityKind, era: number, team: Team, mask: number, seed: number, level = 1): FortModel {
   const k = new Kit();
+  const w = new Kit();
   let height = 1.1;
+  let muzzle = 1;
+  let mount = 0;
+  let flame: number | undefined;
   if (kind === 'wall') wall(k, era, mask, seed);
   else if (kind === 'gate') {
     gate(k, era, mask);
     height = 1.5;
-  } else height = tower(k, era);
+  } else if (kind === 'castle') ({ height, muzzle, mount = 0 } = castle(k, w, era, level));
+  else {
+    const top = dressTower(k, eraStyle(era), level);
+    if (kind === 'tower') {
+      height = tower(k, era);
+      muzzle = height * 0.72;
+      if (level >= 3 && era <= 4) k.ball('gold', 0, height + 0.02, 0, 0.07);
+    } else ({ height, muzzle, mount = 0, flame } = specialTower(k, w, kind, era, level));
+    height += top;
+    muzzle += top;
+    mount += top;
+    if (flame !== undefined) flame += top;
+  }
   const teamColor = team === 'blue' ? '#3f6fb0' : '#b0402f';
-  const model = k.build(era, team, teamColor);
   const root = new Group();
   const rise = new Group();
-  rise.add(model);
+  rise.add(k.build(era, team, teamColor));
+  let turret: Group | undefined;
+  if (!w.empty) {
+    turret = w.build(era, team, teamColor);
+    turret.position.y = mount;
+    rise.add(turret);
+  }
   root.add(rise);
-  return { root, model: rise, scaffold: null, height };
+  return { root, model: rise, scaffold: null, height, muzzle, turret, flame };
 }
 
 /** Which neighbouring tiles hold a connecting fortification (same owner). */
-export function wallMask(m: TileMap, x: number, y: number, isFort: (occupant: number) => boolean): number {
+export function wallMask(m: TileMap, x: number, y: number, joins: (occupant: number) => boolean): number {
   let mask = 0;
   DIRS8.forEach(([dx, dy], b) => {
     const nx = x + dx;
     const ny = y + dy;
     if (!inBounds(m, nx, ny)) return;
     const o = m.occupant[idx(m, nx, ny)];
-    if (o && isFort(o)) mask |= 1 << b;
+    if (o && joins(o)) mask |= 1 << b;
   });
   // A diagonal link is redundant when both orthogonal neighbours already join it.
   for (let b = 1; b < 8; b += 2) {
