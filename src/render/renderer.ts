@@ -1,3 +1,4 @@
+import { drawAttackLines, type AttackLines } from './attackLines';
 import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
@@ -131,6 +132,7 @@ export class Renderer {
       box: { x0: number; y0: number; x1: number; y1: number } | null;
       marker: { x: number; y: number; age: number } | null;
       rally?: RallyFlag[];
+      attacks?: { lines: AttackLines[]; age: number };
       ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
     },
     vis: { fog: Uint8Array | null; canSee: (id: EntityId) => boolean },
@@ -400,6 +402,7 @@ export class Renderer {
       this.fog.draw(b, left, top, bw, bh);
     }
 
+    if (overlay.attacks?.lines.length) drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time);
 
     // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.

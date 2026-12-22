@@ -47,6 +47,7 @@ import { ERAS, eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, type EntityKind } from '../entities/types';
 import { maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
+import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import type { Camera } from '../render/camera';
 import type { ShotStyle } from '../render/effects';
@@ -77,6 +78,7 @@ type OverlayState = {
   box: { x0: number; y0: number; x1: number; y1: number } | null;
   marker: { x: number; y: number; age: number } | null;
   rally?: RallyFlag[];
+  attacks?: { lines: AttackLines[]; age: number };
   ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; line?: Array<[number, number, boolean]> } | null;
 };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
@@ -1011,6 +1013,9 @@ export class Renderer3D {
       this.fog.update(m, vis.fog, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
       this.fog.draw(b, left, top, bw, bh);
     }
+
+    if (overlay.attacks?.lines.length)
+      drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time, (x, y, flying) => (groundY(m, x, y) + (flying ? AIR_ALT : 0)) * HEIGHT_PX);
 
     for (const d of bars) {
       const bx = Math.round(d.x - left - d.w / 2);
