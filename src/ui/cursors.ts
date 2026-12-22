@@ -16,6 +16,8 @@ export type CursorTool = ToolGlyph;
 
 /** Cursor size in CSS px: a little over a normal arrow, so it never hides its target. */
 const SIZE = 24;
+/** Image pixels per CSS px. */
+const DENSITY = 4;
 
 /** Where the click lands on each icon (its working edge). */
 const HOTSPOT: Record<CursorTool, [number, number]> = {
@@ -30,8 +32,9 @@ export function cursorCss(tool: CursorTool): string {
   if (!css) {
     const url = (scale: number) => `url("${cursorCanvas(tool, SIZE * scale).toDataURL('image/png')}")`;
     const tail = `${HOTSPOT[tool].join(' ')}, pointer`;
-    // Retina screens get a double-density image; older WebKit only knows the prefixed form.
-    const set = `image-set(${url(1)} 1x, ${url(2)} 2x) ${tail}`;
+    // One dense image, still SIZE px on screen: it covers Retina, and leaves detail to spare when
+    // macOS is set to enlarge the pointer. Older WebKit only knows the prefixed form.
+    const set = `image-set(${url(DENSITY)} ${DENSITY}x) ${tail}`;
     css = [set, `-webkit-${set}`].find((v) => CSS.supports('cursor', v)) ?? `${url(1)} ${tail}`;
     cache.set(tool, css);
   }
