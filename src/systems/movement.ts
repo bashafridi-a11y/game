@@ -272,7 +272,7 @@ function separate(s: GameState): void {
           let dx = pb.x - pa.x;
           let dy = pb.y - pa.y;
           let d = Math.hypot(dx, dy);
-          if (d >= minD) continue;
+          if (d >= minD - SLACK) continue;
           if (d < 1e-4) {
             // Deterministic tie-break for stacked units.
             dx = ((a * 7 + b * 13) % 5) - 2 || 1;
@@ -280,7 +280,7 @@ function separate(s: GameState): void {
             d = Math.hypot(dx, dy);
           }
           // Moving units yield less than idle ones so groups flow through.
-          const push = (minD - d) * 0.5;
+          const push = (minD - SLACK - d) * 0.5;
           const ma = s.c.mover[a] ? 0.35 : 0.65;
           const mb = s.c.mover[b] ? 0.35 : 0.65;
           nudge(s, a, (-dx / d) * push * ma, (-dy / d) * push * ma);
@@ -291,8 +291,26 @@ function separate(s: GameState): void {
   }
 }
 
+/** Overlap (tiles) two units put up with before they push: stops a settled crowd from trembling. */
+const SLACK = 0.03;
+
 function nudge(s: GameState, id: EntityId, dx: number, dy: number): void {
   const p = s.c.position[id];
+  const path = s.c.mover[id]?.path;
+  if (path?.length && !s.c.combat[id]?.target) {
+    // A unit on the march is shouldered aside, not shoved back the way it came. (One closing on an
+    // enemy does give way, or it would press in, be pushed out of reach and step in again.)
+    const hx = path[0] - p.x;
+    const hy = path[1] - p.y;
+    const h = Math.hypot(hx, hy);
+    if (h > 0.05) {
+      const back = (dx * hx + dy * hy) / h;
+      if (back < 0) {
+        dx -= (hx / h) * back;
+        dy -= (hy / h) * back;
+      }
+    }
+  }
   const nx = p.x + dx;
   const ny = p.y + dy;
   if (passFor(s, id)(Math.floor(nx), Math.floor(ny))) {

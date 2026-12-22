@@ -2,6 +2,7 @@ import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGe
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import type { Assets } from './assets';
+import { gaitFor, makeGait, type GaitRig } from './gait';
 import { buildingSpec, unitSpec, type Team } from './catalog';
 import { adornRank, adornRider, dressHorse, upArmour } from './gear';
 import { dressFolk, makePoser, makeVisor, type Load, type Poser } from './folk';
@@ -31,7 +32,7 @@ export interface ModelUnit {
   root: Group;
   body: Group;
   height: number;
-  update: (anim: Anim3, dt: number, tool: Tool3, load?: Load | null) => void;
+  update: (anim: Anim3, dt: number, tool: Tool3, load?: Load | null, speed?: number) => void;
   die: () => void;
 }
 
@@ -205,6 +206,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   const hover = spec.hover ?? 0;
   let folkDress: ReturnType<typeof dressFolk> | null = null;
   let poser: Poser | null = null;
+  let gait: GaitRig | null = null;
   {
     const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
@@ -223,6 +225,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       folkDress = dressFolk(rigScene, spec.folk.dress, color, variant * 5 + seedCounter++ % 5);
       poser = makePoser(rigScene, spec.folk, color);
     }
+    gait = makeGait(rigScene);
     if (spec.visor) makeVisor(rigScene, color);
     if (spec.team || spec.rack) {
       v.traverse((o) => {
@@ -342,6 +345,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (prev) a.crossFadeFrom(prev, 0.2, false);
     rideCur = name;
   };
+  const mounted = !gait && /rider-|horse/.test(spec.ride);
   let dead = false;
   // Random phase so crowds do not move in lockstep.
   const offset = Math.random() * 2;
@@ -351,8 +355,9 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     root,
     body,
     height,
-    update(anim, dt, tool, load = null) {
+    update(anim, dt, tool, load = null, speed = 0) {
       const s = dt / 1000;
+      const stride = anim === 'walk' ? gaitFor(speed, mounted) : { rate: 1, reach: 1 };
       if (!dead) {
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
         if (hover) body.position.y = Math.sin(performance.now() / 450 + offset * 3) * 0.04;
@@ -361,15 +366,24 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         rideMixer.update(offset);
         first = false;
       }
-      if (!dead) poser?.before();
+      if (!dead) {
+        if (gait || mounted) (rideActions.run ?? rideActions.walk)?.setEffectiveTimeScale(stride.rate);
+        gait?.before();
+        poser?.before();
+      }
       rideMixer?.update(s);
       if (!dead) {
+        gait?.after(stride.reach, s);
         poser?.after(anim, tool, s);
         if (kind === 'worker') folkDress?.setLoad(load);
       }
     },
     die() {
-      if (!dead) poser?.before(); // hand the arms back to the fall
+      if (!dead) {
+        // Hand the limbs back to the fall.
+        gait?.before();
+        poser?.before();
+      }
       dead = true;
       const d = rideActions.die;
       if (d && rideMixer) {

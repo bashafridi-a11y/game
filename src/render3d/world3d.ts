@@ -4,9 +4,11 @@ import {
   PMREMGenerator,
   CanvasTexture,
   Color,
+  DepthTexture,
   DirectionalLight,
   FogExp2,
   Group,
+  HalfFloatType,
   HemisphereLight,
   LinearMipmapLinearFilter,
   Mesh,
@@ -22,6 +24,8 @@ import {
   Scene,
   Vector2,
   Vector3,
+  UnsignedIntType,
+  WebGLRenderTarget,
   WebGLRenderer,
 } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -37,13 +41,15 @@ import { HALF_W, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import { Biome } from '../entities/maptypes';
 import { hash2 } from '../engine/rng';
+import type { Command } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
-import { eraStyle } from '../entities/eras';
+import { ERAS, eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, type EntityKind } from '../entities/types';
 import { maxHpFor, levelOf, unitEra, unitLook } from '../engine/stats';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
+import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import type { Camera } from '../render/camera';
 import { shotStyle, shotTicks } from '../render/shots';
@@ -60,11 +66,13 @@ import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
 import { Nature } from './nature';
-import { Scatter } from './scatter';
+import { STEPS, makeQuality, pace } from './quality';
+import { Scatter, inView, type ViewBox } from './scatter';
 import { Wildlife } from './wildlife';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
 import { groundY } from './height';
 import { isFort, makeBridges, makeFort, wallMask } from './fort3d';
+import { follow, lookAhead, makeMotion, turnTo, type Motion } from './motion';
 import { AIR_ALT, makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
 type Interp = { prev: Map<EntityId, { x: number; y: number }>; alpha: number };
@@ -72,6 +80,7 @@ type OverlayState = {
   box: { x0: number; y0: number; x1: number; y1: number } | null;
   marker: { x: number; y: number; age: number } | null;
   rally?: RallyFlag[];
+  attacks?: { lines: AttackLines[]; age: number };
   ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; line?: Array<[number, number, boolean]> } | null;
 };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
@@ -85,11 +94,27 @@ interface Ent {
   building: boolean;
   size: number;
   height: number;
-  yaw: number;
+  /** How the unit moves on screen (units only). */
+  mo: Motion;
   ring: Mesh;
+  /** When its ring appeared, for the pop on selection. */
+  ringAt: number;
   x: number;
   z: number;
+  /** Out of the player's sight: kept, not drawn. */
+  hidden: boolean;
 }
+
+/** An order just given: the units react at once, before the next sim tick carries it out. */
+interface Heed {
+  x: number;
+  y: number;
+  walk: boolean;
+  until: number;
+}
+const HEED_MS = 180;
+/** Colours of the click marker and the target's ring, by what was ordered. */
+const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', rally: '#7dc8ff' };
 
 interface Dying {
   obj: Group;
@@ -101,6 +126,7 @@ interface Dying {
   y0?: number;
 }
 
+const MAX_ERA = ERAS.length - 1;
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
 
 /**
@@ -146,6 +172,8 @@ function apron(size: number, id: number): Mesh {
 /** Thin team-colour ring under each unit (subtle; the selection ring is brighter). */
 const TEAM_RING_GEO = new RingGeometry(0.78, 1, 36).rotateX(-Math.PI / 2);
 const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, opacity: 0.95, depthWrite: false });
+const HOVER_MAT = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false });
+const FOE_MAT = new MeshBasicMaterial({ color: '#ff5a42', transparent: true, opacity: 0.9, depthWrite: false });
 const GHOST_MAT = new MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.5, depthWrite: false });
 const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
 const discMats = new Map<string, MeshBasicMaterial>();
@@ -198,6 +226,11 @@ void main(){
 export class Renderer3D {
   /** Control-group number shown over a unit (0 = none). UI state, set by main.ts. */
   groupBadge: (id: EntityId) => number = () => 0;
+  /** Unit or building under the cursor (UI state, set by main.ts): it gets a faint ring. */
+  hoverId: EntityId | null = null;
+  private heeds = new Map<EntityId, Heed>();
+  /** The last order: tints the click marker and flashes the target. */
+  private order: { color: string; target: EntityId; at: number } = { color: ORDER_COL.move!, target: 0, at: -1e9 };
   private gl: WebGLRenderer;
   private scene = new Scene();
   private camera = makeCamera();
@@ -229,6 +262,12 @@ export class Renderer3D {
   private ghost: { key: string; obj: Object3D } | null = null;
   private fog = new SoftFog();
   private time = 0;
+  private quality = makeQuality();
+  private warmed = new Set<string>();
+  private warming: Array<() => Object3D | undefined> = [];
+  private warmTick = 0;
+  /** Device pixels per point the world is drawn at. */
+  private pixelRatio = 1;
   private okTile = tileFill('rgba(90,220,90,0.35)');
   private badTile = tileFill('rgba(230,60,50,0.4)');
   private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
@@ -264,13 +303,28 @@ export class Renderer3D {
     this.scene.add(this.sun, this.sun.target);
     this.scene.fog = new FogExp2('#0d0b08', 0.0012);
 
-    this.composer = new EffectComposer(this.gl);
+    // The picture's own depth is kept for the ambient occlusion pass, which would otherwise draw
+    // the whole scene a third time to get it.
+    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthTexture: opts.fx === 'low' ? null : new DepthTexture(1, 1, UnsignedIntType) });
+    this.composer = new EffectComposer(this.gl, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     if (opts.fx !== 'low') {
-      this.gtao = new GTAOPass(this.scene, this.camera, 512, 512);
+      const gtao = new GTAOPass(this.scene, this.camera, 512, 512, { depthTexture: target.depthTexture! });
+      this.gtao = gtao;
+      const draw = gtao.render.bind(gtao);
+      gtao.render = (gl, write, read, ...rest) => {
+        gtao.gtaoMaterial.uniforms.tDepth.value = gtao.pdMaterial.uniforms.tDepth.value = read.depthTexture;
+        draw(gl, write, read, ...rest);
+      };
       this.gtao.blendIntensity = 0.85;
       this.gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1, scale: 1, samples: 12 });
       this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      // Contact shadows are soft: on a Retina screen half the pixels (still one per point) look the same.
+      const size = this.gtao.setSize.bind(this.gtao);
+      this.gtao.setSize = (w, h) => {
+        const k = this.pixelRatio > 1 ? 1 / this.pixelRatio : 1;
+        size(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+      };
       this.composer.addPass(this.gtao);
     }
     this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.14, 0.5, 0.95);
@@ -285,19 +339,52 @@ export class Renderer3D {
     void this.assets.load(allModels());
   }
 
+  /** Tell the renderer about the player's order, so units turn and step off in the very next frame. */
+  heed(s: GameState, cmd: Command): void {
+    const color = ORDER_COL[cmd.type];
+    if (!color) return;
+    let target = 0;
+    let at: { x: number; y: number } | null = null;
+    if (cmd.type === 'attack' || cmd.type === 'help' || cmd.type === 'garrison') {
+      target = cmd.target;
+      const p = s.c.position[target];
+      const half = KINDS[s.c.kind[target]]?.isBuilding ? KINDS[s.c.kind[target]].size / 2 : 0;
+      if (p) at = { x: p.x + half, y: p.y + half };
+    } else if (cmd.type === 'move' || cmd.type === 'attackMove') at = { x: cmd.x, y: cmd.y };
+    else if (cmd.type === 'gather') at = { x: cmd.x + 0.5, y: cmd.y + 0.5 };
+    this.order = { color, target, at: this.time };
+    if (!at) return;
+    for (const id of cmd.ids) {
+      const p = s.c.position[id];
+      if (!p || KINDS[s.c.kind[id]].speed <= 0 || (s.c.vet[id]?.rout ?? 0) > 0) continue;
+      const d = Math.hypot(at.x - p.x, at.y - p.y);
+      if (d < 0.3) continue;
+      this.heeds.set(id, { ...at, walk: d > 2 && cmd.type !== 'attack', until: this.time + HEED_MS });
+    }
+  }
+
   resize(cam: Camera): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = this.overlay.clientWidth;
     const h = this.overlay.clientHeight;
     this.gl.setPixelRatio(dpr);
     this.gl.setSize(w, h, false);
-    // Full Retina resolution through the post chain (sharper detail); low fx keeps 1.5x.
-    this.composer.setPixelRatio(this.gtao ? dpr : Math.min(dpr, 1.5));
-    this.composer.setSize(w, h);
+    this.sizeWorld();
     this.overlay.width = Math.round(w * dpr);
     this.overlay.height = Math.round(h * dpr);
     cam.viewW = w;
     cam.viewH = h;
+  }
+
+  /**
+   * Size the 3D picture: full Retina resolution when the machine keeps up (low fx: at most 1.5x),
+   * less when `quality` found frames running late.
+   */
+  private sizeWorld(): void {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.pixelRatio = (this.gtao ? dpr : Math.min(dpr, 1.5)) * STEPS[this.quality.step];
+    this.composer.setPixelRatio(this.pixelRatio);
+    this.composer.setSize(this.overlay.clientWidth, this.overlay.clientHeight);
   }
 
   /** Rebuild the scene from the state on the next frame (after loading a save). */
@@ -307,15 +394,18 @@ export class Renderer3D {
     this.dying = [];
     this.impacts.clear();
     this.blastsSeen.clear();
+    this.heeds.clear();
   }
 
   private clearWorld(): void {
     for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root, this.bridges, this.frontier?.root]) if (o) this.scene.remove(o);
+    this.fog = new SoftFog();
     this.bridges = null;
     this.frontier = null;
     this.groundMesh = null;
     this.terrain = null;
     this.nature = null;
+    this.scatter?.dispose();
     this.scatter = null;
     this.wildlife = null;
     for (const e of this.ents.values()) this.scene.remove(e.obj);
@@ -384,7 +474,7 @@ export class Renderer3D {
       obj.add(disc);
     }
     this.scene.add(obj);
-    return { key, obj, building, size: 1, height: 1, yaw: 0, ring, x: 0, z: 0 };
+    return { key, obj, building, size: 1, height: 1, mo: makeMotion(0, 0, 0), ring, ringAt: -1e9, x: 0, z: 0, hidden: false };
   }
 
   render(
@@ -398,6 +488,7 @@ export class Renderer3D {
     vis: Vis,
   ): void {
     this.time += dtMs;
+    if (this.assets.done && document.hasFocus() && pace(this.quality, dtMs)) this.sizeWorld();
     const t = this.time / 1000;
     const gy = (x: number, z: number) => groundY(s.map, x, z);
     if (this.seed !== s.seed || this.mode === 'none' || (this.mode === 'basic' && this.assets.done)) this.setup(s);
@@ -413,7 +504,11 @@ export class Renderer3D {
         for (let y = -1; y <= d.size; y++) for (let x = -1; x <= d.size; x++) if (inBounds(s.map, p.x + x, p.y + y)) this.blocked.add(idx(s.map, p.x + x, p.y + y));
       }
     }
-    if (this.scatter) this.scatter.update(this.blocked);
+    const view: ViewBox = {
+      left: cam.x - cam.viewW / 2 / cam.zoom, right: cam.x + cam.viewW / 2 / cam.zoom,
+      top: cam.y - cam.viewH / 2 / cam.zoom, bottom: cam.y + cam.viewH / 2 / cam.zoom,
+    };
+    if (this.scatter) this.scatter.update(this.blocked, view);
     this.terrain?.tick(t);
     this.frontier?.update(s, t);
     if (this.wildlife) {
@@ -423,8 +518,9 @@ export class Renderer3D {
         const p = s.c.position[id];
         threats.push({ x: p.x + 0.5, y: p.y + 0.5 });
       }
-      this.wildlife.update(Math.min(0.1, dtMs / 1000), vis.fog, threats);
+      this.wildlife.update(Math.min(0.1, dtMs / 1000), vis.fog, threats, view);
     }
+    if (models) this.warmUp(s);
     treeMaterials().wind.value = t;
 
     const dt = Math.min(0.1, dtMs / 1000);
@@ -519,19 +615,24 @@ export class Renderer3D {
           e.size = def.size;
           this.ents.set(id, e);
         }
+        if (e.hidden) {
+          e.hidden = false;
+          e.obj.visible = true;
+        }
         const cx = pos.x + def.size / 2;
         const cz = pos.y + def.size / 2;
         e.x = cx;
         e.z = cz;
         const by = gy(cx, cz);
         e.obj.position.set(cx, by, cz);
+        e.obj.visible = inView(view, pos.x - 0.5, pos.y - 0.5, def.size + 1, by + e.height + 1);
         const cons = s.c.construction[id];
         const k = cons !== undefined ? 0.08 + 0.92 * cons : 1;
         if (e.mb) {
           e.mb.model.scale.y = k;
           if (e.mb.scaffold) e.mb.scaffold.visible = cons !== undefined && cons < 0.95;
         } else e.obj.children[0].scale.y = cons !== undefined ? 0.12 + 0.88 * cons : 1;
-        e.ring.visible = sel;
+        this.showRing(s, e, id, sel);
         if (e.mb?.turret && cb && cb.lastShot > 0) {
           // Swing the weapon round to its last target.
           const want = Math.atan2(-(cb.shotY - cz), cb.shotX - cx);
@@ -572,7 +673,8 @@ export class Renderer3D {
       const key = models ? `m|${rigKey(look)}|${ul.rank}|${ul.gear}|${variant}` : `u|${rigKey(look)}`;
       let e = this.ents.get(id);
       if (!e || e.key !== key) {
-        const yaw = e?.yaw ?? hash2(id, 1, 9) * Math.PI * 2;
+        const mo = e?.mo ?? makeMotion(pos.x, pos.y, hash2(id, 1, 9) * Math.PI * 2);
+        const ringAt = e?.ringAt ?? -1e9;
         if (e) this.scene.remove(e.obj);
         const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
@@ -586,16 +688,30 @@ export class Renderer3D {
           e.rig = rig;
           e.height = rig.height;
         }
-        e.yaw = yaw;
+        e.mo = mo;
+        e.ringAt = ringAt;
         this.ents.set(id, e);
       }
+      if (e.hidden) {
+        e.hidden = false;
+        e.obj.visible = true;
+        e.mo.x = pos.x;
+        e.mo.z = pos.y;
+      }
       const pr = interp.prev.get(id);
-      const ix = pr ? pr.x + (pos.x - pr.x) * interp.alpha : pos.x;
-      const iz = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
-      e.x = ix;
-      e.z = iz;
+      const sx = pr ? pr.x + (pos.x - pr.x) * interp.alpha : pos.x;
+      const sz = pr ? pr.y + (pos.y - pr.y) * interp.alpha : pos.y;
+      const mover = s.c.mover[id];
+      const heed = this.heeds.get(id);
+      if (heed && (heed.until < this.time || mover)) this.heeds.delete(id);
+      follow(e.mo, sx, sz, !!mover?.path.length, dt);
+      const ix = (e.x = e.mo.x);
+      const iz = (e.z = e.mo.z);
       const uy = def.flying ? 0 : def.naval ? 0.02 : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
+      // Off screen: neither drawn nor animated.
+      const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
+      e.obj.visible = onScreen;
       if (def.naval) {
         // Ships ride the swell: a slow bob, pitch and roll, each on its own phase.
         const ph = t * 1.4 + hash2(id, 4, 4) * 6.3;
@@ -606,16 +722,21 @@ export class Renderer3D {
 
       // Animation and facing come from the sim state each frame.
       const w = s.c.worker[id];
-      const moving = !!pr && (Math.abs(pos.x - pr.x) > 1e-4 || Math.abs(pos.y - pr.y) > 1e-4);
+      const setOff = !!heed?.walk && !mover;
+      const moving = e.mo.walking || setOff;
       const since = cb ? s.tick - cb.lastShot : 1e9;
+      // A fighter shuffling to stay in reach goes on fighting; only one really on the move walks.
+      const engaged = !!cb?.target && since >= 0 && since < 45 && e.mo.pathAge < 0.3;
+      const striking = !!cb && since >= 0 && since < 20 && !!(cb.shotX || cb.shotY) && (!mover || engaged);
       let anim: Anim3 = 'idle';
       let face: [number, number] | null = null;
-      if (cb && since >= 0 && since < 20 && (cb.shotX || cb.shotY) && !moving) {
+      if (striking) {
+        // Being jostled in the press does not break the blow.
         anim = 'attack';
         face = [cb.shotX, cb.shotY];
-      } else if (moving) {
+      } else if (moving && !engaged) {
         anim = 'walk';
-        face = [pos.x + (pos.x - pr!.x) * 10, pos.y + (pos.y - pr!.y) * 10];
+        if (mover) face = lookAhead(mover.path, ix, iz);
       } else if (w && w.phase === 'work' && w.task !== 'idle') {
         anim = 'work';
         if (w.task === 'gather') face = [w.resX + 0.5, w.resY + 0.5];
@@ -625,15 +746,18 @@ export class Renderer3D {
           face = [bp.x + bs / 2, bp.y + bs / 2];
         }
       }
+      // Between blows, keep watching the enemy.
+      const foe = cb?.target && !mover ? s.c.position[cb.target] : undefined;
+      if (foe && (striking || anim === 'idle')) {
+        const half = KINDS[s.c.kind[cb!.target]].isBuilding ? KINDS[s.c.kind[cb!.target]].size / 2 : 0;
+        face = [foe.x + half, foe.y + half];
+      }
+      if (heed && !mover) face = [heed.x, heed.y];
+      const machine = kind === 'tank' || kind === 'siege' || !!def.flying || !!def.naval;
       if (face) {
-        const dx = face[0] - pos.x;
-        const dz = face[1] - pos.y;
-        if (dx * dx + dz * dz > 1e-4) {
-          const want = Math.atan2(-dz, dx);
-          let d = want - e.yaw;
-          d = Math.atan2(Math.sin(d), Math.cos(d));
-          e.yaw += d * Math.min(1, dtMs / 90);
-        }
+        const dx = face[0] - ix;
+        const dz = face[1] - iz;
+        if (dx * dx + dz * dz > 1e-4) turnTo(e.mo, Math.atan2(-dz, dx), machine ? 0.14 : 0.06, dt);
       }
       if (moving) {
         const heavy = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
@@ -651,14 +775,14 @@ export class Renderer3D {
         }
       }
       if (e.mu) {
-        e.mu.body.rotation.y = e.yaw;
-        e.mu.update(anim, dtMs, tool, w && w.carry > 0 ? w.carryKind : null);
+        e.mu.body.rotation.y = e.mo.yaw;
+        if (onScreen) e.mu.update(anim, dtMs, tool, w && w.carry > 0 ? w.carryKind : null, setOff ? def.speed : e.mo.speed);
       } else {
-        e.rig!.body.rotation.y = e.yaw;
+        e.rig!.body.rotation.y = e.mo.yaw;
         // Each unit gets its own phase so a crowd does not move in lockstep.
         e.rig!.update(anim, t + hash2(id, 2, 3) * 3, tool, dtMs);
       }
-      e.ring.visible = sel;
+      this.showRing(s, e, id, sel);
       const carry = w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined;
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
@@ -671,16 +795,22 @@ export class Renderer3D {
     // Anything that vanished this frame dies: units fall, buildings collapse into rubble.
     for (const [id, e] of this.ents) {
       if (alive.has(id)) continue;
-      this.ents.delete(id);
       if (s.c.kind[id] !== undefined) {
-        // Still alive, just hidden by fog.
-        this.scene.remove(e.obj);
+        // Still alive, just out of sight (fog, sheltering): keep the figure for its return.
+        e.obj.visible = false;
+        e.hidden = true;
+        continue;
+      }
+      this.ents.delete(id);
+      if (e.hidden) {
+        this.scene.remove(e.obj); // fell unseen
         continue;
       }
       e.ring.visible = false;
       e.obj.children.forEach((c) => {
         if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
       });
+      e.obj.visible = true;
       this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y });
       e.mu?.die();
       const ey = gy(e.x, e.z);
@@ -809,6 +939,44 @@ export class Renderer3D {
     this.drawOverlay(s, cam, hover, overlay, vis, bars);
   }
 
+  /**
+   * Build each unit look of this era and the next once, a few frames apart, so the first knight or
+   * siege engine to appear does not freeze the picture while its materials compile.
+   */
+  private warmUp(s: GameState): void {
+    for (const p of s.players)
+      for (const era of [p.era, p.era + 1]) {
+        const key = `${p.faction}|${p.color}|${era}`;
+        if (era > MAX_ERA || this.warmed.has(key)) continue;
+        this.warmed.add(key);
+        for (const kind of Object.keys(KINDS) as EntityKind[]) {
+          if (!KINDS[kind].isBuilding && (KINDS[kind].minEra ?? 0) <= era) this.warming.push(() => makeModelUnit(this.assets, kind, era, p.faction, p.color)?.root);
+        }
+      }
+    if (!this.warming.length || ++this.warmTick % 4) return;
+    const o = this.warming.shift()!();
+    if (o) this.gl.compile(o, this.camera, this.scene);
+  }
+
+  /** Selection ring (with a quick pop when it appears), hover ring, and the flash on an order's target. */
+  private showRing(s: GameState, e: Ent, id: EntityId, sel: boolean): void {
+    const flash = this.order.target === id && this.time - this.order.at < 500 && Math.floor((this.time - this.order.at) / 125) % 2 === 0;
+    const show = sel || flash || this.hoverId === id;
+    if (!show) {
+      e.ring.visible = false;
+      return;
+    }
+    const mine = s.c.owner[id] === 0;
+    const mat = flash && !mine ? FOE_MAT : sel || flash ? RING_MAT : mine ? HOVER_MAT : FOE_MAT;
+    if (!e.ring.visible || e.ring.material !== mat) {
+      e.ring.material = mat;
+      e.ringAt = this.time;
+    }
+    e.ring.visible = true;
+    const r = (e.ring.userData.r ??= e.ring.scale.x) as number;
+    e.ring.scale.setScalar(r * (1 + 0.4 * Math.max(0, 1 - (this.time - e.ringAt) / 160)));
+  }
+
   /** Screen-space layer: fog, glints, markers, bars, projectiles, fires, strikes, drag box. */
   private drawOverlay(
     s: GameState,
@@ -834,17 +1002,21 @@ export class Renderer3D {
 
     if (overlay.marker && overlay.marker.age < 600) {
       const mk = worldToScreen(overlay.marker.x, overlay.marker.y);
-      const k = 1 - overlay.marker.age / 600;
-      b.strokeStyle = `rgba(120,255,120,${k})`;
-      b.lineWidth = 1;
-      b.beginPath();
-      const r = 4 + 8 * k;
-      b.moveTo(mk.x - left, mk.y - top - r / 2);
-      b.lineTo(mk.x - left + r, mk.y - top);
-      b.lineTo(mk.x - left, mk.y - top + r / 2);
-      b.lineTo(mk.x - left - r, mk.y - top);
-      b.closePath();
-      b.stroke();
+      const x = mk.x - left;
+      const y = mk.y - top - groundY(m, overlay.marker.x, overlay.marker.y) * HEIGHT_PX;
+      // Two rings closing on the spot, in the colour of the order.
+      const u = overlay.marker.age / 600;
+      b.strokeStyle = this.time - this.order.at < 700 ? this.order.color : ORDER_COL.move!;
+      for (const lag of [0, 0.22]) {
+        const k = Math.min(1, Math.max(0, (u - lag) / (1 - lag)));
+        const r = 15 * (1 - k) * (1 - k) + 2;
+        b.globalAlpha = (1 - k) * (u < lag ? 0 : 1);
+        b.lineWidth = 1.6;
+        b.beginPath();
+        b.ellipse(x, y, r, r / 2, 0, 0, Math.PI * 2);
+        b.stroke();
+      }
+      b.globalAlpha = 1;
     }
     if (hover && inBounds(m, hover.x, hover.y) && !overlay.ghost) {
       const p = worldToScreen(hover.x, hover.y);
@@ -858,6 +1030,9 @@ export class Renderer3D {
       this.fog.update(m, vis.fog, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
       this.fog.draw(b, left, top, bw, bh);
     }
+
+    if (overlay.attacks?.lines.length)
+      drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time, (x, y, flying) => (groundY(m, x, y) + (flying ? AIR_ALT : 0)) * HEIGHT_PX);
 
     for (const d of bars) {
       const bx = Math.round(d.x - left - d.w / 2);
