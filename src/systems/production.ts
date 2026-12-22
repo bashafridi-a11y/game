@@ -3,6 +3,7 @@ import { SIM_DT, populationOf, say, spawn, type EntityId, type GameState, type R
 import { canAfford, pay, refund } from '../engine/world';
 import { ERAS } from '../entities/eras';
 import { factionOf } from '../entities/factions';
+import { decreeSpeed } from '../entities/decrees';
 import { ADVANCE_TIME, KINDS, STRIKE, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
 import { keepHealthRatio, techLevel, unitEra } from '../engine/stats';
@@ -70,7 +71,8 @@ export function itemTime(item: ProductionItem, faction = '', level = 1): number 
 export function frontTime(s: GameState, building: EntityId): number {
   const pl = s.players[s.c.owner[building]];
   const item = s.c.production[building].queue[0];
-  return itemTime(item, pl.faction, isResearch(item) ? researchLevel(pl, item) : 1);
+  const unit = item !== 'advance' && item !== 'strike' && !isResearch(item);
+  return itemTime(item, pl.faction, isResearch(item) ? researchLevel(pl, item) : 1) / (unit ? decreeSpeed(pl.decrees, 'train') : 1);
 }
 
 /** Why an item can't be queued right now, or null if it can. */

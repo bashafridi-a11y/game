@@ -5,6 +5,7 @@ import { distToEntity, distToRect, nearestDropSite, nearestResource, canReach, m
 import { KINDS } from '../entities/types';
 import { maxHpFor } from '../engine/stats';
 import { factionOf } from '../entities/factions';
+import { decreeMul, decreeSpeed } from '../entities/decrees';
 import { orderPath, passFor } from './movement';
 
 /** Within this distance (tiles) of a target's edge counts as "next to it". */
@@ -182,9 +183,10 @@ export function economySystem(s: GameState): void {
         w.phase = 'work';
         w.stuck = 0;
         const def = KINDS[s.c.kind[site]];
-        const done = Math.min(1, s.c.construction[site] + SIM_DT / def.buildTime);
+        const work = (SIM_DT * decreeSpeed(s.players[owner].decrees, 'build')) / def.buildTime;
+        const done = Math.min(1, s.c.construction[site] + work);
         const max = maxHpFor(s, site);
-        s.c.health[site] = Math.min(max, s.c.health[site] + (max * SIM_DT) / def.buildTime);
+        s.c.health[site] = Math.min(max, s.c.health[site] + max * work);
         s.c.construction[site] = done;
         if (done >= 1) {
           delete s.c.construction[site];
@@ -247,7 +249,7 @@ export function economySystem(s: GameState): void {
         w.carryKind = name;
         w.carry = 0;
       }
-      w.work += GATHER_RATE[name] * (factionOf(s.players[owner].faction).gather[name] ?? 1) * SIM_DT;
+      w.work += GATHER_RATE[name] * (factionOf(s.players[owner].faction).gather[name] ?? 1) * decreeMul(s.players[owner].decrees, 'gather', name) * SIM_DT;
       while (w.work >= 1 && s.map.amount[i] > 0) {
         w.work -= 1;
         w.carry += 1;

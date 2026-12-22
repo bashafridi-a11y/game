@@ -1,6 +1,7 @@
 import { KINDS, type EntityKind } from '../entities/types';
 import { RESOURCE_NAME } from './resources';
 import { ResourceKind, SEA_MIN, buildableTerrain, idx, inBounds, isPassable, isSailable } from './map';
+import { onFrontier } from './frontier';
 import type { EntityId, GameState, Resources } from './state';
 
 /** Read-only world queries shared by systems, AI and UI. */
@@ -42,7 +43,7 @@ export function canPlace(s: GameState, kind: EntityKind, x: number, y: number): 
     for (let tx = x; tx < x + size; tx++) {
       if (!inBounds(s.map, tx, ty)) return false;
       const i = idx(s.map, tx, ty);
-      if (!buildableTerrain(s.map.terrain[i]) || s.map.elev[i] !== h || s.map.resource[i] !== ResourceKind.None || s.map.occupant[i] !== 0) return false;
+      if (!buildableTerrain(s.map.terrain[i]) || s.map.elev[i] !== h || s.map.resource[i] !== ResourceKind.None || s.map.occupant[i] !== 0 || onFrontier(s, tx, ty)) return false;
     }
   }
   return !KINDS[kind].coastal || onCoast(s, x, y, size);

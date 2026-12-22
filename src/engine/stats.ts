@@ -1,6 +1,7 @@
 import { Terrain, idx, inBounds } from './map';
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
 import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
+import { decreeMul } from '../entities/decrees';
 import type { EntityId, GameState, Player } from './state';
 
 /**
@@ -38,17 +39,17 @@ export function maxHpFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
   if (!pl) return KINDS[kind].maxHp;
-  if (KINDS[kind].isBuilding) return maxHpOf(kind, pl.era, pl.faction);
+  if (KINDS[kind].isBuilding) return Math.round(maxHpOf(kind, pl.era, pl.faction) * decreeMul(pl.decrees, 'hp', 'building'));
   const base = maxHpOf(kind, unitEra(pl, kind), pl.faction);
-  return Math.round(base * (1 + techBonus(pl, kind, 'vitality')) * (1 + RANKS[rankOf(s, id)].hp));
+  return Math.round(base * decreeMul(pl.decrees, 'hp', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'vitality')) * (1 + RANKS[rankOf(s, id)].hp));
 }
 
 export function damageFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
-  if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction);
+  if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction) * decreeMul(pl.decrees, 'attack', 'building');
   const shaken = (s.c.vet[id]?.morale ?? 100) < MORALE.waver ? MORALE.waverDamage : 1;
-  return damageOf(kind, unitEra(pl, kind), pl.faction) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
+  return damageOf(kind, unitEra(pl, kind), pl.faction) * decreeMul(pl.decrees, 'attack', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
 }
 
 /** Attack reach in tiles (ranged lines can research more; melee never changes). */

@@ -9,6 +9,7 @@ import { orderAttack, orderAttackMove, setPassive } from './combat';
 import { canGather, needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
+import { proclaim } from './decrees';
 
 /** Push units standing on a new building's footprint out to free tiles. */
 function evictUnits(s: GameState, building: EntityId): void {
@@ -153,6 +154,9 @@ export function applyCommand(s: GameState, cmd: Command): void {
       }
       break;
     }
+    case 'decree':
+      proclaim(s, cmd.player, cmd.decree);
+      break;
     case 'train':
       for (const id of owned) enqueue(s, id, cmd.item);
       break;

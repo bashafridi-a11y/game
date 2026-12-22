@@ -1,3 +1,4 @@
+import { drawFrontier } from './frontier';
 import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
@@ -400,6 +401,7 @@ export class Renderer {
       this.fog.draw(b, left, top, bw, bh);
     }
 
+    drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time);
 
     // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.

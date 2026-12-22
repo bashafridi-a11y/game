@@ -12,6 +12,8 @@ import { applyCommand } from './commands';
 import { difficulty } from '../entities/difficulty';
 import { cooldownTicks, damageFor, maxHpFor, rangeFor } from '../engine/stats';
 import { navyThink } from './aiNavy';
+import { decreeOffer } from './decrees';
+import { canClaim } from './frontier';
 
 /**
  * Computer opponent. Runs inside the deterministic simulation and acts only
@@ -573,13 +575,18 @@ function think(s: GameState, p: number): void {
     issue(s, { type: 'train', player: p, ids: [capital], item: 'advance' });
   }
 
+  // --- Decrees: a new era, a new choice.
+  const offer = decreeOffer(s, p);
+  if (offer) issue(s, { type: 'decree', player: p, ids: [], decree: offer[(s.seed + p * 7 + pl.decrees.length * 5) % offer.length].id });
+
   gatherIntel(s, p);
   // Tidy the lists of units on special jobs.
   const live = (id: EntityId) => s.c.kind[id] !== undefined && s.c.owner[id] === p;
   ai.wave = ai.wave.filter(live);
   ai.raiders = ai.raiders.filter(live);
+  ai.party = ai.party.filter(live);
   if (ai.scout && !live(ai.scout)) ai.scout = 0;
-  const busy = new Set<EntityId>([...ai.wave, ...ai.raiders, ai.scout]);
+  const busy = new Set<EntityId>([...ai.wave, ...ai.raiders, ...ai.party, ai.scout]);
   const atHome = army.filter((id) => !busy.has(id));
   const foeHome = enemyHome(s, p);
 
@@ -635,7 +642,8 @@ function think(s: GameState, p: number): void {
   }
 
   // --- Scouting: one fast unit rides to the enemy base and back, to see their army.
-  if (ai.nextScout >= 0 && s.tick >= ai.nextScout && !ai.scout && foeHome) {
+  // (With waystones to fight over, the first few soldiers have better things to do.)
+  if (ai.nextScout >= 0 && s.tick >= ai.nextScout && !ai.scout && foeHome && (!s.frontier || army.length >= 5)) {
     const pick = [...atHome].sort((a, b) => defOf(s, b).speed - defOf(s, a).speed || a - b).find((id) => !defOf(s, id).heal && s.c.kind[id] !== 'hero' && s.c.kind[id] !== 'siege');
     const scout = pick ?? (workers.length >= 12 ? workers.find((w) => s.c.worker[w].task === 'gather') : undefined);
     if (scout !== undefined) {
@@ -677,6 +685,8 @@ function think(s: GameState, p: number): void {
       ai.raiders = [];
     }
   }
+
+  partyThink(s, p, atHome, home);
 
   // --- The current wave: retreat when it's lost too much and is outmatched; keep idle units pushing.
   // A wave whose fighters all stand idle is either done or stuck at a wall: break through
@@ -735,6 +745,43 @@ function think(s: GameState, p: number): void {
       launch(s, p, atHome);
     }
   }
+}
+
+/**
+ * Waystones and caches: small parties go out to claim a stone the AI doesn't
+ * hold, or to fetch a cache it has already spotted. They claim the stone, guard
+ * it until the next party is due (or the army musters), then come home.
+ */
+function partyThink(s: GameState, p: number, atHome: EntityId[], home: [number, number]): void {
+  const f = s.frontier;
+  if (!f) return;
+  const ai = s.ai[p];
+  const lv = difficulty(ai.level);
+  const far = (x: number, y: number) => Math.hypot(x - home[0], y - home[1]);
+  if (ai.party.length) {
+    // Still walking or fighting: leave them to it.
+    if (ai.party.some((id) => s.c.mover[id]?.path.length || s.c.combat[id]?.target)) return;
+    const at = s.c.position[ai.party[0]];
+    const stone = f.stones.find((w) => Math.hypot(w.x - at.x, w.y - at.y) < 4);
+    if (stone && (stone.owner !== p || (s.tick < ai.nextParty && ai.musterAt < 0))) return; // claim it, then stand guard a while
+    issue(s, { type: 'move', player: p, ids: ai.party, x: home[0] + 3, y: home[1] + 3 });
+    ai.party = [];
+    return;
+  }
+  if (s.tick < ai.nextParty || ai.musterAt >= 0) return;
+  ai.nextParty = s.tick + lv.partyGap;
+  const fit = atHome.filter((id) => canClaim(s, id) && s.c.kind[id] !== 'hero' && s.c.kind[id] !== 'siege' && s.c.health[id] > maxHpFor(s, id) * 0.6);
+  if (!fit.length) return;
+  const cache = f.caches.filter((c) => s.fog[p][idx(s.map, Math.floor(c.x), Math.floor(c.y))] > 0).sort((a, b) => far(a.x, a.y) - far(b.x, b.y) || a.id - b.id)[0];
+  // The one in the middle and any the enemy holds are worth a longer walk.
+  const cost = (w: (typeof f.stones)[0]) => far(w.x, w.y) - (w.id === 'valour' ? 10 : 0) - (w.owner >= 0 ? 10 : 0);
+  const stone = f.stones.filter((w) => w.owner !== p).sort((a, b) => cost(a) - cost(b))[0];
+  // Some of the guard stays home.
+  const size = Math.max(1, Math.min(lv.partySize, Math.ceil(fit.length * 0.6)));
+  const goal = cache && (!stone || far(cache.x, cache.y) < far(stone.x, stone.y)) ? cache : stone;
+  if (!goal) return;
+  ai.party = fit.slice(0, goal === cache ? 1 : size);
+  issue(s, { type: 'attackMove', player: p, ids: ai.party, x: goal.x, y: goal.y });
 }
 
 /** The enemy home: their capital, or their first building. */

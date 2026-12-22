@@ -16,6 +16,7 @@ import { SelectionController } from './ui/selection';
 import { Placement } from './ui/placement';
 import { rallyFlags } from './ui/rally';
 import { installOrders } from './ui/orders';
+import { FrontierPanel } from './ui/frontier';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
 import { installAudio } from './audio';
@@ -71,7 +72,7 @@ const training = setup?.mode === 'training';
 const factions: [string, string] | undefined = setup && setup.mode !== 'load' && setup.mode !== 'campaign' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
 const campaign = setup?.mode === 'campaign' && setup.mission ? setup.mission : null;
 if (campaign && !params.has('mission')) history.replaceState(null, '', `?mission=${campaign}&difficulty=${DIFFICULTIES[setup!.difficulty]?.id ?? 'normal'}`);
-const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType });
+const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 let missionPanel: MissionPanel | null = null;
@@ -109,6 +110,7 @@ const placement = new Placement(state, cam, selection, commands, LOCAL_PLAYER);
 installOrders(state, selection, commands, LOCAL_PLAYER);
 minimap.onOrder = (wx, wy) => selection.orderAt(wx, wy, null);
 const hud = new Hud(hudRoot, LOCAL_PLAYER, minimap, commands, placement);
+const frontierPanel = new FrontierPanel(hudRoot, cam, commands, spectate ? -1 : LOCAL_PLAYER);
 const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
 minimap.vis = vis;
@@ -344,6 +346,7 @@ startLoop({
       }
       minimap.draw();
       hud.update(state, [...selected], hover);
+      frontierPanel.update(state);
       if (state.winner >= 0 && !announced) {
         announced = true;
         hud.showBanner(spectate ? `${state.players[state.winner].name.toUpperCase()} WINS` : state.winner === LOCAL_PLAYER ? 'VICTORY' : 'DEFEAT');

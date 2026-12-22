@@ -2,6 +2,8 @@ import { CARRY_CAP, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
 import { ERAS, eraName } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
+import { DECREES } from '../entities/decrees';
+import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
 import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
@@ -353,6 +355,21 @@ export function manualPages(): Page[] {
       ],
     },
     {
+      id: 'frontier',
+      title: 'Waystones and decrees',
+      blocks: [
+        { p: 'Skirmishes give you reasons to leave home early. Your first soldier is there to go and look.' },
+        { h: 'Waystones' },
+        { p: `Up to three stone circles stand between the two homes (fewer where the land would favour one side), marked as diamonds on the minimap. Keep soldiers inside a circle for about ${CLAIM_TIME} seconds, with no enemy soldiers in it, to claim it; an enemy's hold has to be broken first, which takes as long again. It stays yours after you leave, until the enemy claims it. The list at the top right shows who holds each one.` },
+        { table: { head: ['Waystone', 'For its holder'], rows: WAYSTONES.map((w) => [w.name, w.text]) } },
+        { h: 'Caches' },
+        { p: 'Stores, strongboxes and wanderers\' camps lie hidden around the land. The first unit to reach one gets it: resources, or two soldiers who join you.' },
+        { h: 'Decrees' },
+        { p: 'Each time you reach a new era, proclaim one of three decrees. It lasts for the rest of the game. The enemy chooses too, and you hear what they pick.' },
+        { table: { head: ['Era', 'Economy', 'Army', 'Defence'], rows: DECREES.flatMap((row, e) => (row.length ? [[ERAS[e].name, ...row.map((d) => `${d.name}: ${d.text}`)]] : [])) } },
+      ],
+    },
+    {
       id: 'factions',
       title: 'Factions and heroes',
       blocks: [
@@ -412,6 +429,7 @@ export function manualPages(): Page[] {
         {
           list: [
             'Never stop training workers early on; idle capitals lose games.',
+            'Send your first soldier to a Waystone right away, and pick up caches on the way.',
             'Build houses ahead of time, two at once when your army grows.',
             'Refit your soldier lines right after each advance: unrefitted troops fight with last era’s gear.',
             'Keep your hero near the front line: nearby troops hold their nerve much longer.',

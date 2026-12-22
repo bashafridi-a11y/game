@@ -23,7 +23,9 @@ export type Command =
   /** Units walk into a friendly building and shelter there. */
   | { type: 'garrison'; player: number; ids: EntityId[]; target: EntityId }
   /** Buildings let out everyone sheltering inside. */
-  | { type: 'ungarrison'; player: number; ids: EntityId[] };
+  | { type: 'ungarrison'; player: number; ids: EntityId[] }
+  /** Proclaim one of the decrees on offer (see entities/decrees.ts). */
+  | { type: 'decree'; player: number; ids: EntityId[]; decree: string };
 
 export class CommandQueue {
   private pending: Command[] = [];

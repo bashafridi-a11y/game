@@ -42,6 +42,8 @@ import { eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, type EntityKind } from '../entities/types';
 import { maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
+import { drawFrontier } from '../render/frontier';
+import { Frontier3D } from './frontier3d';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import type { Camera } from '../render/camera';
 import type { ShotStyle } from '../render/effects';
@@ -213,6 +215,7 @@ export class Renderer3D {
   private nature: Nature | null = null;
   private scatter: Scatter | null = null;
   private bridges: Group | null = null;
+  private frontier: Frontier3D | null = null;
   private wildlife: Wildlife | null = null;
   private blocked = new Set<number>();
   private seed = -1;
@@ -306,8 +309,9 @@ export class Renderer3D {
   }
 
   private clearWorld(): void {
-    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root, this.bridges]) if (o) this.scene.remove(o);
+    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root, this.bridges, this.frontier?.root]) if (o) this.scene.remove(o);
     this.bridges = null;
+    this.frontier = null;
     this.groundMesh = null;
     this.terrain = null;
     this.nature = null;
@@ -331,6 +335,8 @@ export class Renderer3D {
     this.ground = bakeGround(m, s.seed, true);
     this.bridges = makeBridges(m);
     this.scene.add(this.bridges);
+    this.frontier = new Frontier3D(s, this.assets);
+    this.scene.add(this.frontier.root);
     if (this.assets.done) {
       this.mode = 'model';
       this.terrain = makeTerrain(m, s.seed);
@@ -408,6 +414,7 @@ export class Renderer3D {
     }
     if (this.scatter) this.scatter.update(this.blocked);
     this.terrain?.tick(t);
+    this.frontier?.update(s, t);
     if (this.wildlife) {
       // Animals keep clear of every unit and building and bolt from soldiers.
       const threats: Array<{ x: number; y: number }> = [];
@@ -871,6 +878,7 @@ export class Renderer3D {
       }
     }
 
+    drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
 
     const R = STRIKE.radius;

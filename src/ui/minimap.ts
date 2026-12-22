@@ -144,6 +144,27 @@ export class Minimap {
       ctx.fillStyle = s.players[s.c.owner[id]].color;
       ctx.fillRect(Math.round(c.x - r), Math.round(c.y - r / 2), Math.round(r * 2), Math.max(1, Math.round(r)));
     }
+    // Waystones are marked from the start (goals to head for); caches once found.
+    for (const w of s.frontier?.stones ?? []) {
+      const c = this.toMini(w.x, w.y);
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y - 5);
+      ctx.lineTo(c.x + 5, c.y);
+      ctx.lineTo(c.x, c.y + 5);
+      ctx.lineTo(c.x - 5, c.y);
+      ctx.closePath();
+      ctx.fillStyle = s.players[w.owner]?.color ?? '#efe6cc';
+      ctx.fill();
+      ctx.strokeStyle = w.contested ? '#ff5a3a' : '#1a120a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffe98a';
+    for (const k of s.frontier?.caches ?? []) {
+      if (this.vis.fog && !this.vis.fog[idx(s.map, Math.floor(k.x), Math.floor(k.y))]) continue;
+      const c = this.toMini(k.x, k.y);
+      ctx.fillRect(c.x - 1.5, c.y - 1.5, 3, 3);
+    }
     // Camera frustum: project the four view corners into the minimap.
     const cam = this.cam;
     const pts = [

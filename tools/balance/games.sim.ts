@@ -33,7 +33,7 @@ function snapshot(s: GameState, p: number): string {
 it('ai vs ai', () => {
   for (const seed of SEEDS)
     for (const [a, b] of MATCHES) {
-      const s = createGame(seed, 64, { ai: [true, true], factions: [a, b], difficulty: LEVELS[1], mapType: MAP as never });
+      const s = createGame(seed, 64, { ai: [true, true], factions: [a, b], difficulty: LEVELS[1], mapType: MAP as never, frontier: !process.env.PLAIN });
       s.ai[0] = { ...s.ai[0], level: LEVELS[0], nextAttack: difficulty(LEVELS[0]).firstAttack };
       const lines = [`seed ${seed} ${a}(L${LEVELS[0]}) vs ${b}(L${LEVELS[1]})`];
       let m = 0;
