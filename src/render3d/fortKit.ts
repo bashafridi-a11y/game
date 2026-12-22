@@ -34,7 +34,7 @@ export const METAL = '#3a3d40';
  * mesh per colour. Plain hex colours go through the photo-textured "real
  * surface" material (wood, stone, plaster, team roof); the named ones below
  * are plain materials: 'cloth' (team banners), 'iron', 'bronze', 'gold',
- * 'fire' (glowing embers) and 'glow' (nuclear-era energy).
+ * 'gilt' (gold thread), 'glass' (lamplit windows), 'ivy', 'fire' (glowing embers) and 'glow' (nuclear-era energy).
  */
 export class Kit {
   /** Added to every part's height (a building standing on a plinth). */
@@ -81,7 +81,7 @@ export class Kit {
       if (color === 'glow') mat = new MeshStandardMaterial({ color: glow ?? teamColor, emissive: new Color(glow ?? teamColor), emissiveIntensity: 2.2 });
       else if (PLAIN[color]) mat = PLAIN[color]();
       else if (color === 'cloth') mat = clothMat(teamColor);
-      else mat = realSurface(baseMat(color === 'team' ? teamColor : color), 'building', set, teamColor);
+      else mat = realSurface(baseMat(color === 'team' ? teamColor : color), 'masonry', set, teamColor);
       const mesh = new Mesh(geo, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -107,6 +107,10 @@ function plain(key: string, make: () => MeshStandardMaterial): MeshStandardMater
 const PLAIN: Record<string, () => MeshStandardMaterial> = {
   iron: () => plain('iron', () => new MeshStandardMaterial({ color: '#4a4e52', roughness: 0.45, metalness: 0.7 })),
   bronze: () => plain('bronze', () => new MeshStandardMaterial({ color: '#a8763a', roughness: 0.35, metalness: 0.8 })),
+  glass: () => plain('glass', () => new MeshStandardMaterial({ color: '#2b2430', roughness: 0.25, metalness: 0.2, emissive: new Color('#ffa545'), emissiveIntensity: 0.32 })),
+  ivy: () => plain('ivy', () => new MeshStandardMaterial({ color: '#4c6a2a', roughness: 0.9, side: DoubleSide })),
+  ivyDark: () => plain('ivyDark', () => new MeshStandardMaterial({ color: '#33501f', roughness: 0.9, side: DoubleSide })),
+  gilt: () => plain('gilt', () => new MeshStandardMaterial({ color: '#e8b84a', roughness: 0.6 })),
   gold: () => plain('gold', () => new MeshStandardMaterial({ color: '#e0ac3c', roughness: 0.3, metalness: 0.85 })),
   olive: () => plain('olive', () => new MeshStandardMaterial({ color: '#5d6248', roughness: 0.6, metalness: 0.3 })),
   fire: () => plain('fire', () => new MeshStandardMaterial({ color: '#6a2c00', emissive: new Color('#ff8000'), emissiveIntensity: 0.9 })),

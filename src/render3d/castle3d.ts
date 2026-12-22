@@ -1,5 +1,7 @@
+import { CylinderGeometry, Euler, SphereGeometry, Vector3 } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
+import { stoneCastle } from './stoneCastle';
 import { CONCRETE, DARK, STONE, STONE_DARK, WOOD, WOOD_DARK, type Kit } from './fortKit';
 
 /**
@@ -416,168 +418,71 @@ function fireTower(k: Kit, w: Kit, era: number, level: number): Works {
   return { height: 2.0, muzzle: 1.38, flame: 1.4 };
 }
 
-/** Round corner tower of a castle. Returns its top. */
-function drum(k: Kit, x: number, z: number, r: number, h: number, roof: boolean, gilded: boolean): number {
-  k.cyl(STONE_DARK, x, 0, z, r, r * 1.22, 0.4, 20);
-  k.cyl(STONE, x, 0.4, z, r * 0.96, r, h - 0.4, 20);
-  k.cyl(STONE_DARK, x, h * 0.62, z, r * 1.03, r * 1.03, 0.05, 20);
-  k.cyl(STONE_DARK, x, h - 0.1, z, r * 1.2, r * 0.96, 0.12, 20);
-  k.cyl(STONE, x, h, z, r * 1.2, r * 1.2, 0.08, 20);
-  ringMerlons(k, x, h + 0.08, z, r * 1.13, 10, 0.13);
-  for (const a of [0.2, Math.PI / 2 - 0.2]) k.box(DARK, x + Math.cos(a) * r * 0.97, h * 0.72, z + Math.sin(a) * r * 0.97, 0.05, 0.2, 0.055, -a);
-  if (!roof) return h + 0.22;
-  k.cyl(STONE, x, h + 0.08, z, r * 0.8, r * 0.8, 0.16, 18);
-  k.cone('team', x, h + 0.24, z, r * 1.02, r * 1.75, 20);
-  k.ball(gilded ? 'gold' : 'iron', x, h + 0.26 + r * 1.75, z, 0.045);
-  return h + 0.24 + r * 1.75;
-}
-
-/** Curtain wall along one side of the castle, with a wall-walk and merlons. */
-function rampart(k: Kit, ax: number, az: number, bx: number, bz: number, h: number, t: number, hoarding: boolean): void {
-  const len = Math.hypot(bx - ax, bz - az);
-  const along = Math.abs(bx - ax) > Math.abs(bz - az);
-  const cx = (ax + bx) / 2;
-  const cz = (az + bz) / 2;
-  const box = (c: string, y: number, l: number, hh: number, d: number, off = 0) =>
-    along ? k.box(c, cx, y, cz + off, l, hh, d) : k.box(c, cx + off, y, cz, d, hh, l);
-  box(STONE, 0, len, h, t);
-  box(STONE_DARK, 0, len, 0.22, t + 0.12);
-  box(STONE_DARK, h - 0.06, len, 0.06, t + 0.08);
-  const out = Math.sign(along ? cz : cx);
-  const n = Math.round(len / 0.2);
-  for (let i = 0; i < n; i += 2) {
-    const u = -len / 2 + ((i + 0.5) / n) * len;
-    for (const s of [out, -out]) {
-      const o = (t / 2 - 0.04) * s;
-      if (along) k.box(STONE, cx + u, h, cz + o, len / n, s === out ? 0.15 : 0.07, 0.08);
-      else k.box(STONE, cx + o, h, cz + u, 0.08, s === out ? 0.15 : 0.07, len / n);
-    }
-  }
-  if (!hoarding) return;
-  // Timber gallery hung outside the parapet, with a shingled lean-to roof.
-  box(WOOD, h - 0.08, len * 0.92, 0.26, 0.12, out * (t / 2 + 0.06));
-  box(WOOD_DARK, h + 0.2, len * 0.95, 0.05, t + 0.2, out * 0.06);
-}
-
-/** A hall with a pitched roof; the ridge runs along X. */
-function hall(k: Kit, x: number, z: number, l: number, w: number, h: number): void {
-  k.box('#d9cdb4', x, 0, z, l, h, w);
-  for (const s of [-1, 1]) for (let i = 0; i <= 4; i++) k.box(WOOD_DARK, x - l / 2 + (i / 4) * l, 0, z + (s * w) / 2, 0.05, h, 0.03);
-  k.box(WOOD_DARK, x, h * 0.5, z, l + 0.02, 0.05, w + 0.04);
-  k.box(WOOD_DARK, x, h - 0.04, z, l + 0.08, 0.06, w + 0.1);
-  // Two sloping slabs meeting at the ridge.
-  const rise = w * 0.62;
-  const steps = 5;
-  for (let i = 0; i < steps; i++) k.box('team', x, h + (i / steps) * rise, z, l + 0.16, rise / steps + 0.01, (w + 0.2) * (1 - (i + 0.35) / steps));
-  k.box(WOOD_DARK, x, h + rise, z, l + 0.18, 0.04, 0.07);
-}
-
 /** The castle (4x4 tiles): curtain walls, corner towers, gatehouse and keep, by era and level. */
 export function castle(k: Kit, w: Kit, era: number, level: number): Works {
   return eraStyle(era) === 2 ? fortress(k, w, era, level) : stoneCastle(k, w, era, level);
 }
 
-function stoneCastle(k: Kit, w: Kit, era: number, level: number): Works {
-  const W = 1.55;
-  const h = 0.9 + level * 0.08;
-  const guns = era >= 4;
-  k.box(STONE_DARK, 0, 0, 0, 2 * W, 0.05, 2 * W); // courtyard paving
-  rampart(k, -W, -W, W, -W, h, 0.3, false);
-  rampart(k, -W, -W, -W, W, h, 0.3, false);
-  rampart(k, W, -W, W, W, h, 0.3, level >= 2 && !guns);
-  rampart(k, -W, W, -0.5, W, h, 0.3, level >= 2 && !guns);
-  rampart(k, 0.5, W, W, W, h, 0.3, level >= 2 && !guns);
+/** Handrail on thin posts from (ax, az) to (bx, bz), axis-aligned. */
+function railing(k: Kit, ax: number, az: number, bx: number, bz: number, y: number): void {
+  const len = Math.hypot(bx - ax, bz - az);
+  const along = Math.abs(bx - ax) > Math.abs(bz - az);
+  for (const h of [0.07, 0.14]) k.box('iron', (ax + bx) / 2, y + h, (az + bz) / 2, along ? len : 0.012, 0.012, along ? 0.012 : len);
+  const n = Math.round(len / 0.24);
+  for (let i = 0; i <= n; i++) k.box('iron', ax + ((bx - ax) * i) / n, y, az + ((bz - az) * i) / n, 0.014, 0.15, 0.014);
+}
 
-  const th = 1.5 + level * 0.14;
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    if (guns) {
-      // Star-fort bastion: an arrowhead of low, thick masonry with cannon.
-      const [x, z] = [sx * W * 1.02, sz * W * 1.02];
-      k.cyl(STONE_DARK, x, 0, z, 0.58, 0.68, 0.35, 4, 0);
-      k.cyl(STONE, x, 0.35, z, 0.54, 0.58, h - 0.2, 4, 0);
-      k.cyl(STONE_DARK, x, h + 0.15, z, 0.6, 0.6, 0.07, 4, 0);
-      const a = Math.atan2(sz, sx);
-      for (const d of level >= 3 ? [-0.75, 0, 0.75] : [-0.45, 0.45]) {
-        k.tube('bronze', x + Math.cos(a + d) * 0.02, h + 0.33, z + Math.sin(a + d) * 0.02, 0.55, 0.075, 0.055, 0.04, -(a + d));
-        k.box(WOOD_DARK, x + Math.cos(a + d) * 0.1, h + 0.22, z + Math.sin(a + d) * 0.1, 0.24, 0.07, 0.14, -(a + d));
-      }
-    } else drum(k, sx * W, sz * W, 0.36, th, true, level >= 3);
+/** The working clutter of a real fortress: seams, bolts, rails, pipes, ladders, lamps, sandbags, vents. */
+function fittings(k: Kit, nuclear: boolean, deck: number, bx: number, bz: number): void {
+  // Tie-bolt holes in the concrete, on the sides in view.
+  for (let i = 0; i < 12; i++) {
+    const u = -1.02 + i * 0.185;
+    k.box(DARK, 1.585, 0.97, u, 0.008, 0.02, 0.02);
+    k.box(DARK, u, 0.97, 1.585, 0.02, 0.02, 0.008);
   }
-
-  // Gatehouse on the viewer's left-hand face.
-  for (const s of [-1, 1]) drum(k, s * 0.42, W + 0.06, 0.26, h + 0.42, !guns, level >= 3);
-  k.box(STONE, 0, 0, W, 0.62, h + 0.3, 0.5);
-  squareMerlons(k, 0, h + 0.3, W, 0.24, 3);
-  k.box(DARK, 0, 0, W + 0.24, 0.36, 0.52, 0.04);
-  k.tube(DARK, 0, 0.52, W + 0.22, 0.04, 0.18, 0.18, 0, -Math.PI / 2);
-  for (let i = 0; i < 4; i++) k.box('iron', -0.135 + i * 0.09, 0.16, W + 0.265, 0.02, 0.5, 0.02);
-  for (const y of [0.28, 0.44, 0.58]) k.box('iron', 0, y, W + 0.265, 0.32, 0.02, 0.02);
-  k.box(WOOD, 0, 0.02, W + 0.42, 0.38, 0.04, 0.34); // drawbridge
-  banner(k, 0, h + 0.22, W + 0.27, 'z', 0.2, 0.26);
-
-  // The keep.
-  const kx = -0.3;
-  const kz = -0.3;
-  const kr = 0.68;
-  const kh = 2.0 + level * 0.28;
-  k.cyl(STONE_DARK, kx, 0, kz, kr * 1.45, kr * 1.65, 0.5, 4, Q);
-  k.box(STONE, kx, 0.4, kz, kr * 2, kh - 0.4, kr * 2);
-  for (const y of [1.15, 1.75]) k.box(STONE_DARK, kx, y, kz, kr * 2 + 0.06, 0.05, kr * 2 + 0.06);
-  for (let i = 0; i < 6; i++) {
-    const o = -kr + 0.12 + i * ((2 * kr - 0.24) / 5);
-    for (const s of [-1, 1]) {
-      k.box(STONE_DARK, kx + o, kh - 0.14, kz + s * (kr + 0.05), 0.08, 0.14, 0.12);
-      k.box(STONE_DARK, kx + s * (kr + 0.05), kh - 0.14, kz + o, 0.12, 0.14, 0.08);
-    }
+  // Rails round the deck and the roof.
+  railing(k, 1.54, -0.95, 1.54, 0.95, 1.04);
+  railing(k, -0.95, 1.54, 0.95, 1.54, 1.04);
+  railing(k, bx + 0.78, bz - 0.78, bx + 0.78, bz + 0.1, deck);
+  railing(k, bx - 0.78, bz + 0.78, bx + 0.1, bz + 0.78, deck);
+  // Steel door, ladder and pipes on the command block.
+  const wall = bz + 0.75;
+  k.box('iron', bx - 0.42, 1.04, wall + 0.012, 0.22, 0.36, 0.03);
+  k.box('gilt', bx - 0.42, 1.41, wall + 0.03, 0.1, 0.02, 0.05);
+  k.box(DARK, bx - 0.35, 1.2, wall + 0.03, 0.02, 0.06, 0.02);
+  for (const s of [-1, 1]) k.box('iron', bx + 0.77, 1.04, bz - 0.3 + s * 0.06, 0.02, deck - 1.02, 0.014);
+  for (let y = 1.1; y < deck; y += 0.075) k.box('iron', bx + 0.775, y, bz - 0.3, 0.018, 0.012, 0.12);
+  for (const [o, r] of [[-0.52, 0.03], [-0.6, 0.022]]) {
+    k.cyl('bronze', bx + 0.79, 1.04, bz + o, r, r, deck - 1.1, 10);
+    for (const y of [1.2, deck - 0.2]) k.box('iron', bx + 0.79, y, bz + o, 0.08, 0.025, 0.08);
   }
-  k.box(STONE, kx, kh, kz, kr * 2 + 0.24, 0.1, kr * 2 + 0.24);
-  squareMerlons(k, kx, kh + 0.1, kz, kr + 0.08, 6);
-  for (const o of [-0.34, 0.34]) for (const y of [1.3, ...(level >= 2 ? [1.92] : [])]) {
-    slit(k, kx + kr, y, kz + o, 'x', 0.1, 0.28);
-    slit(k, kx + o, y, kz + kr, 'z', 0.1, 0.28);
+  // Ventilators with cowls and grilles.
+  for (const [x, z] of [[0.95, -1.05], [1.2, -0.75], [-1.05, 0.95]]) {
+    k.cyl('iron', x, 1.04, z, 0.075, 0.09, 0.2, 14);
+    k.ball('iron', x, 1.27, z, 0.095);
+    k.tube(DARK, x + 0.03, 1.27, z + 0.03, 0.07, 0.07, 0.07, 0, -Math.PI / 4);
   }
-  banner(k, kx + kr + 0.03, kh - 0.2, kz, 'x', 0.3, 0.8);
-  banner(k, kx, kh - 0.2, kz + kr + 0.03, 'z', 0.3, 0.8);
-  let height = kh + 0.7;
-  if (guns) {
-    // Domed gun platform with a heavy cannon that turns to the enemy.
-    k.cyl(STONE_DARK, kx, kh + 0.1, kz, 0.5, 0.52, 0.18, 24);
-    height = kh + 0.9;
-  } else {
-    // Stair turrets at the keep's corners and a steep roof between them.
-    for (const [sx, sz] of level >= 3 ? [[1, -1], [-1, 1], [-1, -1], [1, 1]] : level === 2 ? [[1, -1], [-1, 1]] : [[-1, -1]]) {
-      const [x, z] = [kx + sx * kr, kz + sz * kr];
-      k.cyl(STONE, x, kh - 0.7, z, 0.2, 0.2, 1.05, 16);
-      k.cyl(STONE_DARK, x, kh - 0.86, z, 0.2, 0.06, 0.18, 16);
-      k.cyl(STONE_DARK, x, kh + 0.33, z, 0.24, 0.2, 0.07, 16);
-      k.cone('team', x, kh + 0.4, z, 0.25, 0.5, 16);
-      k.ball(level >= 3 ? 'gold' : 'iron', x, kh + 0.92, z, 0.035);
-    }
-    k.cone('team', kx, kh + 0.1, kz, kr * 1.08, 0.75, 4, Q);
-    pennant(k, kx, kh + 0.8, kz, 0.6);
-    height = kh + 1.4;
+  k.box('olive', 0.95, 1.04, -0.3, 0.46, 0.18, 0.4);
+  for (let i = 0; i < 6; i++) k.box(DARK, 0.78 + i * 0.068, 1.215, -0.3, 0.03, 0.014, 0.33);
+  // Floodlights over the doors and on the block.
+  for (const s of [-1, 1]) {
+    k.box('iron', s * 0.36, 0.78, 1.9, 0.02, 0.12, 0.02);
+    k.box('iron', s * 0.36, 0.88, 1.93, 0.1, 0.07, 0.07);
+    k.box('glass', s * 0.36, 0.885, 1.968, 0.08, 0.055, 0.01);
   }
-  if (level >= 3) k.box('gold', kx, kh + 0.03, kz, kr * 2 + 0.27, 0.04, kr * 2 + 0.27);
-
-  // Courtyard life: a timbered hall, barrels and hay.
-  hall(k, 0.92, -0.75, 0.62, 0.72, 0.5);
-  for (const [x, z] of [[0.7, 0.9], [0.86, 0.98], [0.76, 1.08]]) {
-    k.cyl(WOOD, x, 0.05, z, 0.07, 0.07, 0.17, 10);
-    k.cyl('iron', x, 0.11, z, 0.075, 0.075, 0.02, 10);
+  for (const o of [-0.62, 0.62]) {
+    k.box('iron', bx + 0.8, deck - 0.16, bz + o, 0.07, 0.07, 0.1);
+    k.box('glass', bx + 0.838, deck - 0.155, bz + o, 0.01, 0.055, 0.08);
   }
-  k.cone('#c8a858', -1.05, 0.05, 0.95, 0.22, 0.3, 10);
-  pennant(k, 1.55, guns ? h + 0.2 : th + 0.85, 1.55, 0.35);
-
-  if (guns) {
-    // On its turntable: the pivot sits at the castle's centre, so keep the gun close to it.
-    k.box(STONE, 0, 0, 0, 0.5, 0.2, 0.5);
-    w.box(WOOD, -0.1, 0.02, 0, 0.7, 0.18, 0.34);
-    w.tube('bronze', -0.4, 0.3, 0, 1.15, 0.14, 0.1, 0.12);
-    w.tube('bronze', 0.68, 0.43, 0, 0.07, 0.13, 0.13, 0.12);
-    for (const s of [-1, 1]) for (const x of [-0.34, 0.12]) w.tube(WOOD_DARK, x, 0.1, s * 0.17, 0.07, 0.11, 0.11, 0, s * -Math.PI / 2);
-    return { height, muzzle: kh + 0.55, mount: kh + 0.28 };
+  // Checkpoint in front of the gate: sandbags, striped barrier and bollards.
+  for (const s of [-1, 1]) for (let row = 0; row < 3; row++) for (let i = 0; i < 4 - row; i++) {
+    const x = s * (0.62 + (i + row / 2) * 0.13);
+    k.add(new SphereGeometry(0.075, 8, 6), '#a08c62', new Vector3(x, 0.035 + row * 0.06, 1.99 + (i % 2) * 0.012), undefined, new Vector3(1, 0.55, 0.65));
   }
-  return { height, muzzle: kh * 0.8 };
+  if (!nuclear) for (const [x, z] of [[1.0, 0.45], [1.12, 0.55], [1.02, 0.62]]) {
+    k.cyl('olive', x, 1.04, z, 0.06, 0.06, 0.17, 12);
+    for (const y of [1.09, 1.15]) k.cyl('iron', x, y, z, 0.064, 0.064, 0.01, 12);
+  }
 }
 
 /** Industrial to Nuclear Era fortress: sloped concrete, gun turrets and a command block. */
@@ -647,6 +552,8 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
     k.box('gold', 0, 0.99, 0, 3.19, 0.035, 3.19);
   }
 
+  fittings(k, nuclear, deck, bx, bz);
+
   // The great gun, on the block's roof (its pivot is the castle's centre, just inside the block's corner).
   k.cyl('iron', 0, 1.04, 0, 0.5, 0.56, bh + 0.12, 24);
   if (nuclear) {
@@ -671,9 +578,19 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
   } else {
     w.cyl('olive', 0, 0, 0, 0.44, 0.5, 0.16, 20);
     w.box('olive', -0.08, 0.16, 0, 0.8, 0.32, 0.66);
+    // Sloped mantlet, rivets, hatch, sight and stowage.
+    w.add(new CylinderGeometry(0.2, 0.33, 0.24, 4), 'olive', new Vector3(0.26, 0.32, 0), new Euler(Math.PI / 4, 0, -Math.PI / 2, 'ZXY'));
+    for (const s of [-1, 1]) for (let i = 0; i < 7; i++) for (const y of [0.2, 0.44]) w.box('iron', -0.42 + i * 0.11, y, s * 0.332, 0.018, 0.018, 0.01);
+    w.cyl('iron', -0.2, 0.48, 0.14, 0.1, 0.11, 0.03, 16);
+    w.cyl('iron', -0.2, 0.51, 0.14, 0.02, 0.02, 0.03, 8);
+    w.box('iron', 0.1, 0.48, -0.18, 0.12, 0.08, 0.1);
+    w.box('glass', 0.163, 0.5, -0.18, 0.008, 0.04, 0.07);
+    w.box(WOOD, -0.52, 0.2, 0, 0.1, 0.16, 0.46);
     for (const s of [-1, 1]) {
       w.tube('iron', 0.3, 0.34, s * 0.17, 1.05, 0.085, 0.06, 0.1);
-      w.tube('iron', 1.3, 0.44, s * 0.17, 0.09, 0.09, 0.09, 0.1);
+      w.tube('iron', 1.26, 0.436, s * 0.17, 0.05, 0.09, 0.09, 0.1);
+      w.tube('iron', 1.35, 0.445, s * 0.17, 0.05, 0.09, 0.09, 0.1);
+      w.tube('olive', 0.3, 0.34, s * 0.17, 0.4, 0.11, 0.1, 0.1);
     }
   }
   return { height: deck + 1.1, muzzle: deck + 0.4, mount: deck + 0.02 };

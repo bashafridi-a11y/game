@@ -270,8 +270,33 @@ export function isFort(kind: EntityKind): boolean {
   return kind === 'wall' || kind === 'gate' || isStronghold(kind);
 }
 
+/** Finished towers and castles by look: a castle takes long enough to model that building it twice would stutter. */
+const built = new Map<string, FortModel>();
+
+/** Another copy of a model, sharing its geometry and materials. */
+function copyFort(m: FortModel): FortModel {
+  const root = new Group();
+  const model = new Group();
+  root.add(model);
+  let turret: Group | undefined;
+  for (const part of m.model.children) {
+    const c = part.clone() as Group;
+    if (part === m.turret) turret = c;
+    model.add(c);
+  }
+  return { ...m, root, model, turret };
+}
+
 /** Model for a wall, gate, tower or castle. `mask` holds connected neighbours (see DIRS8), `level` is 1..3. */
 export function makeFort(kind: EntityKind, era: number, team: Team, mask: number, seed: number, level = 1): FortModel {
+  if (!isStronghold(kind)) return buildFort(kind, era, team, mask, seed, level);
+  const key = `${kind}|${era}|${team}|${level}`;
+  let m = built.get(key);
+  if (!m) built.set(key, (m = buildFort(kind, era, team, mask, seed, level)));
+  return copyFort(m);
+}
+
+function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed: number, level: number): FortModel {
   const k = new Kit();
   const w = new Kit();
   let height = 1.1;
