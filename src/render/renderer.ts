@@ -1,3 +1,4 @@
+import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
@@ -129,6 +130,7 @@ export class Renderer {
     overlay: {
       box: { x0: number; y0: number; x1: number; y1: number } | null;
       marker: { x: number; y: number; age: number } | null;
+      rally?: RallyFlag[];
       ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
     },
     vis: { fog: Uint8Array | null; canSee: (id: EntityId) => boolean },
@@ -397,6 +399,8 @@ export class Renderer {
       this.fog.update(m, vis.fog, this.time);
       this.fog.draw(b, left, top, bw, bh);
     }
+
+    if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time);
 
     // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.
     const R = STRIKE.radius;

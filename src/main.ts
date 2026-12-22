@@ -14,6 +14,7 @@ import { CameraInput } from './ui/input';
 import { Minimap } from './ui/minimap';
 import { SelectionController } from './ui/selection';
 import { Placement } from './ui/placement';
+import { rallyFlags } from './ui/rally';
 import { installOrders } from './ui/orders';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
@@ -331,7 +332,7 @@ startLoop({
       }
     } else lastCursor = '?';
     tutorial?.update(performance.now());
-    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
+    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     saves.afterRender();
     minimapTimer += dt;
     if (minimapTimer > 100) {
