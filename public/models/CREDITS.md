@@ -9,7 +9,6 @@ from, or made to look like, another game.
 
 | Folder | Pack | Author | Licence |
 | --- | --- | --- | --- |
-| `human/` | Universal Animation Library (mannequin from volume 2, clips from volumes 1 and 2) | Quaternius ([quaternius.com](https://quaternius.com)) | CC0 1.0 |
 | `ph/` | Rocks, shrubs, ferns, grass, stump, dead trunk, cannon, barrels, crate, fire pit | Poly Haven ([polyhaven.com](https://polyhaven.com)) | CC0 1.0 |
 | `hex/` | KayKit Medieval Hexagon Pack 1.0 | Kay Lousberg ([kaylousberg.com](https://kaylousberg.com)) | CC0 1.0 |
 | `city/` | KayKit City Builder Bits 1.0 | Kay Lousberg | CC0 1.0 |
@@ -30,10 +29,10 @@ from, or made to look like, another game.
 
 Licence texts: `licenses/`. The pack files were converted to self-contained `.glb` with
 textures capped at 512 px by `tools/assets/stage.sh`, which also lists each source file.
-Poly Haven models were simplified and resized to 512 px with gltf-transform. The human
-mannequin and clips were converted with `tools/assets/ual2.mjs` (see `tools/assets/README.md`).
+Poly Haven models were simplified and resized to 512 px with gltf-transform.
 Trees, grass and wheat are built in code (`src/render3d/trees.ts`) and textured with the
-ambientCG leaf and bark sets below. Weapons, tools and helmets are procedural (`human.ts`).
+ambientCG leaf and bark sets below. Weapons, tools, hats and
+helmets are procedural (`props.ts`, `folk.ts`).
 
 ## Ground textures (`public/textures`)
 

@@ -5,21 +5,12 @@ import {
 import { pbrTex } from './pbr';
 
 /**
- * Procedural war gear: horse tack and barding, and soldiers' kit (cloaks, plumes, quivers,
- * scabbards, pauldrons, packs). Everything is built in the model's own rest-pose metres and then
+ * Procedural war gear: horse tack and barding, and soldiers' kit (plumes, sashes,
+ * epaulettes, capes, up-armour). Everything is built in the model's own rest-pose metres and then
  * re-parented onto bones with `attach`, so it rides along with the animation.
  */
 
 export type Tack = 'blanket' | 'saddle' | 'barded' | 'shabraque';
-
-export interface Kit {
-  cloak?: boolean;
-  plume?: boolean;
-  quiver?: boolean;
-  scabbard?: boolean;
-  pauldrons?: boolean;
-  pack?: boolean;
-}
 
 const GOLD = '#c9a44a';
 
@@ -350,125 +341,6 @@ export function dressHorse(inst: Object3D, tack: Tack, team: string, era: number
   put(head, 'mount_head');
 }
 
-// --- Soldiers' kit (mannequin rest pose: T-pose, metres, +Z forward) ---
-
-export function dressSoldier(inst: Object3D, kit: Kit, team: string): void {
-  const m = M();
-  const parts: Array<[Object3D, string]> = [];
-  if (kit.cloak) {
-    // A cape from the shoulders to the knees, falling behind the back.
-    // Hung from the middle of the back so a twisting torso does not swing it far out.
-    const g = new CylinderGeometry(0.19, 0.29, 0.78, 14, 4, true, Math.PI * 0.6, Math.PI * 0.8);
-    const c = mesh(g, clothMat('cloak', team));
-    c.position.set(0, 1.1, -0.05);
-    parts.push([c, 'spine_02']);
-    const clasp = mesh(new SphereGeometry(0.022, 8, 6), m.brass);
-    clasp.position.set(0.13, 1.44, 0.07);
-    parts.push([clasp, 'spine_03']);
-  }
-  if (kit.plume) {
-    const p = mesh(new SphereGeometry(0.05, 8, 6), plumeMat(team));
-    p.scale.set(0.7, 1.5, 1.8);
-    p.position.set(0, 1.92, -0.02);
-    parts.push([p, 'Head']);
-  }
-  if (kit.quiver) {
-    const q = new Group();
-    q.add(mesh(new CylinderGeometry(0.055, 0.045, 0.55, 10, 1, true), m.leather));
-    for (let i = 0; i < 6; i++) {
-      const a = mesh(new CylinderGeometry(0.004, 0.004, 0.62, 4), m.wood);
-      a.position.set(Math.cos(i) * 0.025, 0.08, Math.sin(i) * 0.025);
-      const f = mesh(new BoxGeometry(0.03, 0.07, 0.002), plumeMat(team));
-      f.position.set(a.position.x, 0.36, a.position.z);
-      q.add(a, f);
-    }
-    q.position.set(0.1, 1.28, -0.17);
-    q.rotation.z = -0.35;
-    parts.push([q, 'spine_03']);
-    parts.push([rod(new Vector3(0.17, 1.45, 0.08), new Vector3(-0.14, 1.0, 0.1), 0.012, m.darkLeather), 'spine_03']);
-  }
-  if (kit.scabbard) {
-    const s = mesh(new BoxGeometry(0.05, 0.8, 0.025), m.darkLeather);
-    s.position.set(0.17, 0.62, -0.02);
-    s.rotation.x = 0.35;
-    const tip = mesh(new BoxGeometry(0.055, 0.06, 0.03), m.brass);
-    tip.position.set(0.17, 0.25, -0.16);
-    parts.push([s, 'pelvis'], [tip, 'pelvis']);
-  }
-  if (kit.pauldrons) {
-    for (const sx of [-1, 1]) {
-      const p = mesh(new SphereGeometry(0.1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), m.steel);
-      p.scale.set(1.15, 0.8, 1.05);
-      p.position.set(sx * 0.2, 1.43, -0.04);
-      p.rotation.z = -sx * 0.5;
-      parts.push([p, sx > 0 ? 'upperarm_l' : 'upperarm_r']);
-    }
-  }
-  if (kit.pack) {
-    const olive = new MeshStandardMaterial({ color: '#4c5136', roughness: 0.9 });
-    const b = mesh(new BoxGeometry(0.3, 0.38, 0.16), olive);
-    b.position.set(0, 1.22, -0.2);
-    const roll = mesh(new CylinderGeometry(0.06, 0.06, 0.34, 8), olive);
-    roll.rotation.z = Math.PI / 2;
-    roll.position.set(0, 1.45, -0.2);
-    parts.push([b, 'spine_03'], [roll, 'spine_03']);
-    for (const sx of [-1, 1]) {
-      const pouch = mesh(new BoxGeometry(0.08, 0.09, 0.06), olive);
-      pouch.position.set(sx * 0.1, 0.98, 0.13);
-      parts.push([pouch, 'pelvis']);
-    }
-  }
-  if (!parts.length) return;
-  inst.updateMatrixWorld(true);
-  for (const [o, b] of parts) {
-    const target = inst.getObjectByName(b) ?? inst;
-    inst.add(o);
-    o.updateMatrixWorld(true);
-    target.attach(o);
-  }
-}
-
-/** A cavalry lance (≈3.2 m) with a vamplate and a team pennant, along +Y from the grip. */
-export function makeLance(team: string): Object3D {
-  const m = M();
-  const g = new Group();
-  const shaft = mesh(new CylinderGeometry(0.02, 0.03, 3.2, 8), m.wood);
-  shaft.position.y = 1.0;
-  const tip = mesh(new ConeGeometry(0.028, 0.25, 6), m.steel);
-  tip.position.y = 2.7;
-  const vamp = mesh(new ConeGeometry(0.1, 0.18, 12, 1, true), m.steel);
-  vamp.position.y = 0.14;
-  vamp.rotation.x = Math.PI;
-  const flag = mesh(new BufferGeometry().setFromPoints([new Vector3(0, 2.5, 0), new Vector3(0, 2.25, 0), new Vector3(0, 2.38, 0.42)]), clothMat('cloak', team));
-  flag.geometry.computeVertexNormals();
-  g.add(shaft, tip, vamp, flag);
-  return g;
-}
-
-/** A curved cavalry sabre with a brass guard, along +Y from the grip. */
-export function makeSabre(): Object3D {
-  const m = M();
-  const g = new Group();
-  // Blade: short segments bending gently back along a curve.
-  let p = new Vector3(0, 0.08, 0);
-  for (let i = 0; i < 7; i++) {
-    const a = 0.03 + i * 0.035;
-    const q = p.clone().add(new Vector3(0, Math.cos(a), -Math.sin(a)).multiplyScalar(0.12));
-    const seg = mesh(new BoxGeometry(0.006, 0.125, 0.034 - i * 0.002), m.steel);
-    seg.position.copy(p).add(q).multiplyScalar(0.5);
-    seg.rotation.x = -a;
-    g.add(seg);
-    p = q;
-  }
-  const grip = mesh(new CylinderGeometry(0.016, 0.016, 0.13, 6), m.darkLeather);
-  grip.position.y = -0.02;
-  const guard = mesh(new TorusGeometry(0.05, 0.006, 4, 10, Math.PI), m.brass);
-  guard.position.set(0, 0.0, 0.03);
-  guard.rotation.y = Math.PI / 2;
-  g.add(grip, guard);
-  return g;
-}
-
 // --- Ornaments for the sculpted rider rigs (metres, rider faces +Z, shield on the left arm) ---
 
 const emblemCache = new Map<string, CanvasTexture>();
@@ -548,7 +420,7 @@ export function adornRider(inst: Object3D, team: string): void {
   arm.push(emblem);
   inst.updateMatrixWorld(true);
   const put = (list: Object3D[], b: string) => {
-    const target = inst.getObjectByName(b) ?? inst;
+    const target = boneOf(inst, b) ?? inst;
     for (const o of list) {
       inst.add(o);
       o.updateMatrixWorld(true);
@@ -557,6 +429,12 @@ export function adornRider(inst: Object3D, team: string): void {
   };
   put(head, 'head');
   put(arm, 'forearm.L');
+}
+
+/** A rig bone by its Blender name: the loader strips dots, and the villager woman has a prefix. */
+function boneOf(inst: Object3D, name: string): Object3D | undefined {
+  const n = name.replace('.', '');
+  return inst.getObjectByName(n) ?? inst.getObjectByName(`woman_${n}`);
 }
 
 // --- Rank and upgrade looks ---
@@ -572,7 +450,7 @@ export function adornRank(inst: Object3D, rank: number, team: string, plumed: bo
   const m = M();
   inst.updateMatrixWorld(true);
   const at = (b: string, fallback: Vector3) => {
-    const o = inst.getObjectByName(b);
+    const o = boneOf(inst, b);
     if (!o) return fallback.clone();
     const p = new Vector3();
     o.getWorldPosition(p);
@@ -642,7 +520,7 @@ export function adornRank(inst: Object3D, rank: number, team: string, plumed: bo
 
   for (const [o, b] of parts) {
     o.traverse((c) => (c.castShadow = true));
-    const target = inst.getObjectByName(b) ?? inst;
+    const target = boneOf(inst, b) ?? inst;
     inst.add(o);
     o.updateMatrixWorld(true);
     target.attach(o);
