@@ -15,6 +15,7 @@ import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
 import { portrait } from './portrait';
 import { ICONS } from './icons';
+import { idleWorkers, workerJob } from './workers';
 import { modalOpen } from './modal';
 import { isTyping } from './input';
 import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey } from './settings';
@@ -119,6 +120,8 @@ function shortCost(c: Partial<Resources>): string {
  */
 export class Hud {
   private res: Record<'wood' | 'food' | 'gold' | 'stone' | 'pop', HTMLSpanElement> = {} as never;
+  private idle = el('button', 'idle-btn');
+  private lastIdle = -1;
   private era = el('div', 'era-label');
   private clock = el('div', 'clock');
   private actions = el('div', 'actions');
@@ -143,6 +146,8 @@ export class Hud {
   onAttackMove: (() => void) | null = null;
   /** Unit panel filter: keep only (or with remove, drop) one kind from the selection. */
   onFilter: ((kind: string, remove: boolean) => void) | null = null;
+  /** Selects the next idle worker and jumps to it. */
+  onIdle: (() => void) | null = null;
   onHelp: (() => void) | null = null;
   onMenu: (() => void) | null = null;
   /** Starts strike targeting for the selected silo (wired by main). */
@@ -168,6 +173,12 @@ export class Hud {
       resWrap.append(item);
       this.res[k] = v;
     });
+    this.idle.dataset.tag = 'idle';
+    this.idle.addEventListener('click', () => {
+      this.idle.blur(); // keys belong to the game, not to this button
+      this.onIdle?.();
+    });
+    resWrap.append(this.idle);
     const title = el('div', 'game-title', 'EPOCHS');
     const help = el('button', 'top-btn', 'Help');
     help.title = `User manual (${keyLabel(keyOf('help'))})`;
@@ -214,6 +225,13 @@ export class Hud {
     const pop = populationOf(s, this.player);
     this.res.pop.textContent = `${pop.current} / ${pop.max}`;
     this.res.pop.parentElement!.classList.toggle('capped', pop.current >= pop.max);
+    const idle = idleWorkers(s, this.player).length;
+    if (idle !== this.lastIdle) {
+      this.lastIdle = idle;
+      this.idle.textContent = `${idle} idle`;
+      this.idle.classList.toggle('show', idle > 0);
+    }
+    this.idle.title = `Workers with nothing to do: click to jump to the next one (${keyLabel(keyOf('idleWorker'))})`;
     this.era.textContent = ERAS[p.era].name;
     const secs = Math.floor(s.tick / 20);
     this.clock.textContent = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
@@ -230,7 +248,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -575,11 +593,8 @@ export class Hud {
       }
       const cons = s.c.construction[id];
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));
-      const w = s.c.worker[id];
-      if (w) {
-        const what = w.task === 'idle' ? 'Idle' : w.task === 'build' ? 'Building' : `Gathering ${s.map.resource[idx(s.map, w.resX, w.resY)] ? resName(s.map.resource[idx(s.map, w.resX, w.resY)])[1].toLowerCase() : w.carryKind ?? ''}`;
-        this.status.append(el('div', 'status-stats', `${what}${w.carry ? `   ·   Carrying ${w.carry} ${w.carryKind}` : ''}`));
-      }
+      const job = workerJob(s, id);
+      if (job) this.status.append(el('div', 'status-stats', job));
       const cap = def.garrison ?? 0;
       if (cap && s.c.construction[id] === undefined) {
         const n = garrisonOf(s, id).length;

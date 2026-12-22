@@ -172,7 +172,7 @@ export const CHAPTERS: ChapterDef[] = [
     ],
     goals: [
       { id: 'find', text: 'Find the flint quarry in the hills and clear its guards' },
-      { id: 'claim', text: 'Build a Storehouse beside the quarry' },
+      { id: 'claim', text: 'Build a Cache Pit (storehouse) beside the quarry' },
       { id: 'stone', text: 'Store 200 stone' },
       { id: 'band', text: 'Drive off the Ashen hunting band', hidden: true },
       { id: 'hearth', text: 'Keep the Hearth Camp standing', keep: true },
