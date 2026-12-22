@@ -216,7 +216,7 @@ export class Hud {
       this.renderActions(actions);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -235,7 +235,7 @@ export class Hud {
     const room = [...shelterRoom(s, this.player).values()].reduce((n, r) => n + Math.max(0, r), 0);
     const out = alarmWorkers(s, this.player).length;
     const why = !out ? ' (no workers outside)' : !room ? ' (no room left: build towers)' : '';
-    return { key: keyOf('alarm'), tag: 'alarm', label: 'Alarm', hint: `Sound the alarm: workers run to the nearest capital or tower with room. Room for ${room} of ${out}${why}`, enabled: !why, icon: this.bells[0], run: ring(true) };
+    return { key: keyOf('alarm'), tag: 'alarm', label: 'Alarm', hint: `Sound the alarm: workers run to the nearest capital or tower with room. ${room >= out ? 'There is room for everyone' : `Room for ${room} of ${out}`}${why}`, enabled: !why, icon: this.bells[0], run: ring(true) };
   }
 
   private buildActions(s: GameState, sel: EntityId[]): Action[] {
