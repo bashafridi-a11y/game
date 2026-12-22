@@ -17,6 +17,9 @@ export class SoftFog {
   private offsetX = 0;
   private last = -1e9;
   private vals = new Float32Array(0);
+  /** Per fog pixel: the first of the four tiles it blends (-1 = off the map), and how far toward the next ones. */
+  private cells: Int32Array | null = null;
+  private mix: Float32Array | null = null;
 
   /** `lift` (optional): screen px the ground is raised at a world point, so fog sits on plateaus. */
   update(m: TileMap, fog: Uint8Array, time: number, lift?: (x: number, y: number) => number): void {
@@ -32,8 +35,32 @@ export class SoftFog {
       this.offsetX = h * HALF_W;
       this.vals = new Float32Array(w * h);
     }
-    for (let i = 0; i < w * h; i++) this.vals[i] = fog[i] === 2 ? 0 : fog[i] === 1 ? 0.5 : 1;
-    const { width: W, height: H } = this.canvas;
+    if (!this.cells) this.project(w, h, lift);
+    const vals = this.vals;
+    for (let i = 0; i < w * h; i++) vals[i] = fog[i] === 2 ? 0 : fog[i] === 1 ? 0.5 : 1;
+    const d = this.img!.data;
+    const cells = this.cells!;
+    const mix = this.mix!;
+    for (let p = 0, o = 3; p < cells.length; p++, o += 4) {
+      const i = cells[p];
+      if (i < 0) continue; // off the map: stays opaque
+      const fx = mix[p * 2];
+      const fy = mix[p * 2 + 1];
+      const r = fx > 0 ? 1 : 0;
+      const u = fy > 0 ? w : 0;
+      const a = vals[i];
+      const b = vals[i + r];
+      const c = vals[i + u];
+      d[o] = Math.round((a + (b - a) * fx + (c - a) * fy + (a - b - c + vals[i + u + r]) * fx * fy) * 255);
+    }
+    this.ctx!.putImageData(this.img!, 0, 0);
+  }
+
+  /** Work out once which tiles each fog pixel blends (the ground does not move). */
+  private project(w: number, h: number, lift?: (x: number, y: number) => number): void {
+    const { width: W, height: H } = this.canvas!;
+    const cells = (this.cells = new Int32Array(W * H).fill(-1));
+    const mix = (this.mix = new Float32Array(W * H * 2));
     const d = this.img!.data;
     for (let py = 0; py < H; py++) {
       for (let px = 0; px < W; px++) {
@@ -48,32 +75,16 @@ export class SoftFog {
             y = ly / TILE_H - sx / TILE_W;
           }
         }
-        const o = (py * W + px) * 4;
-        let a = 1;
-        if (x >= -0.5 && y >= -0.5 && x < w + 0.5 && y < h + 0.5) a = this.sample(w, h, x, y);
-        d[o] = 10;
-        d[o + 1] = 8;
-        d[o + 2] = 6;
-        d[o + 3] = Math.round(a * 255);
+        const p = py * W + px;
+        d.set([10, 8, 6, 255], p * 4);
+        if (x < -0.5 || y < -0.5 || x >= w + 0.5 || y >= h + 0.5) continue;
+        const u = Math.min(w - 1, Math.max(0, x - 0.5));
+        const v = Math.min(h - 1, Math.max(0, y - 0.5));
+        cells[p] = Math.floor(v) * w + Math.floor(u);
+        mix[p * 2] = u - Math.floor(u);
+        mix[p * 2 + 1] = v - Math.floor(v);
       }
     }
-    this.ctx!.putImageData(this.img!, 0, 0);
-  }
-
-  private sample(w: number, h: number, x: number, y: number): number {
-    const u = Math.min(w - 1, Math.max(0, x - 0.5));
-    const v = Math.min(h - 1, Math.max(0, y - 0.5));
-    const i0 = Math.floor(u);
-    const j0 = Math.floor(v);
-    const i1 = Math.min(w - 1, i0 + 1);
-    const j1 = Math.min(h - 1, j0 + 1);
-    const fx = u - i0;
-    const fy = v - j0;
-    const a = this.vals[j0 * w + i0];
-    const b = this.vals[j0 * w + i1];
-    const c = this.vals[j1 * w + i0];
-    const e = this.vals[j1 * w + i1];
-    return a + (b - a) * fx + (c - a) * fy + (a - b - c + e) * fx * fy;
   }
 
   draw(b: CanvasRenderingContext2D, left: number, top: number, bw: number, bh: number): void {

@@ -2,6 +2,7 @@ import type { Camera } from '../render/camera';
 import { isKey, keyOf, settings } from './settings';
 
 const PAN_SPEED = 900; // view px per second at zoom 1
+const PAN_EASE = 60; // ms to pick up (or lose) most of the pan speed
 const EDGE = 14; // px from window edge that triggers edge panning
 const KEY_ZOOM = 1.25;
 export const DEFAULT_ZOOM = 1.5;
@@ -25,6 +26,9 @@ export function isTyping(e: Event): boolean {
  */
 export class CameraInput {
   private keys = new Set<string>();
+  /** Current key and edge pan speed (view px per second). */
+  private vx = 0;
+  private vy = 0;
   mouse = { x: -1, y: -1, inside: false };
   /** Set while a modal (menu, help) is open: no edge panning or keys. */
   blocked = () => false;
@@ -90,6 +94,7 @@ export class CameraInput {
   update(dtMs: number): void {
     if (this.blocked()) {
       this.keys.clear();
+      this.vx = this.vy = 0;
       return;
     }
     const st = settings();
@@ -109,11 +114,19 @@ export class CameraInput {
       if (y >= 0 && y < EDGE) ey -= 1;
       if (y > window.innerHeight - EDGE) ey += 1;
     }
-    const step = (PAN_SPEED * dtMs) / 1000;
+    let vx = 0;
+    let vy = 0;
     for (const [dx, dy, mul] of [[kx, ky, st.panSpeed], [ex, ey, st.edgeSpeed]]) {
       if (!dx && !dy) continue;
       const len = Math.hypot(dx, dy);
-      this.cam.pan((dx / len) * step * mul, (dy / len) * step * mul);
+      vx += (dx / len) * PAN_SPEED * mul;
+      vy += (dy / len) * PAN_SPEED * mul;
     }
+    // Ease the glide in and out instead of jerking to full speed.
+    const ease = 1 - Math.exp(-dtMs / PAN_EASE);
+    this.vx += (vx - this.vx) * ease;
+    this.vy += (vy - this.vy) * ease;
+    if (Math.hypot(this.vx, this.vy) < 4) this.vx = this.vy = 0;
+    else this.cam.pan((this.vx * dtMs) / 1000, (this.vy * dtMs) / 1000);
   }
 }

@@ -180,6 +180,9 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   with shadows whose frustum follows the view.
 - Post-processing (`world3d.ts`): GTAO ambient occlusion, bloom, colour grade (haze, S-curve,
   split tone, vignette), SMAA. `?fx=low` skips ambient occlusion for slower machines.
+- **Unit feel** (`render3d/motion.ts`, `gait.ts`, both pure and tested): the drawn unit follows the sim through `follow()` (tight on a path, softer when standing so nudges do not show), looks along its path (`lookAhead`), and walks only when really moving. `gaitFor(speed)` matches step rate and stride length to ground speed so feet do not skate; `makeGait` widens the thigh swing past the clip. `Renderer3D.heed(state, cmd)` (called from main's `commands.push` wrapper) turns ordered units in the next frame, before the sim tick, and colours the click marker. `hoverId` gives a hover ring. Never drive poses from raw position deltas.
+- In the sim, marching units are shouldered aside but not pushed backwards (`nudge` in `systems/movement.ts`), and a melee fighter trading blows holds contact up to `GRIP` beyond its reach (`systems/combat.ts`).
+- **Drawing cost:** `scatter.ts` keeps plants in 8x8-tile chunks and submits only those in view (`inView`, also used for units, buildings and wildlife); only changed chunks are replanted. Ambient occlusion reuses the picture's depth buffer (no extra scene pass) at one sample per point. `quality.ts` lowers the 3D resolution when frames run late and restores it. `warmUp` compiles this era's and the next era's unit materials ahead of time. Trim scanned clutter with `tools/assets/simplify.mjs`.
 - Fallback: until `Assets.done`, the procedural stand-ins (`kit.ts`, `buildings3d.ts`, `units3d.ts`,
   `nature.ts`) and the baked ground are shown.
 - Anim, facing and tools are derived from sim state each frame; render keeps only UI memory (yaw, dying list).

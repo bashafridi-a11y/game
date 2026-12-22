@@ -81,6 +81,7 @@ let story: StoryIntro | null = null;
   const push = commands.push.bind(commands);
   commands.push = (cmd) => {
     tutorial?.saw(cmd);
+    if (cmd.player === LOCAL_PLAYER && renderer instanceof Renderer3D) renderer.heed(state, cmd);
     push(cmd);
   };
 }
@@ -321,15 +322,18 @@ startLoop({
     // Tool cursor for what a right-click would do here (only outside placement/targeting).
     if (!selection.override) {
       let cur = '';
+      let under: EntityId | null = null;
       if (input.mouse.inside) {
         const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
-        const tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, selection.pick(w.x, w.y), w.x, w.y, hover !== null);
+        under = selection.pick(w.x, w.y);
+        const tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, under, w.x, w.y, hover !== null);
         if (tool) cur = cursorCss(tool);
       }
       if (cur !== lastCursor) {
         lastCursor = cur;
         canvas.style.cursor = cur;
       }
+      if (renderer instanceof Renderer3D) renderer.hoverId = under;
     } else lastCursor = '?';
     tutorial?.update(performance.now());
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);

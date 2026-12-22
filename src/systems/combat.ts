@@ -15,6 +15,9 @@ import { MORALE } from '../entities/upgrades';
 const BODY = 0.3;
 const SCAN_EVERY = 5;
 const CHASE_REPATH = 12;
+/** A fighter that struck within this many ticks keeps fighting up to this much (tiles) beyond its reach. */
+const GRIP_TICKS = 50;
+const GRIP = 0.2;
 
 export function setPassive(s: GameState, id: EntityId): void {
   const cb = s.c.combat[id];
@@ -341,7 +344,9 @@ export function combatSystem(s: GameState): void {
     }
     const target = cb.target;
     const d = gap(s, id, target);
-    if (d <= reach) {
+    // Once blows are being traded a jostle does not break contact.
+    const hold = mobile && cb.lastShot > 0 && s.tick - cb.lastShot <= GRIP_TICKS ? GRIP : 0;
+    if (d <= reach + hold) {
       if (mobile) delete s.c.mover[id];
       if (cb.cooldown <= 0) {
         cb.cooldown = cooldownTicks(s, id);
