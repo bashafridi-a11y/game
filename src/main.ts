@@ -14,8 +14,10 @@ import { CameraInput } from './ui/input';
 import { Minimap } from './ui/minimap';
 import { SelectionController } from './ui/selection';
 import { Placement } from './ui/placement';
+import { attackLines } from './ui/attackLines';
 import { rallyFlags } from './ui/rally';
 import { installOrders } from './ui/orders';
+import { FrontierPanel } from './ui/frontier';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
 import { installAudio } from './audio';
@@ -71,16 +73,20 @@ const training = setup?.mode === 'training';
 const factions: [string, string] | undefined = setup && setup.mode !== 'load' && setup.mode !== 'campaign' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
 const campaign = setup?.mode === 'campaign' && setup.mission ? setup.mission : null;
 if (campaign && !params.has('mission')) history.replaceState(null, '', `?mission=${campaign}&difficulty=${DIFFICULTIES[setup!.difficulty]?.id ?? 'normal'}`);
-const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType });
+const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 let missionPanel: MissionPanel | null = null;
 let story: StoryIntro | null = null;
+/** Time since the player's last attack order, ms: its lines start bright. */
+let attackAge = Infinity;
 {
   // The training mission watches the player's orders.
   const push = commands.push.bind(commands);
   commands.push = (cmd) => {
     tutorial?.saw(cmd);
+    if (cmd.player === LOCAL_PLAYER && cmd.type === 'attack') attackAge = 0;
+    if (cmd.player === LOCAL_PLAYER && renderer instanceof Renderer3D) renderer.heed(state, cmd);
     push(cmd);
   };
 }
@@ -109,6 +115,7 @@ const placement = new Placement(state, cam, selection, commands, LOCAL_PLAYER);
 installOrders(state, selection, commands, LOCAL_PLAYER);
 minimap.onOrder = (wx, wy) => selection.orderAt(wx, wy, null);
 const hud = new Hud(hudRoot, LOCAL_PLAYER, minimap, commands, placement);
+const frontierPanel = new FrontierPanel(hudRoot, cam, commands, spectate ? -1 : LOCAL_PLAYER);
 const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
 minimap.vis = vis;
@@ -309,6 +316,7 @@ startLoop({
   render(alpha, dt) {
     lastAlpha = alpha;
     if (selection.marker) selection.marker.age += dt;
+    attackAge += dt;
     if (!story) input.update(dt);
     cam.update(dt);
     story?.update();
@@ -321,18 +329,21 @@ startLoop({
     // Tool cursor for what a right-click would do here (only outside placement/targeting).
     if (!selection.override) {
       let cur = '';
+      let under: EntityId | null = null;
       if (input.mouse.inside) {
         const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
-        const tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, selection.pick(w.x, w.y), w.x, w.y, hover !== null);
+        under = selection.pick(w.x, w.y);
+        const tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, under, w.x, w.y, hover !== null);
         if (tool) cur = cursorCss(tool);
       }
       if (cur !== lastCursor) {
         lastCursor = cur;
         canvas.style.cursor = cur;
       }
+      if (renderer instanceof Renderer3D) renderer.hoverId = under;
     } else lastCursor = '?';
     tutorial?.update(performance.now());
-    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
+    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     saves.afterRender();
     minimapTimer += dt;
     if (minimapTimer > 100) {
@@ -344,6 +355,7 @@ startLoop({
       }
       minimap.draw();
       hud.update(state, [...selected], hover);
+      frontierPanel.update(state);
       if (state.winner >= 0 && !announced) {
         announced = true;
         hud.showBanner(spectate ? `${state.players[state.winner].name.toUpperCase()} WINS` : state.winner === LOCAL_PLAYER ? 'VICTORY' : 'DEFEAT');

@@ -1,6 +1,7 @@
 import { createGame, deserialize, serialize, type GameState } from '../engine/state';
 import { ERAS } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
+import { KINDS } from '../entities/types';
 
 /**
  * Save file format. Pure data and functions (no DOM, no storage) so it can be
@@ -145,6 +146,10 @@ export function normalizeState(s: GameState): GameState {
     const proto = Object.values((tpl.c as unknown as Record<string, Raw>)[comp])[0];
     if (!proto || typeof proto !== 'object') continue;
     for (const rec of Object.values(comps[comp] as Raw)) if (rec && typeof rec === 'object' && !Array.isArray(rec)) fillMissing(rec as Raw, proto as Raw);
+  }
+  // Buildings that gained a queue since (towers, now that they can be upgraded).
+  for (const id of s.entities) {
+    if (KINDS[s.c.kind[id]]?.trains && !s.c.production[id]) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   }
   return s;
 }

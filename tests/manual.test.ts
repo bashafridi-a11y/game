@@ -12,7 +12,7 @@ describe('manual', () => {
   const pages = manualPages();
   const all = pages.map(pageText).join('\n');
   it('has every section', () => {
-    expect(pages.map((p) => p.id)).toEqual(['start', 'controls', 'economy', 'building', 'eras', 'factions', 'units', 'veterans', 'upgrades', 'tips']);
+    expect(pages.map((p) => p.id)).toEqual(['start', 'controls', 'economy', 'building', 'eras', 'frontier', 'factions', 'units', 'veterans', 'upgrades', 'tips']);
   });
   it('tables come from the game data', () => {
     for (const r of RANKS) expect(all).toContain(r.name);

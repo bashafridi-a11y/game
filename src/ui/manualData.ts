@@ -2,8 +2,11 @@ import { CARRY_CAP, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
 import { ERAS, eraName } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
+import { DECREES } from '../entities/decrees';
+import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
-import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
+import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
 import { MAX_QUEUE } from '../systems/production';
@@ -32,7 +35,7 @@ export interface Page {
 }
 
 const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'dock', 'factory', 'airfield', 'silo'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -113,12 +116,34 @@ function buildingsTable(): Block {
         if (d.popCap) does.push(`houses ${d.popCap}`);
         if (d.dropSite) does.push('resource drop-off');
         if (d.trains) {
-          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
-          does.push(`makes ${items.join(', ')}`);
+          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : !isUnitItem(t) ? '' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
+          if (items.some(Boolean)) does.push(`makes ${items.filter(Boolean).join(', ')}`);
         }
         if (k === 'farm') does.push('becomes crop tiles to harvest');
         if (d.attack) does.push('shoots nearby enemies');
         return [eraNames(k), ERAS[d.minEra ?? 0].name, costText(d.cost), `${d.size}×${d.size}`, does.join('; ')];
+      }),
+    },
+  };
+}
+
+/** The tower types and the castle side by side. */
+function defencesTable(): Block {
+  const best: Record<string, string> = {
+    tower: 'all-round; hits aircraft',
+    repeater: 'foot soldiers, aircraft; weak against vehicles and siege',
+    bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
+    firetower: 'crowds of foot soldiers and riders up close',
+    castle: 'everything: fires at several enemies at once',
+  };
+  return {
+    table: {
+      head: ['Defence', 'From', 'Damage', 'Shots a second', 'Range', 'Blast', 'Best against'],
+      rows: [...TOWER_KINDS, 'castle' as EntityKind].map((k) => {
+        const d = KINDS[k];
+        const a = d.attack!;
+        const shots = d.shots?.[0] ?? 1;
+        return [eraName(k, d.minEra ?? 0, d.name), ERAS[d.minEra ?? 0].name, `${a.damage}${shots > 1 ? ` ×${shots}` : ''}`, num(1 / a.cooldown), `${a.range}${d.minRange ? ` (not under ${d.minRange})` : ''}`, d.splash ? `${d.splash[0]}` : '-', best[k]];
       }),
     },
   };
@@ -249,7 +274,7 @@ export function manualPages(): Page[] {
             ['Left-drag', 'Draw a box to select your units. Hold Shift to add to the selection.'],
             ['Double-click', 'Select every unit of that kind on screen.'],
             [`${CMD}+double-click`, 'Select every unit of that kind on the whole map.'],
-            ['Right-click', 'Do the obvious thing: move, attack an enemy, gather a resource, build or repair your building, drop off resources.'],
+            ['Right-click', 'Do the obvious thing: move, attack an enemy, gather a resource, build or repair your building, drop off resources. Red lines join your selected troops to the enemy they were told to attack.'],
             ['Right-click (building selected)', 'Set the rally point for new units, marked with a flag while the building is selected. Rally workers onto a resource and they start gathering it.'],
             ['Right-click the minimap', 'Send the selection there. Left-click or drag the minimap to move the view.'],
             ['Mouse wheel', 'Zoom in and out toward the cursor. Shift + wheel pans sideways.'],
@@ -290,8 +315,9 @@ export function manualPages(): Page[] {
             [`${k('panUp')} ${k('panLeft')} ${k('panDown')} ${k('panRight')} / arrows`, 'Pan the camera (also: push the mouse to a screen edge)'],
             [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
             [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
-            [k('shelter'), 'Shelter: send units into the nearest tower or capital, or let everyone out'],
-            [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line)'],
+            [k('shelter'), 'Shelter: send units into the nearest tower, castle or capital, or let everyone out'],
+            [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
+            [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
@@ -338,6 +364,16 @@ export function manualPages(): Page[] {
       blocks: [
         { p: 'Select workers and pick a building from the command panel, then left-click to place it (right-click or Esc cancels). Several workers build faster. Names change as your eras advance.' },
         buildingsTable(),
+        { h: 'Towers and castles' },
+        { p: 'With workers selected, open Defences to see every tower type. Stats grow with your era. Soldiers sheltering inside add firepower.' },
+        defencesTable(),
+        { p: `Select a tower or castle and press ${k('upgrades')} to raise it a level; select several to raise them together. Each building pays its own way and keeps shooting while the work goes on.` },
+        {
+          list: [
+            ...DEFENCE_LEVELS.slice(1).map((l, i) => `Level ${l.name}: ${levelBonus(i + 2)}. Opens ${i ? 'two eras' : 'one era'} after the building itself.`),
+            'Higher levels of the Fire and Bombard towers also blast a wider area. At level III the arrow and repeater towers fire two shots at once, and a castle fires six.',
+          ],
+        },
         { p: `Each building can queue up to ${MAX_QUEUE} items. Units wait if you are out of housing.` },
       ],
     },
@@ -350,6 +386,21 @@ export function manualPages(): Page[] {
         erasTable(),
         { h: 'Strikes' },
         { p: `In the final era a Strike Silo charges a strike (${costText(STRIKE.cost)}, ${STRIKE.time}s). Launch it anywhere (L): after a 3 second warning it hits everything within ${STRIKE.radius} tiles, friend and foe.` },
+      ],
+    },
+    {
+      id: 'frontier',
+      title: 'Waystones and decrees',
+      blocks: [
+        { p: 'Skirmishes give you reasons to leave home early. Your first soldier is there to go and look.' },
+        { h: 'Waystones' },
+        { p: `Up to three stone circles stand between the two homes (fewer where the land would favour one side), marked as diamonds on the minimap. Keep soldiers inside a circle for about ${CLAIM_TIME} seconds, with no enemy soldiers in it, to claim it; an enemy's hold has to be broken first, which takes as long again. It stays yours after you leave, until the enemy claims it. The list at the top right shows who holds each one.` },
+        { table: { head: ['Waystone', 'For its holder'], rows: WAYSTONES.map((w) => [w.name, w.text]) } },
+        { h: 'Caches' },
+        { p: 'Stores, strongboxes and wanderers\' camps lie hidden around the land. The first unit to reach one gets it: resources, or two soldiers who join you.' },
+        { h: 'Decrees' },
+        { p: 'Each time you reach a new era, proclaim one of three decrees. It lasts for the rest of the game. The enemy chooses too, and you hear what they pick.' },
+        { table: { head: ['Era', 'Economy', 'Army', 'Defence'], rows: DECREES.flatMap((row, e) => (row.length ? [[ERAS[e].name, ...row.map((d) => `${d.name}: ${d.text}`)]] : [])) } },
       ],
     },
     {
@@ -412,6 +463,7 @@ export function manualPages(): Page[] {
         {
           list: [
             'Never stop training workers early on; idle capitals lose games.',
+            'Send your first soldier to a Waystone right away, and pick up caches on the way.',
             'Build houses ahead of time, two at once when your army grows.',
             'Refit your soldier lines right after each advance: unrefitted troops fight with last era’s gear.',
             'Keep your hero near the front line: nearby troops hold their nerve much longer.',

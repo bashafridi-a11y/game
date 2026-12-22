@@ -15,9 +15,9 @@ export type SfxId =
   | 'chop' | 'mine' | 'harvest' | 'hammer'
   | 'bow' | 'arrow_hit' | 'sling' | 'musket' | 'rifle' | 'mg' | 'railgun'
   | 'catapult' | 'boulder' | 'cannon' | 'rocket'
-  | 'expl_small' | 'expl_large' | 'nuke' | 'siren'
+  | 'expl_small' | 'expl_large' | 'nuke' | 'siren' | 'bell'
   | 'tank_move' | 'tank_fire' | 'jet' | 'heli'
-  | 'horse_whinny' | 'gallop' | 'collapse' | 'cry';
+  | 'horse_whinny' | 'gallop' | 'collapse' | 'cry' | 'fire';
 
 export interface SfxDef {
   /** Base loudness 0..1. */
@@ -53,6 +53,7 @@ export const SFX: Record<SfxId, SfxDef> = {
   expl_large: { gain: 0.8, max: 3, gap: 0.15, vary: 0.08 },
   nuke: { gain: 1, max: 1, gap: 2, vary: 0 },
   siren: { gain: 0.6, max: 1, gap: 4, vary: 0 },
+  bell: { gain: 0.6, max: 1, gap: 1, vary: 0 },
   tank_move: { gain: 0.35, max: 2, gap: 1.2, vary: 0.06 },
   tank_fire: { gain: 0.8, max: 2, gap: 0.15, vary: 0.05 },
   jet: { gain: 0.5, max: 1, gap: 3, vary: 0.05 },
@@ -61,6 +62,7 @@ export const SFX: Record<SfxId, SfxDef> = {
   gallop: { gain: 0.35, max: 2, gap: 1, vary: 0.06 },
   collapse: { gain: 0.8, max: 2, gap: 0.3, vary: 0.05 },
   cry: { gain: 0.3, max: 2, gap: 0.3, vary: 0.15 },
+  fire: { gain: 0.5, max: 3, gap: 0.15, vary: 0.1 },
 };
 
 export const SFX_IDS = Object.keys(SFX) as SfxId[];
@@ -72,7 +74,10 @@ export function sfxPath(id: SfxId): string {
 /** The weapon sound of a unit or building firing, from its kind and era (same buckets as the 3D shots). */
 export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean): SfxId | null {
   if (heal) return null;
-  if (kind === 'siege' || kind === 'siegeship') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
+  if (kind === 'siege' || kind === 'siegeship' || kind === 'bombard') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
+  if (kind === 'castle') return era <= 3 ? 'bow' : era >= 7 ? 'railgun' : era === 6 ? 'rocket' : 'cannon';
+  if (kind === 'repeater' && era >= 4 && era < 7) return 'mg';
+  if (kind === 'firetower') return era >= 7 ? 'railgun' : 'fire';
   if (kind === 'warship') return era <= 3 ? 'bow' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'tank') return era >= 7 ? 'railgun' : 'tank_fire';
   if (kind === 'aircraft') return era >= 7 ? 'railgun' : 'mg';
@@ -89,8 +94,8 @@ export function shotSound(kind: EntityKind, era: number, range: number, heal: bo
 export function impactSound(shot: SfxId, kind: EntityKind): { id: SfxId; delay: number } | null {
   switch (shot) {
     case 'catapult': return { id: 'boulder', delay: 12 };
-    case 'cannon': return { id: kind === 'siege' ? 'expl_large' : 'expl_small', delay: 12 };
-    case 'rocket': return { id: kind === 'siege' ? 'expl_large' : 'expl_small', delay: kind === 'siege' ? 12 : 4 };
+    case 'cannon': return { id: kind === 'siege' || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: kind === 'castle' ? 8 : 12 };
+    case 'rocket': return { id: kind === 'siege' || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: kind === 'siege' || kind === 'bombard' ? 12 : kind === 'castle' ? 8 : 4 };
     case 'tank_fire': return { id: 'expl_small', delay: 3 };
     case 'bow': return { id: 'arrow_hit', delay: 6 };
     case 'sword_clash': return { id: 'melee_hit', delay: 2 };

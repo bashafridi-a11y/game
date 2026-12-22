@@ -1,6 +1,8 @@
 import { Terrain, idx, inBounds } from './map';
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
 import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
+import { decreeMul } from '../entities/decrees';
+import { DEFENCE_LEVELS } from '../entities/defences';
 import type { EntityId, GameState, Player } from './state';
 
 /**
@@ -30,6 +32,11 @@ export function rankOf(s: GameState, id: EntityId): number {
   return s.c.vet[id]?.rank ?? 0;
 }
 
+/** Level 1..3 of a tower or castle (everything else is level 1). */
+export function levelOf(s: GameState, id: EntityId): number {
+  return s.c.level[id] ?? 1;
+}
+
 function owner(s: GameState, id: EntityId): Player {
   return s.players[s.c.owner[id]];
 }
@@ -38,24 +45,24 @@ export function maxHpFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
   if (!pl) return KINDS[kind].maxHp;
-  if (KINDS[kind].isBuilding) return maxHpOf(kind, pl.era, pl.faction);
+  if (KINDS[kind].isBuilding) return Math.round(maxHpOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].hp * decreeMul(pl.decrees, 'hp', 'building'));
   const base = maxHpOf(kind, unitEra(pl, kind), pl.faction);
-  return Math.round(base * (1 + techBonus(pl, kind, 'vitality')) * (1 + RANKS[rankOf(s, id)].hp));
+  return Math.round(base * decreeMul(pl.decrees, 'hp', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'vitality')) * (1 + RANKS[rankOf(s, id)].hp));
 }
 
 export function damageFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
-  if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction);
+  if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].damage * decreeMul(pl.decrees, 'attack', 'building');
   const shaken = (s.c.vet[id]?.morale ?? 100) < MORALE.waver ? MORALE.waverDamage : 1;
-  return damageOf(kind, unitEra(pl, kind), pl.faction) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
+  return damageOf(kind, unitEra(pl, kind), pl.faction) * decreeMul(pl.decrees, 'attack', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
 }
 
 /** Attack reach in tiles (ranged lines can research more; melee never changes). */
 export function rangeFor(s: GameState, id: EntityId): number {
   const pl = owner(s, id);
   const base = kindDef(s.c.kind[id], pl.faction).attack?.range ?? 0;
-  return base >= 2 ? base + techBonus(pl, s.c.kind[id], 'range') : base;
+  return base >= 2 ? base + techBonus(pl, s.c.kind[id], 'range') + DEFENCE_LEVELS[levelOf(s, id) - 1].range : base;
 }
 
 /** Is the unit fleeing after its morale broke? */

@@ -1,7 +1,7 @@
 import type { CommandQueue } from '../engine/commands';
 import { worldToScreen } from '../engine/iso';
 import type { EntityId, GameState } from '../engine/state';
-import { KINDS } from '../entities/types';
+import { hasRally, KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
 import { settings } from './settings';
 
@@ -103,25 +103,32 @@ export class SelectionController {
     return [...this.selected].filter((id) => this.s.c.owner[id] === this.player);
   }
 
-  /** Front-most entity under a world point (units by distance, buildings by footprint). */
+  /** Entity under a world point: the unit whose body is nearest, else the front-most building. */
   pick(wx: number, wy: number): EntityId | null {
     const s = this.s;
-    let best: EntityId | null = null;
+    let unit: EntityId | null = null;
+    let bestD = 0.7;
+    let building: EntityId | null = null;
     let bestDepth = -Infinity;
     for (const id of s.entities) {
       if (!this.isVisible(id) || s.c.inside[id] !== undefined) continue;
       const p = s.c.position[id];
       const def = KINDS[s.c.kind[id]];
-      const hit = def.isBuilding
-        ? wx >= p.x && wy >= p.y && wx < p.x + def.size && wy < p.y + def.size
-        : Math.hypot(wx - p.x + 0.35, wy - p.y + 0.35) < 0.7; // sprite stands above its foot point
-      const depth = p.x + p.y + (def.isBuilding ? def.size : 0);
-      if (hit && depth > bestDepth) {
-        best = id;
-        bestDepth = depth;
+      if (def.isBuilding) {
+        const depth = p.x + p.y + def.size;
+        if (wx >= p.x && wy >= p.y && wx < p.x + def.size && wy < p.y + def.size && depth > bestDepth) {
+          building = id;
+          bestDepth = depth;
+        }
+        continue;
+      }
+      const d = Math.hypot(wx - p.x + 0.35, wy - p.y + 0.35); // the body stands above its foot point
+      if (d < bestD) {
+        unit = id;
+        bestD = d;
       }
     }
-    return best;
+    return unit ?? building;
   }
 
   /** Hook for fog of war; everything is visible until it exists. */
@@ -237,7 +244,7 @@ export class SelectionController {
     const w = { x: wx, y: wy };
     if (!units.length) {
       // Buildings: set the rally point for new units.
-      const producers = own.filter((id) => this.s.c.production[id]);
+      const producers = own.filter((id) => this.s.c.production[id] && hasRally(this.s.c.kind[id]));
       if (producers.length) {
         this.cmds.push({ type: 'rally', player: this.player, ids: producers, x: w.x, y: w.y });
         this.marker = { x: w.x, y: w.y, age: 0 };

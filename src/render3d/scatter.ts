@@ -4,6 +4,8 @@ import {
   Color,
   DodecahedronGeometry,
   IcosahedronGeometry,
+  DynamicDrawUsage,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -24,13 +26,17 @@ const CACTI = ['proc/cactus/0', 'proc/cactus/1'];
 import { broadleafTree, cactus, climateMaterials, grassClump, palmTree, pineTree, treeMaterials, vegetationMaterials } from './trees';
 import { Biome } from '../entities/maptypes';
 import { groundY } from './height';
+import { HEIGHT_PX } from './camera3d';
+import { HALF_H, HALF_W } from '../engine/iso';
 
 /**
  * Trees, mines, berry bushes, crops, grass and ground clutter, drawn as
  * instanced meshes (one draw call per model part). Trees are procedural with
  * photo bark and leaves; rocks, shrubs and clutter are Poly Haven scans.
- * Rebuilt when the resource layer changes (trees felled, mines emptied, crops
- * growing) or when buildings cover new tiles.
+ * Only chunks in view are submitted: the whole map's undergrowth is millions of
+ * triangles, drawn three times a frame (shadows, picture, ambient occlusion).
+ * A chunk is replanted when its resources change (trees felled, mines emptied,
+ * crops growing) or when buildings cover new tiles.
  */
 interface Part {
   geo: BufferGeometry;
@@ -45,6 +51,52 @@ interface Placement {
   model: string;
   m: Matrix4;
   tint: number;
+}
+
+/** Side of a culling chunk in tiles. */
+const CHUNK = 8;
+/** The tallest thing planted here (jungle trees), in tiles. */
+const TALLEST = 3.2;
+
+/** A square of the map with everything planted on it, ready to copy into the instance buffers. */
+interface Chunk {
+  x0: number;
+  y0: number;
+  /** Highest ground in the chunk. */
+  top: number;
+  dirty: boolean;
+  shown: boolean;
+  models: Map<string, { n: number; mats: Float32Array; tints: Float32Array }>;
+}
+
+/** One model's meshes (a mesh per part) sharing one instance buffer, filled with the chunks in view. */
+interface Batch {
+  meshes: InstancedMesh[];
+  mats: InstancedBufferAttribute;
+  tints: InstancedBufferAttribute;
+  cap: number;
+}
+
+/** The part of the map on screen, in zoom-1 screen pixels. */
+export interface ViewBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Can anything on this square of ground, up to `rise` tiles above it, be seen or throw its shadow
+ * into the view? The margins cover shadows, which fall away from the sun by about 0.8 tiles per
+ * tile of height.
+ */
+export function inView(v: ViewBox, x0: number, y0: number, size: number, rise: number): boolean {
+  const left = (x0 - y0 - size) * HALF_W;
+  const right = (x0 + size - y0) * HALF_W;
+  const top = (x0 + y0) * HALF_H - rise * HEIGHT_PX;
+  const bottom = (x0 + y0 + size * 2) * HALF_H;
+  const cast = Math.min(3, rise + 0.5) * 0.8;
+  return right + cast * 48 > v.left && left - cast * 48 < v.right && bottom + cast * 24 > v.top && top < v.bottom;
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -81,13 +133,22 @@ export class Scatter {
   private protos = new Map<string, Proto>();
   private snapshot: Uint8Array;
   private cropLevel: Uint8Array;
-  private blockedKey = '';
-  private meshes: InstancedMesh[] = [];
+  private blocked = new Set<number>();
+  private chunks: Chunk[] = [];
+  private cols: number;
+  private batches = new Map<string, Batch>();
 
   constructor(private m: TileMap, private seed: number, private assets: Assets) {
     const n = m.width * m.height;
     this.snapshot = new Uint8Array(n).fill(255);
     this.cropLevel = new Uint8Array(n);
+    this.cols = Math.ceil(m.width / CHUNK);
+    for (let y0 = 0; y0 < m.height; y0 += CHUNK)
+      for (let x0 = 0; x0 < m.width; x0 += CHUNK) {
+        let top = 0;
+        for (let y = y0; y <= Math.min(m.height, y0 + CHUNK); y++) for (let x = x0; x <= Math.min(m.width, x0 + CHUNK); x++) top = Math.max(top, groundY(m, x, y));
+        this.chunks.push({ x0, y0, top, dirty: true, shown: false, models: new Map() });
+      }
   }
 
   /** Geometry of a loaded model, normalised to unit height, centred, standing on y = 0. */
@@ -204,28 +265,97 @@ export class Scatter {
     return (region ? hash2(x, y, 6) > 0.2 : hash2(x, y, 6) > 0.85) ? 'pine' : 'broad';
   }
 
-  /** Rebuild if resources changed or `blocked` (tiles under buildings) differs. */
-  update(blocked: Set<number>): void {
+  /** A tile changed: replant its chunk, and any neighbour whose undergrowth depends on it. */
+  private touch(x: number, y: number): void {
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx;
+      const yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < this.m.width && yy < this.m.height) this.chunks[Math.floor(yy / CHUNK) * this.cols + Math.floor(xx / CHUNK)].dirty = true;
+    }
+  }
+
+  /** Replant what changed (resources, or `blocked` tiles under buildings) and show the chunks in view. */
+  update(blocked: Set<number>, view: ViewBox): void {
     const m = this.m;
     const n = m.width * m.height;
-    let dirty = false;
     for (let i = 0; i < n; i++) {
       const lv = m.resource[i] === ResourceKind.Crop ? Math.min(3, Math.floor((m.amount[i] / 176) * 4)) : 0;
       if (this.snapshot[i] !== m.resource[i] || this.cropLevel[i] !== lv) {
-        dirty = true;
         this.snapshot[i] = m.resource[i];
         this.cropLevel[i] = lv;
+        this.touch(i % m.width, Math.floor(i / m.width));
       }
     }
-    const key = [...blocked].sort((a, b) => a - b).join(',');
-    if (key !== this.blockedKey) {
-      this.blockedKey = key;
-      dirty = true;
+    for (const i of blocked) if (!this.blocked.has(i)) this.touch(i % m.width, Math.floor(i / m.width));
+    for (const i of this.blocked) if (!blocked.has(i)) this.touch(i % m.width, Math.floor(i / m.width));
+    this.blocked = new Set(blocked);
+
+    let changed = false;
+    for (const c of this.chunks) {
+      const shown = inView(view, c.x0, c.y0, CHUNK, c.top + TALLEST);
+      if (shown !== c.shown) changed = true;
+      c.shown = shown;
+      // Chunks out of sight are replanted when they come into view.
+      if (c.dirty && shown) {
+        this.plant(c);
+        changed = true;
+      }
     }
-    if (dirty) this.rebuild(blocked);
+    if (changed) this.fill();
   }
 
-  private rebuild(blocked: Set<number>): void {
+  /** Copy the shown chunks into the instance buffers. */
+  private fill(): void {
+    const need = new Map<string, number>();
+    for (const c of this.chunks) if (c.shown) for (const [model, p] of c.models) need.set(model, (need.get(model) ?? 0) + p.n);
+    for (const [model, b] of this.batches) if (!need.has(model)) for (const im of b.meshes) im.visible = false;
+    for (const [model, n] of need) {
+      let b = this.batches.get(model);
+      if (!b || b.cap < n) {
+        const pr = this.proto(model);
+        if (!pr) continue;
+        if (b) for (const im of b.meshes) this.root.remove(im), im.dispose();
+        const cap = Math.ceil(n * 1.5) + 8;
+        const mats = new InstancedBufferAttribute(new Float32Array(cap * 16), 16).setUsage(DynamicDrawUsage);
+        const tints = new InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DynamicDrawUsage);
+        b = {
+          mats, tints, cap,
+          meshes: pr.parts.map((part) => {
+            const im = new InstancedMesh(part.geo, part.mat, 0);
+            im.instanceMatrix = mats;
+            im.instanceColor = tints;
+            im.castShadow = part.shadow;
+            im.receiveShadow = true;
+            im.frustumCulled = false; // culled by chunk
+            this.root.add(im);
+            return im;
+          }),
+        };
+        this.batches.set(model, b);
+      }
+      let at = 0;
+      for (const c of this.chunks) {
+        const p = c.shown ? c.models.get(model) : undefined;
+        if (!p) continue;
+        b.mats.array.set(p.mats, at * 16);
+        b.tints.array.set(p.tints, at * 3);
+        at += p.n;
+      }
+      for (const [attr, size] of [[b.mats, 16], [b.tints, 3]] as const) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, at * size);
+        attr.needsUpdate = true;
+      }
+      for (const im of b.meshes) {
+        im.count = at;
+        im.visible = true;
+      }
+    }
+  }
+
+  private plant(c: Chunk): void {
+    c.dirty = false;
+    const blocked = this.blocked;
     const m = this.m;
     const out: Placement[] = [];
     const q = new Quaternion();
@@ -240,8 +370,8 @@ export class Scatter {
         return xx >= 0 && yy >= 0 && xx < m.width && yy < m.height && m.resource[idx(m, xx, yy)] === kind;
       });
     const weight = (forest: boolean) => DECOR.reduce((a, d) => a + (forest ? d[2] : d[3]), 0);
-    for (let y = 0; y < m.height; y++) {
-      for (let x = 0; x < m.width; x++) {
+    for (let y = c.y0; y < Math.min(m.height, c.y0 + CHUNK); y++) {
+      for (let x = c.x0; x < Math.min(m.width, c.x0 + CHUNK); x++) {
         const i = idx(m, x, y);
         const r = m.resource[i] as ResourceKind;
         const h1 = hash2(x, y, 11);
@@ -307,34 +437,27 @@ export class Scatter {
         }
       }
     }
-    for (const mesh of this.meshes) {
-      this.root.remove(mesh);
-      mesh.dispose();
-    }
-    this.meshes = [];
     const byModel = new Map<string, Placement[]>();
     for (const p of out) {
       let l = byModel.get(p.model);
       if (!l) byModel.set(p.model, (l = []));
       l.push(p);
     }
-    const col = new Color();
+    c.models.clear();
     for (const [model, list] of byModel) {
-      const pr = this.proto(model);
-      if (!pr) continue;
-      for (const part of pr.parts) {
-        const im = new InstancedMesh(part.geo, part.mat, list.length);
-        im.castShadow = part.shadow;
-        im.receiveShadow = true;
-        list.forEach((p, k) => {
-          im.setMatrixAt(k, p.m);
-          im.setColorAt(k, col.setScalar(p.tint));
-        });
-        im.instanceMatrix.needsUpdate = true;
-        im.computeBoundingSphere();
-        this.root.add(im);
-        this.meshes.push(im);
-      }
+      const mats = new Float32Array(list.length * 16);
+      const tints = new Float32Array(list.length * 3);
+      list.forEach((p, k) => {
+        p.m.toArray(mats, k * 16);
+        tints.fill(p.tint, k * 3, k * 3 + 3);
+      });
+      c.models.set(model, { n: list.length, mats, tints });
     }
+  }
+
+  /** Free the instance buffers (the world is being rebuilt). */
+  dispose(): void {
+    for (const b of this.batches.values()) for (const im of b.meshes) im.dispose();
+    this.batches.clear();
   }
 }

@@ -1,12 +1,14 @@
 import type { EntityKind, ProductionItem } from '../entities/types';
-import { KINDS, kindDef } from '../entities/types';
-import { earnsXp, isResearch } from '../entities/upgrades';
+import { KINDS, isUnitItem, kindDef } from '../entities/types';
+import { earnsXp } from '../entities/upgrades';
 import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
 import { FACTIONS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
 import { generateMap, idx, inBounds, isPassable, type Homeland, type StartSpot, type TileMap } from './map';
 import { nearestFreeTiles } from './pathfinding';
+import { canPlace } from './world';
+import { layFrontier, type Frontier } from './frontier';
 
 /**
  * Centralised, serializable game state. Plain data only: no classes, no
@@ -14,6 +16,9 @@ import { nearestFreeTiles } from './pathfinding';
  * an entity is an integer id; each component lives in its own record.
  */
 export type EntityId = number;
+
+/** Tiles a held waystone sees round itself. */
+const WAYSTONE_SIGHT = 6;
 
 export interface Position {
   /** World tile coordinates (float). For buildings: the footprint's top tile. */
@@ -44,6 +49,8 @@ export interface Player {
   tech: Record<string, number>;
   /** Era each unit line has been refitted to, by LineId. */
   lineEra: Record<string, number>;
+  /** Decrees proclaimed so far, one per era reached (entities/decrees.ts). */
+  decrees: string[];
 }
 
 /** A pending or recent superweapon strike. */
@@ -140,6 +147,8 @@ export interface Combat {
   lastShot: number;
   shotX: number;
   shotY: number;
+  /** Where the last volley's other shots landed (castles, level III towers): flat [x, y, ...]. */
+  extra?: number[];
   /** Ticks until the chase path is refreshed. */
   repath: number;
 }
@@ -201,6 +210,9 @@ export interface AiState {
   homeThreat: number;
   /** When the fleet next sails against the enemy coast. */
   nextFleet: number;
+  /** Soldiers sent to claim a waystone or fetch a cache, and when the next party may go. */
+  party: EntityId[];
+  nextParty: number;
 }
 
 export interface Components {
@@ -215,10 +227,14 @@ export interface Components {
   construction: Record<EntityId, number>;
   combat: Record<EntityId, Combat>;
   vet: Record<EntityId, Veteran>;
+  /** Tower or castle -> its level (2 or 3; absent = 1). See entities/defences.ts. */
+  level: Record<EntityId, number>;
   /** Unit -> building it is sheltering in (garrisoned units are off the field). */
   inside: Record<EntityId, EntityId>;
   /** Unit -> building it is walking to, to garrison. */
   enter: Record<EntityId, EntityId>;
+  /** Worker called in by the alarm -> the job it left (see systems/alarm.ts). */
+  recall: Record<EntityId, WorkerJob>;
 }
 
 export interface GameState {
@@ -239,6 +255,8 @@ export interface GameState {
   /** Impacts in the last few seconds, for effects. */
   blasts: Strike[];
   messages: Message[];
+  /** Waystones and caches (skirmishes only). */
+  frontier?: Frontier;
   /** Present while playing a story mission. */
   mission?: MissionState;
 }
@@ -315,11 +333,10 @@ export function garrisonOf(s: GameState, building: EntityId): EntityId[] {
 }
 
 /**
- * Let everyone out of a building onto free tiles around it. A transport lands
+ * Let everyone (or just `units`) out of a building onto free tiles around it. A transport lands
  * its passengers only on the shore right beside it: out at sea they stay aboard.
  */
-export function ejectAll(s: GameState, building: EntityId): void {
-  const units = garrisonOf(s, building);
+export function ejectAll(s: GameState, building: EntityId, units: EntityId[] = garrisonOf(s, building)): void {
   if (!units.length) return;
   const p = s.c.position[building];
   const def = KINDS[s.c.kind[building]];
@@ -360,7 +377,7 @@ export function populationWithQueued(s: GameState, player: number): number {
   for (const id of s.entities) {
     if (s.c.owner[id] !== player) continue;
     const pr = s.c.production[id];
-    if (pr) for (const q of pr.queue) if (q !== 'advance' && q !== 'strike' && !isResearch(q)) n += KINDS[q].pop;
+    if (pr) for (const q of pr.queue) if (isUnitItem(q)) n += KINDS[q].pop;
   }
   return n;
 }
@@ -388,6 +405,8 @@ export interface GameOptions {
   scenario?: 'training';
   /** MapTypeDef id (default: greenvale). */
   mapType?: string;
+  /** Waystones, caches, decrees and a stronger start (skirmishes). */
+  frontier?: boolean;
   /** Climates painted round the starts (story maps). */
   homelands?: Homeland[];
 }
@@ -407,12 +426,12 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     rng: createRng(seed),
     map: generateMap(size, size, seed, starts, opts.mapType, opts.homelands),
     players: [
-      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, lineEra: {} },
-      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, lineEra: {} },
+      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, lineEra: {}, decrees: [] },
+      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, lineEra: {}, decrees: [] },
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, inside: {}, enter: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
@@ -424,7 +443,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
     if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9,
       intel: {}, foePower: 0, scout: 0, nextScout: difficulty(level).scoutEvery ? 90 * SIM_HZ : -1, wave: [], wavePower: 0, musterAt: -1, raiders: [], nextRaid: difficulty(level).raidEvery ? difficulty(level).firstAttack : -1, homeThreat: 0,
-      nextFleet: difficulty(level).firstAttack };
+      nextFleet: difficulty(level).firstAttack, party: [], nextParty: difficulty(level).firstParty };
   });
   if (opts.scenario === 'training') {
     s.players[0].resources = { wood: 500, food: 700, gold: 150, stone: 200 };
@@ -445,7 +464,16 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     spawn(s, 'worker', p, st.x + 2.5, st.y + 0.5);
     spawn(s, 'worker', p, st.x + 0.5, st.y + 2.5);
     spawn(s, 'worker', p, st.x + 2.5, st.y + 2.5);
+    if (opts.frontier) {
+      // A quicker start: two more pairs of hands, a soldier to go exploring with, and a house for them.
+      const lot = [[-3, 0], [0, -3], [-3, -3], [3, -2], [-2, 3]].find(([dx, dy]) => canPlace(s, 'house', st.x + dx, st.y + dy));
+      if (lot) spawn(s, 'house', p, st.x + lot[0], st.y + lot[1]);
+      spawn(s, 'worker', p, st.x + 1.5, st.y + 2.5);
+      spawn(s, 'worker', p, st.x + 2.5, st.y + 1.5);
+      spawn(s, 'melee', p, st.x + 3.5, st.y + 3.5);
+    }
   });
+  if (opts.frontier) layFrontier(s, starts);
   revealAll(s);
   return s;
 }
@@ -472,15 +500,7 @@ export function deserialize(json: string): GameState {
 /** Mark what each player can currently see (used at start; fogSystem keeps it updated). */
 export function revealAll(s: GameState): void {
   const m = s.map;
-  for (const f of s.fog) for (let i = 0; i < f.length; i++) if (f[i] === 2) f[i] = 1;
-  for (const id of s.entities) {
-    const f = s.fog[s.c.owner[id]];
-    if (!f) continue;
-    const def = defOf(s, id);
-    const p = s.c.position[id];
-    const cx = p.x + (def.isBuilding ? def.size / 2 : 0);
-    const cy = p.y + (def.isBuilding ? def.size / 2 : 0);
-    const r = def.sight + (def.isBuilding ? def.size / 2 : 0);
+  const light = (f: Uint8Array, cx: number, cy: number, r: number) => {
     const r2 = r * r;
     for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(m.height - 1, Math.ceil(cy + r)); y++) {
       for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(m.width - 1, Math.ceil(cx + r)); x++) {
@@ -489,5 +509,17 @@ export function revealAll(s: GameState): void {
         if (dx * dx + dy * dy <= r2) f[y * m.width + x] = 2;
       }
     }
+  };
+  for (const f of s.fog) for (let i = 0; i < f.length; i++) if (f[i] === 2) f[i] = 1;
+  for (const id of s.entities) {
+    const f = s.fog[s.c.owner[id]];
+    if (!f) continue;
+    const def = defOf(s, id);
+    const p = s.c.position[id];
+    const cx = p.x + (def.isBuilding ? def.size / 2 : 0);
+    const cy = p.y + (def.isBuilding ? def.size / 2 : 0);
+    light(f, cx, cy, def.sight + (def.isBuilding ? def.size / 2 : 0));
   }
+  // A held waystone keeps watch over its surroundings.
+  for (const w of s.frontier?.stones ?? []) if (s.fog[w.owner]) light(s.fog[w.owner], w.x, w.y, WAYSTONE_SIGHT);
 }

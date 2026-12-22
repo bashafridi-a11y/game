@@ -18,7 +18,7 @@ export interface Remains {
   sprite: Sprite;
 }
 
-export type ShotStyle = 'arrow' | 'stone' | 'bullet' | 'shell' | 'rocket' | 'heal' | 'beam';
+export type ShotStyle = 'arrow' | 'stone' | 'bullet' | 'shell' | 'rocket' | 'heal' | 'beam' | 'flame' | 'plasma';
 
 export interface Shot {
   x0: number;
@@ -165,6 +165,15 @@ export function drawShots(b: Ctx, shots: Shot[], left: number, top: number): voi
           puff(b, c.x - left, c.y - top - 6, 3 + e * 8, 0.8 * (1 - e), '255,170,60');
         }
         break;
+      case 'flame':
+      case 'plasma': {
+        const rgb = s.style === 'flame' ? ['255,220,120', '255,140,40', '200,60,20'] : ['210,255,250', '110,220,255', '60,110,230'];
+        for (let k = 0; k < 5; k++) {
+          const tt = Math.max(0, t - k * 0.09);
+          puff(b, a.x + (c.x - a.x) * tt - left, a.y + (c.y - a.y) * tt - top - 14 - Math.sin(tt * Math.PI) * lift, 2 + tt * 5, 0.75 - k * 0.12, rgb[Math.min(2, k >> 1)]);
+        }
+        break;
+      }
       case 'heal':
         for (let k = 0; k < 3; k++) {
           const yy = c.y - top - 16 - t * 14 - k * 4;

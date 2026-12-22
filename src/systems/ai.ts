@@ -1,8 +1,9 @@
 import type { Command } from '../engine/commands';
 import { ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { RESOURCE_NAME } from '../engine/resources';
-import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName } from '../engine/state';
+import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
+import { TOWER_KINDS, isStronghold, isTower } from '../entities/defences';
 import { ERAS } from '../entities/eras';
 import { ARMY_KINDS, COUNTERS, KINDS, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
@@ -10,8 +11,10 @@ import { blockReason, costOf, itemCost } from './production';
 import { isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
 import { applyCommand } from './commands';
 import { difficulty } from '../entities/difficulty';
-import { cooldownTicks, damageFor, maxHpFor, rangeFor } from '../engine/stats';
+import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor } from '../engine/stats';
 import { navyThink } from './aiNavy';
+import { decreeOffer } from './decrees';
+import { canClaim } from './frontier';
 
 /**
  * Computer opponent. Runs inside the deterministic simulation and acts only
@@ -455,13 +458,16 @@ function think(s: GameState, p: number): void {
 
   // --- Defences: towers on the approaches, then a wall with a gate across the enemy's road.
   const [ex, ey] = enemyDir(s, p, home);
-  const towers = mine(s, p, 'tower');
+  const towers = mine(s, p).filter((id) => isTower(s.c.kind[id]));
   const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
-  if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => s.c.kind[id] === 'tower') && res.stone >= 160) {
+  if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
     const ang = [0, 0.8, -0.8, Math.PI][towers.length] ?? 0;
     const dx = ex * Math.cos(ang) - ey * Math.sin(ang);
     const dy = ex * Math.sin(ang) + ey * Math.cos(ang);
-    build('tower', [home[0] + dx * 8, home[1] + dy * 8], 0, 4);
+    // One of each type in turn; a plain tower while the next type is locked or too dear.
+    const next = TOWER_KINDS[towers.length % TOWER_KINDS.length];
+    const kind = unlocked(next, pl.era) && canAfford(res, costOf(next, pl.faction)) ? next : 'tower';
+    build(kind, [home[0] + dx * 8, home[1] + dy * 8], 0, 4);
   }
   if (!ai.walled && pl.era >= 2 && workers.length >= 14 && res.stone >= 150 && res.wood >= 100) {
     let gx = Math.floor(home[0] + ex * 11);
@@ -489,6 +495,21 @@ function think(s: GameState, p: number): void {
   // Save up for the next era once a small guard exists (unless under attack).
   const nextEra = ERAS[pl.era + 1];
   const saving = !!nextEra && army.length >= Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize)) && workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack);
+
+  // --- Strongholds, out of spare stone only (Easy sticks to plain towers): one
+  // castle on the enemy's side of town, then raise the works a level at a time.
+  if (lv.research !== 'refits' && !saving && workers.length >= 14) {
+    const spare = (c: Partial<Resources>) => res.wood - (c.wood ?? 0) >= 100 && res.gold - (c.gold ?? 0) >= 50 && res.stone - (c.stone ?? 0) >= 50;
+    if (unlocked('castle', pl.era) && !mine(s, p, 'castle').length && !sites.some((id) => isStronghold(s.c.kind[id]))) {
+      if (spare(costOf('castle', pl.faction))) build('castle', [home[0] + ex * 7, home[1] + ey * 7], 0, 9);
+    } else {
+      const works = mine(s, p).filter((id) => isStronghold(s.c.kind[id]) && s.c.construction[id] === undefined);
+      if (!works.some((id) => s.c.production[id]?.queue.includes('fortify'))) {
+        const pick = works.find((id) => !blockReason(s, id, 'fortify') && spare(itemCost(s, id, 'fortify')!));
+        if (pick !== undefined) issue(s, { type: 'train', player: p, ids: [pick], item: 'fortify' });
+      }
+    }
+  }
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
     if (k === 'factory') return ['tank'];
@@ -573,13 +594,18 @@ function think(s: GameState, p: number): void {
     issue(s, { type: 'train', player: p, ids: [capital], item: 'advance' });
   }
 
+  // --- Decrees: a new era, a new choice.
+  const offer = decreeOffer(s, p);
+  if (offer) issue(s, { type: 'decree', player: p, ids: [], decree: offer[(s.seed + p * 7 + pl.decrees.length * 5) % offer.length].id });
+
   gatherIntel(s, p);
   // Tidy the lists of units on special jobs.
   const live = (id: EntityId) => s.c.kind[id] !== undefined && s.c.owner[id] === p;
   ai.wave = ai.wave.filter(live);
   ai.raiders = ai.raiders.filter(live);
+  ai.party = ai.party.filter(live);
   if (ai.scout && !live(ai.scout)) ai.scout = 0;
-  const busy = new Set<EntityId>([...ai.wave, ...ai.raiders, ai.scout]);
+  const busy = new Set<EntityId>([...ai.wave, ...ai.raiders, ...ai.party, ai.scout]);
   const atHome = army.filter((id) => !busy.has(id));
   const foeHome = enemyHome(s, p);
 
@@ -635,7 +661,8 @@ function think(s: GameState, p: number): void {
   }
 
   // --- Scouting: one fast unit rides to the enemy base and back, to see their army.
-  if (ai.nextScout >= 0 && s.tick >= ai.nextScout && !ai.scout && foeHome) {
+  // (With waystones to fight over, the first few soldiers have better things to do.)
+  if (ai.nextScout >= 0 && s.tick >= ai.nextScout && !ai.scout && foeHome && (!s.frontier || army.length >= 5)) {
     const pick = [...atHome].sort((a, b) => defOf(s, b).speed - defOf(s, a).speed || a - b).find((id) => !defOf(s, id).heal && s.c.kind[id] !== 'hero' && s.c.kind[id] !== 'siege');
     const scout = pick ?? (workers.length >= 12 ? workers.find((w) => s.c.worker[w].task === 'gather') : undefined);
     if (scout !== undefined) {
@@ -678,6 +705,8 @@ function think(s: GameState, p: number): void {
     }
   }
 
+  partyThink(s, p, atHome, home);
+
   // --- The current wave: retreat when it's lost too much and is outmatched; keep idle units pushing.
   // A wave whose fighters all stand idle is either done or stuck at a wall: break through
   // the nearest enemy building (a wall or gate if that's what's in the way), else free it.
@@ -697,8 +726,10 @@ function think(s: GameState, p: number): void {
     const left = powerOf(s, ai.wave);
     const c = s.c.position[ai.wave[0]];
     const nearFoes = s.entities.filter((id) => s.c.owner[id] !== p && !KINDS[s.c.kind[id]].isBuilding && s.c.kind[id] !== 'worker' && s.c.position[id] && Math.hypot(s.c.position[id].x - c.x, s.c.position[id].y - c.y) < 9 && s.c.inside[id] === undefined);
-    // Towers and the capital shoot too.
-    const forts = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].isBuilding && KINDS[s.c.kind[id]].attack && distToEntity(s, c.x, c.y, id) < 9).length;
+    // Towers, castles and the capital shoot too.
+    const forts = s.entities
+      .filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].isBuilding && KINDS[s.c.kind[id]].attack && s.c.construction[id] === undefined && distToEntity(s, c.x, c.y, id) < 9)
+      .reduce((sum, id) => sum + (s.c.kind[id] === 'castle' ? 3 : 1) * levelOf(s, id), 0);
     const foePower = powerOf(s, nearFoes) + forts * 12;
     if (lv.retreatAt && left < ai.wavePower * lv.retreatAt && foePower > left * 1.1) {
       issue(s, { type: 'move', player: p, ids: ai.wave, x: home[0] + ex * 4, y: home[1] + ey * 4 });
@@ -735,6 +766,43 @@ function think(s: GameState, p: number): void {
       launch(s, p, atHome);
     }
   }
+}
+
+/**
+ * Waystones and caches: small parties go out to claim a stone the AI doesn't
+ * hold, or to fetch a cache it has already spotted. They claim the stone, guard
+ * it until the next party is due (or the army musters), then come home.
+ */
+function partyThink(s: GameState, p: number, atHome: EntityId[], home: [number, number]): void {
+  const f = s.frontier;
+  if (!f) return;
+  const ai = s.ai[p];
+  const lv = difficulty(ai.level);
+  const far = (x: number, y: number) => Math.hypot(x - home[0], y - home[1]);
+  if (ai.party.length) {
+    // Still walking or fighting: leave them to it.
+    if (ai.party.some((id) => s.c.mover[id]?.path.length || s.c.combat[id]?.target)) return;
+    const at = s.c.position[ai.party[0]];
+    const stone = f.stones.find((w) => Math.hypot(w.x - at.x, w.y - at.y) < 4);
+    if (stone && (stone.owner !== p || (s.tick < ai.nextParty && ai.musterAt < 0))) return; // claim it, then stand guard a while
+    issue(s, { type: 'move', player: p, ids: ai.party, x: home[0] + 3, y: home[1] + 3 });
+    ai.party = [];
+    return;
+  }
+  if (s.tick < ai.nextParty || ai.musterAt >= 0) return;
+  ai.nextParty = s.tick + lv.partyGap;
+  const fit = atHome.filter((id) => canClaim(s, id) && s.c.kind[id] !== 'hero' && s.c.kind[id] !== 'siege' && s.c.health[id] > maxHpFor(s, id) * 0.6);
+  if (!fit.length) return;
+  const cache = f.caches.filter((c) => s.fog[p][idx(s.map, Math.floor(c.x), Math.floor(c.y))] > 0).sort((a, b) => far(a.x, a.y) - far(b.x, b.y) || a.id - b.id)[0];
+  // The one in the middle and any the enemy holds are worth a longer walk.
+  const cost = (w: (typeof f.stones)[0]) => far(w.x, w.y) - (w.id === 'valour' ? 10 : 0) - (w.owner >= 0 ? 10 : 0);
+  const stone = f.stones.filter((w) => w.owner !== p).sort((a, b) => cost(a) - cost(b))[0];
+  // Some of the guard stays home.
+  const size = Math.max(1, Math.min(lv.partySize, Math.ceil(fit.length * 0.6)));
+  const goal = cache && (!stone || far(cache.x, cache.y) < far(stone.x, stone.y)) ? cache : stone;
+  if (!goal) return;
+  ai.party = fit.slice(0, goal === cache ? 1 : size);
+  issue(s, { type: 'attackMove', player: p, ids: ai.party, x: goal.x, y: goal.y });
 }
 
 /** The enemy home: their capital, or their first building. */

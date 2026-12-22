@@ -7,11 +7,16 @@ import type { ResearchItem } from './upgrades';
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
 export type EntityKind =
-  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'dock'
+  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero'
   | 'fisher' | 'warship' | 'siegeship' | 'transport';
-/** What a building can queue: units, era advancement, strikes and research (see upgrades.ts). */
-export type ProductionItem = EntityKind | 'advance' | 'strike' | ResearchItem;
+/** What a building can queue: units, era advancement, strikes, raising a tower or castle a level (`fortify`), and research (see upgrades.ts). */
+export type ProductionItem = EntityKind | 'advance' | 'strike' | 'fortify' | ResearchItem;
+
+/** Is this queue item something that walks, rides, sails or flies out of the door? */
+export function isUnitItem(item: ProductionItem): item is EntityKind {
+  return item in KINDS;
+}
 
 export interface AttackDef {
   damage: number;
@@ -61,6 +66,14 @@ export interface KindDef {
   maxOne?: boolean;
   /** Counter class used by the bonus-damage table. */
   role?: UnitRole;
+  /** Shots per attack at each level (see defences.ts), spread over different enemies in reach. */
+  shots?: number[];
+  /** Blast radius in tiles at each level: other enemy units this close to the target take SPLASH of the damage. */
+  splash?: number[];
+  /** Can't hit anything closer than this (tiles). */
+  minRange?: number;
+  /** Firepower each sheltering soldier adds, as a share (default GARRISON_FIRE; workers count half). */
+  garrisonFire?: number;
   /** Units that can shelter inside (each adds firepower to a building that shoots). */
   garrison?: number;
   /** Extra damage multiplier against these roles, on top of COUNTERS (unique units). */
@@ -98,7 +111,12 @@ export const KINDS: Record<EntityKind, KindDef> = {
   silo: { name: 'Strike Silo', size: 2, maxHp: 2000, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 300, gold: 500, stone: 400 }, buildTime: 60, trains: ['strike'], buildable: true, minEra: 7 },
   wall: { name: 'Wall', size: 1, maxHp: 700, isBuilding: true, popCap: 0, pop: 0, sight: 2, speed: 0, cost: { stone: 5, wood: 2 }, buildTime: 6, buildable: true, fortification: true },
   gate: { name: 'Gate', size: 1, maxHp: 900, isBuilding: true, popCap: 0, pop: 0, sight: 3, speed: 0, cost: { stone: 20, wood: 15 }, buildTime: 14, buildable: true, fortification: true },
-  tower: { name: 'Tower', size: 2, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 9, speed: 0, cost: { wood: 50, stone: 125 }, buildTime: 40, buildable: true, attack: { damage: 5, range: 7, cooldown: 2 }, antiAir: true, garrison: 5, minEra: 1 },
+  tower: { name: 'Tower', size: 2, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 9, speed: 0, cost: { wood: 50, stone: 125 }, buildTime: 40, buildable: true, trains: ['fortify'], attack: { damage: 5, range: 7, cooldown: 2 }, shots: [1, 1, 2], antiAir: true, garrison: 5, minEra: 1 },
+  // Tower types: many quick shots, one big blast far away, or a wash of fire up close.
+  repeater: { name: 'Repeater Tower', size: 2, maxHp: 1000, isBuilding: true, popCap: 0, pop: 0, sight: 8, speed: 0, cost: { wood: 100, stone: 125, gold: 40 }, buildTime: 45, buildable: true, trains: ['fortify'], attack: { damage: 2.5, range: 6, cooldown: 0.5 }, shots: [1, 1, 2], antiAir: true, bonus: { infantry: 1.2, air: 1.5, vehicle: 0.5, siege: 0.6 }, garrison: 5, minEra: 2 },
+  bombard: { name: 'Bombard Tower', size: 2, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 10, speed: 0, cost: { wood: 100, stone: 200, gold: 80 }, buildTime: 55, buildable: true, trains: ['fortify'], attack: { damage: 20, range: 9, cooldown: 4.5 }, splash: [1.2, 1.4, 1.8], minRange: 2.5, vsBuildings: 2, bonus: { siege: 1.6, vehicle: 1.6, naval: 1.6 }, garrison: 5, minEra: 3 },
+  firetower: { name: 'Fire Tower', size: 2, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 7, speed: 0, cost: { wood: 140, stone: 100, gold: 30 }, buildTime: 45, buildable: true, trains: ['fortify'], attack: { damage: 8, range: 3.5, cooldown: 1.2 }, splash: [1.2, 1.4, 1.7], bonus: { infantry: 1.25, cavalry: 1.25, vehicle: 0.6 }, garrison: 5, minEra: 2 },
+  castle: { name: 'Castle', size: 4, maxHp: 4200, isBuilding: true, popCap: 10, pop: 0, sight: 11, speed: 0, cost: { wood: 200, stone: 500, gold: 100 }, buildTime: 110, buildable: true, trains: ['unique', 'cavalry', 'siege', 'hero', 'fortify'], attack: { damage: 7, range: 8, cooldown: 1.6 }, shots: [4, 5, 6], antiAir: true, garrison: 15, garrisonFire: 0.15, minEra: 3 },
   dock: { name: 'Dock', size: 3, maxHp: 1500, isBuilding: true, popCap: 0, pop: 0, sight: 7, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['fisher', 'warship', 'siegeship', 'transport'], dropSite: true, buildable: true, coastal: true },
   farm: { name: 'Farm', size: 2, maxHp: 200, isBuilding: true, popCap: 0, pop: 0, sight: 1, speed: 0, cost: { wood: 60 }, buildTime: 10, buildable: true },
   // Placeholders: per-faction stats for these live in factions.ts.
@@ -121,6 +139,11 @@ export const KINDS: Record<EntityKind, KindDef> = {
 
 /** Strike: cost and charge time of one silo launch, and its blast. */
 export const STRIKE = { cost: { food: 200, gold: 400 }, time: 90, radius: 3.5, warnTicks: 60, unitDamage: 500, buildingDamage: 1600 };
+
+/** Does this building send out units (so a rally point makes sense)? */
+export function hasRally(kind: EntityKind): boolean {
+  return !!KINDS[kind].trains?.some(isUnitItem);
+}
 
 export function unlocked(kind: EntityKind, era: number): boolean {
   return era >= (KINDS[kind].minEra ?? 0);

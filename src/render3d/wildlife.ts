@@ -1,6 +1,7 @@
 import { AnimationAction, AnimationMixer, Group, LoopOnce, type Object3D } from 'three';
 import { idx, inBounds, isPassable, Terrain, type TileMap } from '../engine/map';
 import type { Assets } from './assets';
+import { inView, type ViewBox } from './scatter';
 
 /**
  * Ambient wildlife: herds of deer, wild horses, bison, caribou and foxes that graze and
@@ -119,7 +120,7 @@ export class Wildlife {
   }
 
   /** Advance grazing and wandering; hide animals the player cannot see. */
-  update(dt: number, fog: Uint8Array | null, threats: Array<{ x: number; y: number }>): void {
+  update(dt: number, fog: Uint8Array | null, threats: Array<{ x: number; y: number }>, view: ViewBox): void {
     for (const a of this.animals) {
       let flee = false;
       if (a.sp.speed > 0) {
@@ -158,7 +159,7 @@ export class Wildlife {
       a.obj.rotation.y = a.yaw;
       const tx = Math.floor(a.x);
       const ty = Math.floor(a.z);
-      a.obj.visible = !fog || fog[idx(this.m, tx, ty)] === 2;
+      a.obj.visible = (!fog || fog[idx(this.m, tx, ty)] === 2) && inView(view, a.x - 1, a.z - 1, 2, 1.5);
       if (a.obj.visible) a.mixer.update(dt);
     }
   }

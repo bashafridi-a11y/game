@@ -1,3 +1,5 @@
+import { drawFrontier } from './frontier';
+import { drawAttackLines, type AttackLines } from './attackLines';
 import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
@@ -9,7 +11,8 @@ import { maxHpFor, unitEra } from '../engine/stats';
 import { buildingSprite, finishBuilding, footprintSprite, type BuildingArt } from './buildings';
 import { bakeGround, drawWaterGlints, type Ground } from './ground';
 import { SoftFog } from './fog';
-import { drawFire, drawRemains, drawShots, drawVignette, type Remains, type Shot, type ShotStyle } from './effects';
+import { drawFire, drawRemains, drawShots, drawVignette, type Remains, type Shot } from './effects';
+import { shotStyle, shotTicks } from './shots';
 import { ALTITUDE, lookKey, mirror, unitFrame, type Anim, type Tool } from './figure';
 import { MIN_ZOOM, type Camera } from './camera';
 import {
@@ -131,6 +134,7 @@ export class Renderer {
       box: { x0: number; y0: number; x1: number; y1: number } | null;
       marker: { x: number; y: number; age: number } | null;
       rally?: RallyFlag[];
+      attacks?: { lines: AttackLines[]; age: number };
       ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
     },
     vis: { fog: Uint8Array | null; canSee: (id: EntityId) => boolean },
@@ -217,18 +221,12 @@ export class Renderer {
       const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
       if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal)) {
         const age = s.tick - cb.lastShot + interp.alpha;
-        const dur = kind === 'siege' ? 12 : era >= 4 && kind !== 'capital' ? 3 : 6;
+        const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
           const sx = KINDS[kind].isBuilding ? pos.x + KINDS[kind].size / 2 : pos.x;
           const sy = KINDS[kind].isBuilding ? pos.y + KINDS[kind].size / 2 : pos.y;
-          const style: ShotStyle = KINDS[kind].heal ? 'heal'
-            : kind === 'siege' ? (era <= 3 ? 'stone' : era >= 6 ? 'rocket' : 'shell')
-            : kind === 'tank' ? (era >= 7 ? 'beam' : 'shell')
-            : kind === 'aircraft' ? (era >= 7 ? 'beam' : 'bullet')
-            : kind === 'ranged' && era === 0 ? 'stone'
-            : kind === 'ranged' && era === 6 ? 'rocket'
-            : era >= 4 && kind !== 'capital' ? (era >= 7 ? 'beam' : 'bullet') : 'arrow';
-          shots.push({ x0: sx, y0: sy, x1: cb.shotX, y1: cb.shotY, t: age / dur, style, alt: KINDS[kind].flying ? ALTITUDE : 0 });
+          const at = [cb.shotX, cb.shotY, ...(cb.extra ?? [])];
+          for (let k = 0; k < at.length; k += 2) shots.push({ x0: sx, y0: sy, x1: at[k], y1: at[k + 1], t: age / dur, style: shotStyle(kind, era), alt: KINDS[kind].flying ? ALTITUDE : 0 });
         }
       }
       const owner = s.players[s.c.owner[id]];
@@ -400,6 +398,8 @@ export class Renderer {
       this.fog.draw(b, left, top, bw, bh);
     }
 
+    drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time);
+    if (overlay.attacks?.lines.length) drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time);
 
     // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.

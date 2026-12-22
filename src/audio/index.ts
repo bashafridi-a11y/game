@@ -54,6 +54,8 @@ export function installAudio(d: AudioDeps): GameAudio {
   d.commands.push = (cmd) => {
     push(cmd);
     if (cmd.player === d.player) voices.order(d.state, cmd, mixer.now);
+    // The town bell carries across the whole map.
+    if (cmd.player === d.player && cmd.type === 'alarm' && cmd.on) mixer.play(sfxPath('bell'), { bus: 'sfx', gain: SFX.bell.gain, group: 'bell', max: SFX.bell.max });
   };
 
   // Unlock audio on the first gesture, then warm the cache.

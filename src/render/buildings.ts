@@ -169,8 +169,7 @@ const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'ca
   },
 };
 
-/** Building sprite for a kind/era style/owner colour. Anchor = footprint top corner. */
-export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower';
+export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle';
 
 const FORT_BOX: Record<number, BoxStyle> = {
   0: { wall: ['#8a6234', '#7a5428', '#5e4020', '#3a2814'], top: '#9a7040', pattern: 'plank', roof: 'none' },
@@ -178,6 +177,73 @@ const FORT_BOX: Record<number, BoxStyle> = {
   2: { wall: ['#c8c4b8', '#b8b4a8', '#8e8a80', '#6a6660'], top: '#a8a49a', pattern: 'panel', roof: 'none' },
 };
 
+/** The special towers: each carries its weapon on the roof so the icons are easy to tell apart. */
+function towerSprite(ctx: CanvasRenderingContext2D, kind: 'repeater' | 'bombard' | 'firetower', style: number, ox: number, front: number, color: string): void {
+  const base = FORT_BOX[style];
+  const box: BoxStyle = kind === 'firetower' ? { ...base, wall: ['#6a5a50', '#5c4c44', '#443832', '#261e1a'], top: '#4a3c34' } : base;
+  const wide = kind === 'bombard';
+  const height = wide ? 32 : kind === 'repeater' ? 50 : 42;
+  const hw = wide ? 24 : 17;
+  const hh = wide ? 12 : 8;
+  const footY = front - 22;
+  isoBox(ctx, ox, footY, hw, hh, height, box);
+  const top = footY - height;
+  flag(ctx, ox - hw + 4, top + 4, color, 14);
+  const wood = style === 2 ? '#4a5358' : '#6e4a28';
+  const metal = style === 2 ? '#2a3034' : '#3a3a3a';
+  if (kind === 'repeater') {
+    // A cluster of bolts (later barrels) on a swivel.
+    px(ctx, ox - 2, top - 8, wood, 5, 10);
+    for (let i = 0; i < 3; i++) {
+      px(ctx, ox - 6, top - 14 + i * 4, metal, 24, 2);
+      px(ctx, ox + 18, top - 14 + i * 4, '#d8d8d8', 3, 2);
+    }
+    if (style < 2) for (let i = 0; i < 9; i++) px(ctx, ox + 9 - Math.abs(i - 4), top - 18 + i * 2, wood, 2, 2);
+  } else if (kind === 'bombard') {
+    if (style === 0) {
+      // Throwing arm with a boulder.
+      px(ctx, ox - 12, top - 2, wood, 26, 3);
+      for (let i = 0; i < 20; i++) px(ctx, ox + 8 - i, top - 2 - i, wood, 3, 2);
+      blob(ctx, ox - 13, top - 24, 6, 6, (dx) => (dx < 0 ? '#a8a49a' : '#6f6b64'));
+    } else {
+      // One very large gun.
+      px(ctx, ox - 10, top - 4, wood, 20, 6);
+      for (let i = 0; i < 26; i++) px(ctx, ox - 8 + i, top - 6 - (i >> 1), metal, 2, 9);
+      px(ctx, ox + 17, top - 20, '#8a8a8a', 3, 11);
+    }
+  } else {
+    // An open fire in a bronze bowl.
+    px(ctx, ox - 11, top - 4, '#a8763a', 22, 5);
+    blob(ctx, ox, top - 12, 9, 10, () => '#e0521a');
+    blob(ctx, ox + 1, top - 10, 6, 7, () => '#ff9a2a');
+    blob(ctx, ox, top - 8, 3, 4, () => '#ffe27a');
+    px(ctx, ox - 6, top - 27, '#e0521a', 3, 7);
+    px(ctx, ox + 4, top - 25, '#e0521a', 3, 6);
+  }
+}
+
+/** Castle: four corner towers round a tall keep. */
+function castleSprite(ctx: CanvasRenderingContext2D, style: number, ox: number, oy: number, front: number, fw: number, fh: number, color: string): void {
+  const st = FORT_BOX[Math.max(1, style)];
+  const midY = oy + fh / 2;
+  const tower = (x: number, y: number, h: number): void => {
+    isoBox(ctx, x, y, 15, 7, h, st);
+    if (style < 2) for (let i = 0; i < 16; i++) px(ctx, x - i, y - h - 26 + i, i % 4 ? '#5a6a78' : '#44525e', i * 2 + 1, 1);
+    else px(ctx, x - 2, y - h - 20, '#2a3034', 18, 4);
+  };
+  tower(ox, midY - fh / 2 + 16, 44);
+  isoBox(ctx, ox, midY, fw / 2 - 30, fh / 2 - 15, 24, st);
+  isoBox(ctx, ox, midY, 34, 17, 74, st);
+  for (const dx of [-16, -6, 5, 15]) px(ctx, ox + dx, midY - 44, '#1e1e1e', 2, 8);
+  flag(ctx, ox, midY - 74, color, 24);
+  tower(ox - fw / 2 + 32, midY, 44);
+  tower(ox + fw / 2 - 32, midY, 44);
+  tower(ox, front - 16, 40);
+  px(ctx, ox - 46, front - 54, color, 8, 14);
+  px(ctx, ox + 38, front - 54, color, 8, 14);
+}
+
+/** Building sprite for a kind/era style/owner colour. Anchor = footprint top corner. */
 export function buildingSprite(kind: BuildingArt, style: number, color: string, size: number): Sprite {
   const fw = size * TILE_W;
   const fh = size * TILE_H;
@@ -187,6 +253,14 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
   const oy = extra;
   const midY = oy + fh / 2;
   const front = oy + fh;
+  if (kind === 'repeater' || kind === 'bombard' || kind === 'firetower') {
+    towerSprite(ctx, kind, style, ox, front, color);
+    return { canvas: c, ax: ox, ay: oy };
+  }
+  if (kind === 'castle') {
+    castleSprite(ctx, style, ox, oy, front, fw, fh, color);
+    return { canvas: c, ax: ox, ay: oy };
+  }
   if (kind === 'wall' || kind === 'gate' || kind === 'tower') {
     // Fortifications: a block of palisade, masonry or concrete; towers carry a banner.
     const st = FORT_BOX[style];
