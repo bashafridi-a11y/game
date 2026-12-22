@@ -1,6 +1,7 @@
 import type { EntityKind } from '../entities/types';
 import { eraStyle } from '../entities/eras';
-import type { Offhand, Outfit, Weapon } from './human';
+import type { Dress, FolkSpec } from './folk';
+import type { Weapon } from './props';
 import type { Tack } from './gear';
 
 /**
@@ -70,25 +71,22 @@ export function buildingSpec(kind: EntityKind, era: number, team: Team, variant:
   }
 }
 
-export type Grip = 'unarmed' | 'one' | 'two' | 'spear' | 'bow' | 'rifle' | 'pistol' | 'staff' | 'throw';
-
 export interface UnitSpec {
-  /** Realistic human (UAL mannequin) with an outfit and props in the hands. */
-  human?: { outfit: Outfit; right?: Weapon; left?: Offhand };
-  grip: Grip;
-  /** Standing height in tiles. */
-  scale: number;
-  /** Vehicle, mount or machine model (rider sits on top when `human` is set). */
-  ride?: string;
+  /** The model: a sculpted figure, a rider on a mount, or a machine. */
+  ride: string;
+  /** A villager rig dressed, armed and posed by folk.ts. */
+  folk?: FolkSpec;
   rideLen?: number;
   rideYaw?: number;
-  /** Height of the saddle as a fraction of the mount height. */
-  seat?: number;
   /** Real-surface materials for vehicles. */
   real?: boolean;
   hover?: number;
-  /** Rigged worker: tools are attached to the rig's right hand. */
-  tools?: boolean;
+  /** Baked colours pulled toward this tint (nuclear-era ceramic armour). */
+  tint?: string;
+  /** Closed helmet with a glowing visor over the rig's own headgear. */
+  visor?: boolean;
+  /** Dress as at least this rank (heroes and elite riders). */
+  minRank?: number;
   /** Fit the ride model to this height (whole rigged figures, e.g. foot soldiers) instead of rideLen. */
   rigH?: number;
   /** Horse tack and barding (realistic horses only). */
@@ -106,95 +104,91 @@ export interface UnitSpec {
 }
 
 const H = 0.62; // a person stands about 0.62 tiles tall
-const P = { brown: '#5a4632', grey: '#4d4f52', olive: '#4a4c34', tan: '#8a7656', navy: '#2a3040', black: '#222326' };
-type O = Outfit;
-const furs: O = { armor: 'none', helmet: 'none', pants: P.brown, furs: true };
-const peasant: O = { armor: 'none', helmet: 'none', pants: P.brown };
-const workman: O = { armor: 'none', helmet: 'cap', pants: P.grey, long: true };
-const leather: O = { armor: 'leather', helmet: 'cap', pants: P.brown };
-const knight: O = { armor: 'plate', helmet: 'great', pants: P.grey, long: true, kit: { plume: true, cloak: true } };
-const musketeer: O = { armor: 'none', helmet: 'cap', pants: P.navy, long: true, belts: true };
-const future: O = { armor: 'plate', helmet: 'visor', pants: P.black, long: true };
-const robe: O = { armor: 'robe', helmet: 'hood', pants: P.tan, long: true };
 
 /** A sculpted, rigged CC0 figure with its own idle/move/fight/die clips and owner-colour mask. */
-const rig = (name: string, h = H): UnitSpec => ({ ride: `real/${name}`, rigH: h, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true });
+const rig = (name: string, h = H): UnitSpec => ({ ride: `real/${name}`, rigH: h, rideYaw: FACE_Z, team: true });
+/** A villager rig in an outfit from folk.ts. */
+const folk = (spec: FolkSpec, woman = false, h = H): UnitSpec => ({ ride: woman ? 'real/worker-woman' : 'real/worker-man', rigH: woman ? h * 0.95 : h, rideYaw: FACE_Z, folk: spec });
 
 const pick = <T,>(list: T[], era: number): T => list[Math.min(list.length - 1, era)];
-/** A soldier; kit that follows from the gear (scabbard for blades, quiver for bows, pauldrons on plate, pack on fatigues). */
-const man = (outfit: O, grip: Grip, right?: Weapon, left?: Offhand, scale = H): UnitSpec => {
-  const kit = { ...(outfit.kit ?? {}) };
-  if (right === 'sword' || right === 'sabre') kit.scabbard = true;
-  if (right === 'bow' || left === 'bow' || right === 'crossbow') kit.quiver = true;
-  if (outfit.armor === 'plate' && outfit.helmet !== 'visor') kit.pauldrons = true;
-  if (outfit.armor === 'modern') kit.pack = true;
-  return { human: { outfit: { ...outfit, kit }, right, left }, grip, scale };
-};
+
+/**
+ * Gatherers share one badge in every age: pale work clothes, a wide sun hat (a yellow hard hat and
+ * safety vest in modern times), a big basket on the back and a tool on the shoulder. No soldier
+ * wears any of these.
+ */
+function gatherer(era: number, woman: boolean): UnitSpec {
+  const dress: Dress = era === 0
+    ? { coat: '#c89a5e', legs: woman ? '#8a5a30' : '#9c6b3c', shirt: '#dcbf8e', finish: 'hide', hat: 'straw', back: 'basket', bareShins: !woman }
+    : era <= 2 ? { coat: '#e2cda0', legs: woman ? '#a9793f' : '#8b6c47', hat: 'straw', back: 'basket' }
+      : era <= 4 ? { coat: '#d9c08e', legs: woman ? '#7f5c38' : '#6f5a45', hat: 'straw', back: 'basket', apron: '#f0e8d4' }
+        : era === 5 ? { coat: '#d6c7a4', legs: woman ? '#5d6472' : '#4c5f7d', hat: 'straw', back: 'basket', apron: '#8a5c33' }
+          : { coat: '#d8d2c0', legs: '#46618a', hat: 'hardhat', back: 'toolpack', hivis: true };
+  return folk({ dress, stance: 'worker' }, woman && era < 6);
+}
 
 export function unitSpec(kind: EntityKind, era: number, faction: string, variant = 0): UnitSpec {
   switch (kind) {
     case 'worker':
-      // Bronze to Industrial: sculpted villagers, men and women (variant picks).
-      if (era >= 1 && era <= 5) return { ...rig(variant % 3 === 2 ? 'worker-woman' : 'worker-man', variant % 3 === 2 ? H * 0.95 : H), tools: true };
-      return man(pick([furs, peasant, peasant, peasant, peasant, workman, workman, { ...workman, helmet: 'visor', armor: 'modern' } as O], era), 'unarmed');
+      return gatherer(era, variant % 3 === 2);
     case 'melee':
       return pick<UnitSpec>([
         rig('inf-warrior'),
-        rig('inf-warrior'),
-        man(leather, 'one', 'axe', 'shield_round'),
+        // Spearman: bronze crested helmet, leather jerkin, round shield.
+        folk({ dress: { coat: '#7d5230', legs: '#5a4530', shirt: 'team', hat: 'crested', skirt: 'team', bareShins: true }, stance: 'spear', right: 'spear', left: 'shield_round' }),
+        // Swordsman: mail shirt and nasal helm.
+        folk({ dress: { coat: 'team', legs: '#4f4436', shirt: 'team', finish: 'mail', hat: 'conical', skirt: 'team' }, stance: 'sword', right: 'sword', left: 'shield_round' }),
         // Man-at-Arms: great helm, mail, surcoat, kite shield and sword (tools/assets/graft.mjs).
         rig('inf-manatarms'),
-        rig('inf-musketman'),
+        // Pikeman: breastplate, morion and a long pike.
+        folk({ dress: { coat: 'team', legs: '#c9b68c', shirt: 'team', finish: 'plate', hat: 'morion', skirt: 'team' }, stance: 'pike', right: 'pike' }),
         rig('inf-rifleman'),
         rig('inf-marine'),
-        man(future, 'two', 'warhammer'),
+        { ...rig('inf-marine', H * 1.04), tint: '#dfe4e8', visor: true },
       ], era);
     case 'ranged':
       return pick<UnitSpec>([
-        man(furs, 'throw', 'javelin'),
-        man(leather, 'bow', undefined, 'bow'),
-        man({ ...leather, armor: 'mail' }, 'bow', undefined, 'bow'),
+        // Slinger: dark hides, fur mantle, headband.
+        folk({ dress: { coat: '#6b472a', legs: '#54391f', shirt: '#7a5533', finish: 'hide', hat: 'band', back: 'satchel', bareShins: true, fur: '#4e3824', skirt: 'team' }, stance: 'sling', right: 'sling' }),
+        folk({ dress: { coat: '#75502e', legs: '#5d4a33', shirt: 'team', hat: 'cap', back: 'quiver', skirt: 'team' }, stance: 'bow', left: 'bow' }),
+        folk({ dress: { coat: '#4f5b36', legs: '#4d3c2a', shirt: 'team', hat: 'cowl', back: 'quiver', skirt: '#4a5533' }, stance: 'bow', left: 'bow' }),
         // Crossbowman: helm, mail and surcoat on the musketeer's rig, crossbow on its prop bone.
         { ...rig('inf-crossbowman'), held: 'crossbow' },
         rig('inf-musketman'),
         rig('inf-rifleman'),
         rig('inf-marine'),
-        man(future, 'rifle', 'blaster'),
+        { ...rig('inf-marine'), tint: '#9fb0c0', visor: true },
       ], era);
     case 'healer':
-      return pick<UnitSpec>([
-        man(robe, 'staff', 'staff'),
-        man(robe, 'staff', 'staff'),
-        man(robe, 'staff', 'staff'),
-        man({ ...robe, helmet: 'none' }, 'staff', 'staff'),
-        man({ ...robe, helmet: 'none' }, 'staff', 'staff'),
-        man({ ...workman, helmet: 'none' }, 'staff'),
-      ], era);
+      // White dress in every age; herbs and a crook first, a field pack with a green cross later.
+      return era <= 4
+        ? folk({ dress: { coat: '#f3efe2', legs: 'team', shirt: '#ffffff', hat: 'none', back: 'satchel' }, stance: 'staff', right: 'staff' }, true)
+        : folk({ dress: { coat: '#f3f1ea', legs: era >= 6 ? '#dfe3e6' : 'team', shirt: '#ffffff', hat: era >= 6 ? 'visor' : 'none', back: 'medic', apron: era === 5 ? '#ffffff' : undefined }, stance: 'medic' }, era === 5);
     case 'cavalry':
       // Sculpted, rigged rider-and-horse models (one skin, their own idle/move/fight/die clips).
       // Stone and Bronze: the sculpted warrior on a bay horse (tools/assets/recipes/rider-warrior.json).
       if (era <= 5) {
         const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
-        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
+        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: era >= 7 ? 0.1 : 0 };
+      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, hover: era >= 7 ? 0.1 : 0 };
     case 'siege':
       return pick<UnitSpec>([
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, grip: 'unarmed', scale: 1, real: true },
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, grip: 'unarmed', scale: 1, real: true },
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, grip: 'unarmed', scale: 1, real: true },
-        { ride: 'vehicles/siege-trebuchet', rideLen: 1.3, grip: 'unarmed', scale: 1, real: true },
-        { ride: 'ph/cannon_01', rideLen: 1.1, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 },
-        { ride: 'ph/cannon_01', rideLen: 1.3, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 },
-        { ride: 'real/uaz', rideLen: 1.3, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, rack: true },
+        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
+        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
+        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
+        { ride: 'vehicles/siege-trebuchet', rideLen: 1.3, real: true },
+        { ride: 'ph/cannon_01', rideLen: 1.1, rideYaw: FACE_Z },
+        { ride: 'ph/cannon_01', rideLen: 1.3, rideYaw: FACE_Z },
+        { ride: 'real/uaz', rideLen: 1.3, rideYaw: FACE_Z, rack: true },
       ], era);
     case 'tank':
-      return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 }
-        : { ride: 'real/t12', rideLen: 1.5, rideYaw: FACE_Z, grip: 'unarmed', scale: 1 };
+      return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7, rideYaw: FACE_Z }
+        : { ride: 'real/t12', rideLen: 1.5, rideYaw: FACE_Z };
     case 'aircraft':
       return era >= 7
-        ? { ride: 'real/stealth', rideLen: 2.1, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: 0.9, team: true }
-        : { ride: 'real/bomber', rideLen: 1.9, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, hover: 0.8, team: true };
+        ? { ride: 'real/stealth', rideLen: 2.1, rideYaw: FACE_Z, hover: 0.9, team: true }
+        : { ride: 'real/bomber', rideLen: 1.9, rideYaw: FACE_Z, hover: 0.8, team: true };
     // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
     // procedural hulls (navy3d.ts) for the raft, skiff, trawler, galley, destroyer and cruiser.
     case 'fisher':
@@ -207,49 +201,23 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
     case 'transport':
       return era <= 4 ? ship('real/ship-sail', 1.6) : ship('real/ship-transport', 2.2);
     case 'unique':
-      if (faction === 'ashen') return man({ ...furs, helmet: 'none' }, 'two', 'greataxe', undefined, H * 1.1);
-      if (faction === 'tide') return man({ ...leather, helmet: 'hood' }, 'rifle', 'crossbow');
-      if (faction === 'sun') return { ...man(knight, 'spear', 'lance', 'shield_kite'), ride: 'real/horse-grey', rideLen: 0.86, rideYaw: FACE_Z, seat: 0.7, tack: 'barded' };
-      return man({ ...workman, armor: 'leather' }, 'throw', 'wrench');
+      if (faction === 'ashen') return folk({ dress: { coat: '#7a3420', legs: '#4a2f1e', shirt: '#a05a34', finish: 'hide', hat: 'band', fur: '#5a3a26', skirt: 'team', bareShins: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.08);
+      if (faction === 'tide') return folk({ dress: { coat: '#3d5568', legs: '#2f3d4a', shirt: '#e8e2d0', hat: 'cowl', back: 'satchel', skirt: '#35495a' }, stance: 'throw', right: 'harpoon' });
+      if (faction === 'sun') return { ride: 'real/rider-crusader', rideLen: 0.88, rideYaw: FACE_Z, team: true, minRank: 1 };
+      return folk({ dress: { coat: '#5c5148', legs: '#3d3a38', shirt: '#d8cdb8', hat: 'goggles', back: 'satchel', apron: '#7b4d28' }, stance: 'throw', right: 'bomb' });
     case 'hero':
-      if (faction === 'ashen') return man({ ...furs, armor: 'leather', helmet: 'none' }, 'two', 'greataxe', undefined, H * 1.25);
-      if (faction === 'tide') return man({ ...musketeer, helmet: 'kettle' }, 'rifle', 'rifle', undefined, H * 1.2);
-      if (faction === 'sun') return { ...man(knight, 'one', 'sword', 'shield_kite', H * 1.05), ride: 'real/horse-grey', rideLen: 0.9, rideYaw: FACE_Z, seat: 0.7, tack: 'barded' };
-      return man({ ...workman, armor: 'leather', helmet: 'steel' }, 'one', 'wrench', undefined, H * 1.25);
+      if (faction === 'ashen') return folk({ dress: { coat: '#5e2b1c', legs: '#3f291b', shirt: '#8a4a2a', finish: 'plate', hat: 'crown', fur: '#6b4a30', skirt: 'team', cape: true, pauldrons: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.22);
+      if (faction === 'tide') return { ...rig('inf-musketman', H * 1.18), minRank: 3 };
+      if (faction === 'sun') return { ride: 'real/rider-knight', rideLen: 0.98, rideYaw: FACE_Z, team: true, minRank: 3 };
+      return folk({ dress: { coat: '#6a4a32', legs: '#3f3a36', shirt: '#efe6cf', hat: 'goggles', back: 'boiler', apron: '#8a5528' }, stance: 'heavy', right: 'wrench' }, false, H * 1.18);
     default:
-      return man(peasant, 'unarmed');
+      return gatherer(era, false);
   }
 }
 
 function ship(model: string, len: number): UnitSpec {
-  return { ride: model, rideLen: len, rideYaw: FACE_Z, grip: 'unarmed', scale: 1, team: true, float: true };
+  return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, float: true };
 }
-
-/** Animation clip names (Quaternius Universal Animation Library) per action and grip. */
-export function clipFor(action: 'idle' | 'walk' | 'attack' | 'work' | 'death' | 'ride', grip: Grip, tool: string, carrying = false): string {
-  switch (action) {
-    case 'idle': return grip === 'rifle' || grip === 'pistol' ? 'Pistol_Idle_Loop' : grip === 'one' || grip === 'two' || grip === 'spear' ? 'Sword_Idle' : 'Idle_Loop';
-    case 'walk': return carrying ? 'Walk_Carry_Loop' : grip === 'unarmed' || grip === 'staff' ? 'Walk_Loop' : 'Jog_Fwd_Loop';
-    case 'ride': return 'Sitting_Idle_Loop';
-    case 'death': return 'Death01';
-    case 'work':
-      return tool === 'axe' ? 'TreeChopping_Loop' : tool === 'pick' ? 'TreeChopping_Loop' : tool === 'hammer' ? 'Fixing_Kneeling' : tool === 'basket' ? 'Farm_Harvest' : 'Interact';
-    case 'attack':
-      switch (grip) {
-        case 'one': return 'Sword_Regular_A';
-        case 'two': return 'Sword_Regular_B';
-        case 'spear': return 'Sword_Attack';
-        case 'bow': return 'Pistol_Shoot';
-        case 'rifle': return 'Pistol_Shoot';
-        case 'pistol': return 'Pistol_Shoot';
-        case 'staff': return 'Spell_Simple_Shoot';
-        case 'throw': return 'OverhandThrow';
-        default: return 'Punch_Jab';
-      }
-  }
-}
-
-
 
 /** Every model the game may show, for preloading. */
 export function allModels(): string[] {
@@ -270,7 +238,7 @@ export function allModels(): string[] {
       for (const k of units) {
         for (const v of [0, 2]) {
           const u = unitSpec(k, era, f, v);
-          if (u.ride && !u.ride.startsWith('proc/')) out.add(u.ride);
+          if (!u.ride.startsWith('proc/')) out.add(u.ride);
           if (u.deck) out.add(u.deck.model);
         }
       }
@@ -279,8 +247,6 @@ export function allModels(): string[] {
   for (const n of NATURE_MODELS) out.add(n);
   for (const n of ['real/deer', 'real/horse-bay', 'real/horse-chestnut', 'real/horse-grey', 'real/bison', 'real/caribou', 'real/fox']) out.add(n);
   out.add('real/fish-tuna');
-  out.add('human/mannequin');
-  out.add('human/anims2');
   return [...out];
 }
 

@@ -630,12 +630,12 @@ export class Renderer3D {
         if (w.task === 'build') tool = 'hammer';
         else if (w.task === 'gather' && w.phase !== 'toDrop') {
           const rk = w.resKind as ResourceKind;
-          tool = rk === ResourceKind.Tree ? 'axe' : rk === ResourceKind.Gold || rk === ResourceKind.Stone ? 'pick' : 'basket';
+          tool = rk === ResourceKind.Tree ? 'axe' : rk === ResourceKind.Gold || rk === ResourceKind.Stone ? 'pick' : rk === ResourceKind.Crop ? 'hoe' : 'basket';
         }
       }
       if (e.mu) {
         e.mu.body.rotation.y = e.yaw;
-        e.mu.update(anim, dtMs, tool, !!w && w.carry > 0 && w.phase === 'toDrop');
+        e.mu.update(anim, dtMs, tool, w && w.carry > 0 ? w.carryKind : null);
       } else {
         e.rig!.body.rotation.y = e.yaw;
         // Each unit gets its own phase so a crowd does not move in lockstep.

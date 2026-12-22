@@ -154,21 +154,19 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   each kind/era/faction uses (`buildingSpec`, `unitSpec`, `clipFor`). `models3d.ts` builds animated
   units and buildings with team banners, scaffolding and rubble. The renderer's forward axis is +X;
   `rideYaw` turns a model to face it.
-- Humans (`human.ts`): every soldier and worker is the realistic Quaternius UAL mannequin
-  (`models/human/mannequin.glb`; extra clips in `anims2.glb`, same Unreal-style skeleton). The
-  outfit (skin, face, hair, beard, clothing, armour, tabard in team colour) is painted in the
-  fragment shader from bind-pose coordinates, varied per unit by a seed. Weapons, tools, shields
-  and helmets are procedural meshes attached to the `hand_r`, `hand_l` and `Head` bones. Outfits
-  per era/kind live in `catalog.ts` (`man()`).
-- Workers (eras 1-5) are sculpted villager rigs (`real/worker-man.glb`, `real/worker-woman.glb`, picked per unit by a variant hash; `UnitSpec.tools`): tools hang on the `handR`/`handL` bones (three.js strips the dot from Blender bone names), and `villagerCloth` paints a team sash and neckerchief in the shader from bind-pose coordinates. Buildings stand on a trodden-earth `apron` (world3d.ts).
+- People: every person is a sculpted rig. Professional soldiers and riders are `real/inf-*` and `real/rider-*` with their own clips; everyone else (gatherers, healers, bowmen, slingers, spearmen, swordsmen, pikemen, unique units, two heroes) is a villager rig (`real/worker-man.glb`, `real/worker-woman.glb`) dressed by `folk.ts` from a `Dress` in `catalog.ts` (`folk()`).
+  - `dressMaterial` repaints the baked texture from bind-pose coordinates (coat, trousers, shirt, mail, plate, hide, vest, apron, team sash and kerchief). Hats, mantles, capes, back baskets and packs are modelled in the mesh's bind space and hung on bones by `Wardrobe.put`; skirts are skinned to hips and thighs. Accessories are merged per material and shared (`piece`).
+  - `makePoser` runs two-bone arm IK over the rig's idle and walk clips; `poseFor(stance, anim, tool, t)` is the pure pose table (tested). Props (`props.ts`) are built along +Y with the blade or shield face toward +Z.
+  - **Gatherer badge:** wide straw hat (yellow hard hat and safety vest from the Modern Era), back basket, pale clothes, tool on the shoulder, haul heaped in the basket. No other unit may wear these (`tests/folk.test.ts`).
+  - three.js strips the dot from Blender bone names (`hand.R` is `handR`; the woman's bones start `woman_`): use `boneOf` in `gear.ts`. Buildings stand on a trodden-earth `apron` (world3d.ts).
 - `pbr.ts`: `realSurface()` re-skins flat-coloured pack models with triplanar photo materials
   (roof, wood, plaster, stone, metal from `textures/pbr`), classifying each pixel by its pack colour.
 - `trees.ts`: procedural broadleaf and pine trees (tube trunks with bark textures, leaf cards from
   ambientCG atlases, wind sway in the vertex shader), grass clumps and wheat.
 - `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
   shrubs, ferns) as InstancedMeshes.
-- `gear.ts`: procedural war gear. `dressHorse` adds tack per `UnitSpec.tack` (blanket, saddle, barded with caparison/chanfron/crinet/peytral, shabraque) on the `mount_*` bones; `dressSoldier` adds `Outfit.kit` (cloak, plume, quiver, scabbard, pauldrons, pack). Lance and sabre props.
-  Rank and upgrade looks: the unit model key includes `unitLook(s, id)` rank and gear; `adornRank` dresses sculpted rigs per rank (epaulettes, sash and plume, cape and crest), `steelMaterial(src, grade)` gilds plate with gear and rank, `ownerMaterial(src, color, ornate)` sets cloth embroidery, mannequins gain pauldrons, plume and heavier armour, and `upArmour` fits machines with skirts, reactive tiles, sandbags, mantlets, pennants and team bands.
+- `gear.ts`: procedural war gear. `dressHorse` adds tack per `UnitSpec.tack` (blanket, saddle, barded with caparison/chanfron/crinet/peytral, shabraque) on the `mount_*` bones.
+  Rank and upgrade looks: the unit model key includes `unitLook(s, id)` rank and gear; `adornRank` dresses sculpted rigs per rank (epaulettes, sash and plume, cape and crest), `steelMaterial(src, grade)` gilds plate with gear and rank, `ownerMaterial(src, color, ornate)` sets cloth embroidery, dressed villager soldiers gain pauldrons and heavier armour, and `upArmour` fits machines with skirts, reactive tiles, sandbags, mantlets, pennants and team bands.
 - `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
 - `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
   pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
