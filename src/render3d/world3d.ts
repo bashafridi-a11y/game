@@ -28,6 +28,7 @@ import {
   WebGLRenderTarget,
   WebGLRenderer,
 } from 'three';
+import { drawLoadMark, type ResourceGlyph } from '../render/glyphs';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -175,7 +176,6 @@ const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, op
 const HOVER_MAT = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false });
 const FOE_MAT = new MeshBasicMaterial({ color: '#ff5a42', transparent: true, opacity: 0.9, depthWrite: false });
 const GHOST_MAT = new MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.5, depthWrite: false });
-const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
 const discMats = new Map<string, MeshBasicMaterial>();
 const discMat = (color: string) => {
   let m = discMats.get(color);
@@ -525,7 +525,7 @@ export class Renderer3D {
 
     const dt = Math.min(0.1, dtMs / 1000);
     const shots3: Parameters<Effects3D['projectiles']>[0] = [];
-    const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }> = [];
+    const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }> = [];
     const alive = new Set<EntityId>();
 
     for (const id of s.entities) {
@@ -783,7 +783,7 @@ export class Renderer3D {
         e.rig!.update(anim, t + hash2(id, 2, 3) * 3, tool, dtMs);
       }
       this.showRing(s, e, id, sel);
-      const carry = w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined;
+      const carry = w && w.carry > 0 && w.carryKind ? w.carryKind : undefined;
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
         const top = project(ix, uy + e.height + 0.1, iz);
@@ -984,7 +984,7 @@ export class Renderer3D {
     hover: { x: number; y: number } | null,
     overlay: OverlayState,
     vis: Vis,
-    bars: Array<{ x: number; y: number; w: number; hp: number; carry?: string; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }>,
+    bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }>,
   ): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = this.ctx;
@@ -1056,10 +1056,9 @@ export class Renderer3D {
         b.fillText(String(d.group), gx + 1.2, by - 3.5);
       }
       if (d.carry) {
-        b.fillStyle = '#1a1410';
-        b.fillRect(bx + d.w + 2, by - 2, 5, 5);
-        b.fillStyle = d.carry;
-        b.fillRect(bx + d.w + 3, by - 1, 3, 3);
+        // Beside the bar, or centred over the head when nothing else is shown there.
+        const alone = d.hp < 0 && !d.rank && !d.group;
+        drawLoadMark(b, d.carry, alone ? bx + d.w / 2 : bx + d.w + 5, by + 1);
       }
     }
 

@@ -1,4 +1,5 @@
 import { drawFrontier } from './frontier';
+import { drawLoadMark, type ResourceGlyph } from './glyphs';
 import { drawAttackLines, type AttackLines } from './attackLines';
 import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
@@ -47,7 +48,7 @@ interface Drawable {
   barY?: number;
   barW?: number;
   /** Colour of a carried resource bundle. */
-  carry?: string;
+  carry?: ResourceGlyph;
   alpha?: number;
 }
 
@@ -209,7 +210,6 @@ export class Renderer {
     this.remains = drawRemains(b, this.remains, this.time, left, top);
 
     // Entities.
-    const CARRY_COL: Record<string, string> = { wood: '#8a5a2a', food: '#d43a52', gold: '#f2c94c', stone: '#a0a0a0' };
     const shots: Shot[] = [];
     const seen = new Map<EntityId, Remains>();
     const fires: Array<[number, number, number, number, number]> = [];
@@ -309,7 +309,7 @@ export class Renderer {
           depth: fly ? 1e6 + ix + iy : ix + iy, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id),
           ringR: kind === 'tank' || kind === 'siege' || kind === 'cavalry' ? 13 : 8,
           hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
-          carry: w && w.carry > 0 && w.carryKind ? CARRY_COL[w.carryKind] : undefined,
+          carry: w && w.carry > 0 && w.carryKind ? w.carryKind : undefined,
           barY: c.y - tall - fly,
           barW: kind === 'tank' || kind === 'siege' || kind === 'cavalry' ? 22 : 16,
         });
@@ -370,12 +370,7 @@ export class Renderer {
 // (the footprint ground shows the site)
       } else b.drawImage(d.sprite.canvas, x, y);
       b.globalAlpha = 1;
-      if (d.carry) {
-        b.fillStyle = '#1a1410';
-        b.fillRect(Math.round(d.sx - left) - 7, Math.round(d.sy - top) - 22, 5, 5);
-        b.fillStyle = d.carry;
-        b.fillRect(Math.round(d.sx - left) - 6, Math.round(d.sy - top) - 21, 3, 3);
-      }
+      if (d.carry) drawLoadMark(b, d.carry, d.sx - left - 5, d.sy - top - 20);
       if (d.hp !== undefined) {
         const w = d.barW ?? (d.ringR ? Math.min(60, d.ringR) : 16);
         const bx = Math.round((d.ringX ?? d.sx) - left - w / 2);

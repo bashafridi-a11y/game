@@ -1,6 +1,7 @@
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
+import { drawTool, glyphCanvas, type ToolGlyph } from '../render/glyphs';
 import { needsRepair } from '../systems/economy';
 
 /**
@@ -8,119 +9,17 @@ import { needsRepair } from '../systems/economy';
  * the cursor becomes a tool that says what a right-click will do (axe over
  * trees, pick over gold and stone, basket over berries, sickle over crops,
  * hammer to build or repair, sack to drop off, sword to attack). Icons are
- * drawn procedurally into 32 px PNG data URLs, which WebKit (the Mac app) and
- * Chromium both accept as CSS cursors.
+ * vector glyphs (`render/glyphs.ts`) rasterised into small PNG data URLs, which
+ * WebKit (the Mac app) and Chromium both accept as CSS cursors.
  */
-export type CursorTool = 'axe' | 'pick' | 'basket' | 'sickle' | 'hammer' | 'sack' | 'sword';
+export type CursorTool = ToolGlyph;
 
-const SIZE = 32;
-const INK = '#120a04';
-const WOOD = '#9a6a38';
-const STEEL = '#d8dce4';
-
-function draw(tool: CursorTool, g: CanvasRenderingContext2D): void {
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  // Each stroke is drawn twice: a dark outline, then the colour.
-  const line = (w: number, col: string, pts: number[]) => {
-    for (const [lw, c] of [[w + 2.5, INK], [w, col]] as const) {
-      g.beginPath();
-      g.moveTo(pts[0], pts[1]);
-      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
-      g.lineWidth = lw;
-      g.strokeStyle = c;
-      g.stroke();
-    }
-  };
-  const shape = (col: string, path: () => void) => {
-    g.beginPath();
-    path();
-    g.closePath();
-    g.fillStyle = col;
-    g.fill();
-    g.lineWidth = 1.5;
-    g.strokeStyle = INK;
-    g.stroke();
-  };
-  switch (tool) {
-    case 'axe':
-      line(3, WOOD, [27, 28, 9, 6]);
-      shape(STEEL, () => {
-        g.moveTo(8, 4);
-        g.lineTo(15, 8);
-        g.quadraticCurveTo(13, 15, 5, 16);
-        g.quadraticCurveTo(2, 9, 8, 4);
-      });
-      break;
-    case 'pick':
-      line(3, WOOD, [27, 28, 13, 10]);
-      shape(STEEL, () => {
-        g.moveTo(3, 13);
-        g.quadraticCurveTo(8, 4, 19, 3);
-        g.lineTo(18, 6);
-        g.quadraticCurveTo(10, 8, 6, 14);
-      });
-      break;
-    case 'basket':
-      shape('#c89a50', () => {
-        g.moveTo(5, 14);
-        g.lineTo(27, 14);
-        g.lineTo(23, 28);
-        g.lineTo(9, 28);
-      });
-      line(1.2, '#8a6230', [8, 19, 24, 19]);
-      line(1.2, '#8a6230', [9, 24, 23, 24]);
-      line(2, '#8a6230', [8, 14, 10, 6, 22, 6, 24, 14]);
-      for (const [x, y] of [[12, 12], [17, 11], [21, 12]]) {
-        g.beginPath();
-        g.arc(x, y, 2.6, 0, Math.PI * 2);
-        g.fillStyle = '#d43a52';
-        g.fill();
-        g.strokeStyle = INK;
-        g.lineWidth = 1;
-        g.stroke();
-      }
-      break;
-    case 'sickle':
-      line(3, WOOD, [26, 29, 19, 20]);
-      for (const [lw, c] of [[5, INK], [2.6, STEEL]] as const) {
-        g.beginPath();
-        g.arc(12, 13, 9, Math.PI * 0.15, Math.PI * 1.35, true);
-        g.lineWidth = lw;
-        g.strokeStyle = c;
-        g.stroke();
-      }
-      break;
-    case 'hammer':
-      line(3, WOOD, [27, 28, 12, 12]);
-      shape('#9aa0aa', () => {
-        g.moveTo(3, 10);
-        g.lineTo(11, 2);
-        g.lineTo(18, 9);
-        g.lineTo(10, 17);
-      });
-      break;
-    case 'sack':
-      shape('#c8a870', () => {
-        g.moveTo(12, 9);
-        g.quadraticCurveTo(4, 14, 6, 24);
-        g.quadraticCurveTo(16, 31, 26, 24);
-        g.quadraticCurveTo(28, 14, 20, 9);
-      });
-      line(2, '#7a5a30', [11, 9, 21, 9]);
-      shape('#e8c040', () => g.arc(16, 19, 3.5, 0, Math.PI * 2));
-      break;
-    case 'sword':
-      line(3, STEEL, [4, 4, 20, 20]);
-      line(3, '#c89040', [16, 25, 25, 16]);
-      line(3, WOOD, [21, 21, 27, 27]);
-      break;
-  }
-}
+/** Cursor size in CSS px: a little over a normal arrow, so it never hides its target. */
+const SIZE = 24;
 
 /** Where the click lands on each icon (its working edge). */
 const HOTSPOT: Record<CursorTool, [number, number]> = {
-  axe: [5, 10], pick: [4, 13], basket: [16, 16], sickle: [5, 14], hammer: [5, 9], sack: [16, 16], sword: [4, 4],
+  axe: [2, 11], pick: [2, 13], basket: [12, 12], sickle: [3, 10], hammer: [3, 9], sack: [12, 12], sword: [2, 2],
 };
 
 const cache = new Map<CursorTool, string>();
@@ -129,24 +28,19 @@ const cache = new Map<CursorTool, string>();
 export function cursorCss(tool: CursorTool): string {
   let css = cache.get(tool);
   if (!css) {
-    const c = document.createElement('canvas');
-    c.width = c.height = SIZE;
-    draw(tool, c.getContext('2d')!);
-    const [hx, hy] = HOTSPOT[tool];
-    css = `url(${c.toDataURL('image/png')}) ${hx} ${hy}, pointer`;
+    const url = (scale: number) => `url("${cursorCanvas(tool, SIZE * scale).toDataURL('image/png')}")`;
+    const tail = `${HOTSPOT[tool].join(' ')}, pointer`;
+    // Retina screens get a double-density image; older WebKit only knows the prefixed form.
+    const set = `image-set(${url(1)} 1x, ${url(2)} 2x) ${tail}`;
+    css = [set, `-webkit-${set}`].find((v) => CSS.supports('cursor', v)) ?? `${url(1)} ${tail}`;
     cache.set(tool, css);
   }
   return css;
 }
 
-/** A canvas of the tool (for previews and tests in the browser). */
-export function cursorCanvas(tool: CursorTool, size = SIZE): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  g.scale(size / SIZE, size / SIZE);
-  draw(tool, g);
-  return c;
+/** A canvas of the tool, `size` px square (also used by the manual). */
+export function cursorCanvas(tool: CursorTool, size: number): HTMLCanvasElement {
+  return glyphCanvas((g) => drawTool(g, tool), size);
 }
 
 /** Which tool fits what a right-click at (wx, wy) would do for the player's selection; null = normal cursor. */
