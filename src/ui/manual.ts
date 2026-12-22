@@ -119,7 +119,7 @@ function renderBlock(b: Block, q: string): HTMLElement {
     for (const [tool, v] of b.cursors) {
       const item = h('div', 'manual-cursor');
       const img = h('img');
-      img.src = cursorCanvas(tool as CursorTool, 32).toDataURL();
+      img.src = cursorCanvas(tool as CursorTool, 72).toDataURL();
       img.alt = tool;
       const span = h('span');
       span.append(...mark(v, q));
