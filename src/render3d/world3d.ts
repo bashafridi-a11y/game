@@ -41,6 +41,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { treeMaterials } from './trees';
+import { Xray, behindCover } from './xray';
 import { HALF_W, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import { becameField } from '../engine/world';
@@ -102,6 +103,8 @@ interface Ent {
   /** How the unit moves on screen (units only). */
   mo: Motion;
   ring: Mesh;
+  /** Land units: their shape where trees or buildings hide them. */
+  xray?: Xray;
   /** What it is (kept up to date for buildings only). */
   kind: EntityKind;
   /** When its ring appeared, for the pop on selection. */
@@ -704,6 +707,7 @@ export class Renderer3D {
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
           e.mu = mu;
+          if (!def.flying && !def.naval) e.xray = new Xray(mu.root, owner.color);
           e.height = mu.height;
         } else {
           const rig = makeRig(look);
@@ -735,6 +739,7 @@ export class Renderer3D {
       // Off screen: neither drawn nor animated.
       const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
       e.obj.visible = onScreen;
+      if (onScreen) e.xray?.show(behindCover(s.map, ix, iz));
       if (def.naval) {
         // Ships ride the swell: a slow bob, pitch and roll, each on its own phase.
         const ph = t * 1.4 + hash2(id, 4, 4) * 6.3;
@@ -835,6 +840,7 @@ export class Renderer3D {
       });
       e.obj.visible = true;
       this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y });
+      e.xray?.show(false);
       e.mu?.die();
       const ey = gy(e.x, e.z);
       if (!e.building) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
@@ -972,7 +978,12 @@ export class Renderer3D {
           });
         }
         for (const kind of Object.keys(KINDS) as EntityKind[]) {
-          if (!KINDS[kind].isBuilding && (KINDS[kind].minEra ?? 0) <= era) this.warming.push(() => makeModelUnit(this.assets, kind, era, p.faction, p.color)?.root);
+          if (!KINDS[kind].isBuilding && (KINDS[kind].minEra ?? 0) <= era) 
+            this.warming.push(() => {
+              const o = makeModelUnit(this.assets, kind, era, p.faction, p.color)?.root;
+              if (o) new Xray(o, p.color).show(true);
+              return o;
+            });
         }
       }
     if (!this.warming.length || ++this.warmTick % 4) return;
