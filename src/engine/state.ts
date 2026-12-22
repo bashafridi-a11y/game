@@ -229,6 +229,8 @@ export interface Components {
   inside: Record<EntityId, EntityId>;
   /** Unit -> building it is walking to, to garrison. */
   enter: Record<EntityId, EntityId>;
+  /** Worker called in by the alarm -> the job it left (see systems/alarm.ts). */
+  recall: Record<EntityId, WorkerJob>;
 }
 
 export interface GameState {
@@ -327,11 +329,10 @@ export function garrisonOf(s: GameState, building: EntityId): EntityId[] {
 }
 
 /**
- * Let everyone out of a building onto free tiles around it. A transport lands
+ * Let everyone (or just `units`) out of a building onto free tiles around it. A transport lands
  * its passengers only on the shore right beside it: out at sea they stay aboard.
  */
-export function ejectAll(s: GameState, building: EntityId): void {
-  const units = garrisonOf(s, building);
+export function ejectAll(s: GameState, building: EntityId, units: EntityId[] = garrisonOf(s, building)): void {
   if (!units.length) return;
   const p = s.c.position[building];
   const def = KINDS[s.c.kind[building]];
@@ -426,7 +427,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, inside: {}, enter: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, inside: {}, enter: {}, recall: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

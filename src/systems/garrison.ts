@@ -2,6 +2,7 @@ import { alive, defOf, garrisonOf, type GameState } from '../engine/state';
 import { maxHpFor } from '../engine/stats';
 import { distToEntity } from '../engine/world';
 import { KINDS } from '../entities/types';
+import { resumeWork } from './alarm';
 import { setIdle } from './economy';
 import { orderPath, passFor } from './movement';
 import { nearestFreeTiles } from '../engine/pathfinding';
@@ -55,7 +56,10 @@ export function garrisonSystem(s: GameState): void {
         if (!spot) {
           if (!s.c.mover[b]) delete s.c.enter[id];
         } else if (!orderPath(s, id, { x0: spot[0], y0: spot[1], x1: spot[0] + 1, y1: spot[1] + 1, adjacent: false })) delete s.c.enter[id];
-      } else if (!orderPath(s, id, { x0: bp.x, y0: bp.y, x1: bp.x + size, y1: bp.y + size, adjacent: true })) delete s.c.enter[id];
+      } else if (!orderPath(s, id, { x0: bp.x, y0: bp.y, x1: bp.x + size, y1: bp.y + size, adjacent: true })) {
+        delete s.c.enter[id];
+        resumeWork(s, id); // the alarm called it, but there is no way in
+      }
     }
   }
   // Passengers ride along with their transport.

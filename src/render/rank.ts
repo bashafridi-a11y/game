@@ -157,3 +157,44 @@ export function drawRoutFlag(ctx: CanvasRenderingContext2D, x: number, y: number
   ctx.stroke();
   ctx.restore();
 }
+
+/** The town alarm bell; `ringing` adds sound waves. */
+export function bellIcon(ringing: boolean, size = 30): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.scale(size / 30, size / 30);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.strokeStyle = '#1a120a';
+  g.lineWidth = 1.5;
+  g.fillStyle = '#8a5a20';
+  g.beginPath();
+  g.arc(15, 23.5, 2.6, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  const brass = g.createLinearGradient(7, 0, 23, 0);
+  brass.addColorStop(0, '#a8701c');
+  brass.addColorStop(0.4, '#ffe08a');
+  brass.addColorStop(1, '#b07820');
+  g.fillStyle = brass;
+  g.beginPath();
+  g.moveTo(6, 22);
+  g.quadraticCurveTo(9.5, 19, 9.5, 13);
+  g.quadraticCurveTo(9.5, 6, 15, 6);
+  g.quadraticCurveTo(20.5, 6, 20.5, 13);
+  g.quadraticCurveTo(20.5, 19, 24, 22);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  if (ringing) {
+    g.strokeStyle = '#ff7a50';
+    g.lineWidth = 2;
+    for (const [from, to] of [[-0.6, 0.6], [Math.PI - 0.6, Math.PI + 0.6]]) {
+      g.beginPath();
+      g.arc(15, 13, 11.5, from, to);
+      g.stroke();
+    }
+  }
+  return c;
+}

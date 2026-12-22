@@ -15,7 +15,7 @@ export type SfxId =
   | 'chop' | 'mine' | 'harvest' | 'hammer'
   | 'bow' | 'arrow_hit' | 'sling' | 'musket' | 'rifle' | 'mg' | 'railgun'
   | 'catapult' | 'boulder' | 'cannon' | 'rocket'
-  | 'expl_small' | 'expl_large' | 'nuke' | 'siren'
+  | 'expl_small' | 'expl_large' | 'nuke' | 'siren' | 'bell'
   | 'tank_move' | 'tank_fire' | 'jet' | 'heli'
   | 'horse_whinny' | 'gallop' | 'collapse' | 'cry';
 
@@ -53,6 +53,7 @@ export const SFX: Record<SfxId, SfxDef> = {
   expl_large: { gain: 0.8, max: 3, gap: 0.15, vary: 0.08 },
   nuke: { gain: 1, max: 1, gap: 2, vary: 0 },
   siren: { gain: 0.6, max: 1, gap: 4, vary: 0 },
+  bell: { gain: 0.6, max: 1, gap: 1, vary: 0 },
   tank_move: { gain: 0.35, max: 2, gap: 1.2, vary: 0.06 },
   tank_fire: { gain: 0.8, max: 2, gap: 0.15, vary: 0.05 },
   jet: { gain: 0.5, max: 1, gap: 3, vary: 0.05 },

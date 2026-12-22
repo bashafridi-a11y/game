@@ -1,7 +1,8 @@
 import type { Command } from '../engine/commands';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
-import { defOf, ejectAll, say, spawn, type EntityId, type GameState } from '../engine/state';
+import { alarmOn, alarmWorkers, allClear, assignShelter, letOut } from './alarm';
+import { defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
 import { canAfford, canPlace, pay } from '../engine/world';
 import { KINDS, STRIKE, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
@@ -32,6 +33,7 @@ function evictUnits(s: GameState, building: EntityId): void {
 function clearOrders(s: GameState, id: EntityId): void {
   delete s.c.mover[id];
   delete s.c.enter[id];
+  delete s.c.recall[id];
   const w = s.c.worker[id];
   if (w) setIdle(w);
   const cb = s.c.combat[id];
@@ -140,8 +142,29 @@ export function applyCommand(s: GameState, cmd: Command): void {
       break;
     }
     case 'ungarrison':
-      for (const id of cmd.ids) if (s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && KINDS[s.c.kind[id]].garrison) ejectAll(s, id);
+      for (const id of cmd.ids) if (s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && KINDS[s.c.kind[id]].garrison) letOut(s, id);
       break;
+    case 'alarm': {
+      if (!owned.some((id) => s.c.kind[id] === 'capital' && s.c.construction[id] === undefined)) break;
+      if (!cmd.on) {
+        if (!alarmOn(s, cmd.player)) break;
+        allClear(s, cmd.player);
+        say(s, -1, cmd.player, 'All clear! Everyone back to work.');
+        break;
+      }
+      const workers = alarmWorkers(s, cmd.player);
+      const going = assignShelter(s, cmd.player, workers);
+      if (!going.length) break;
+      for (const [id, b] of going) {
+        const job = { ...s.c.worker[id] };
+        clearOrders(s, id);
+        s.c.recall[id] = job;
+        s.c.enter[id] = b;
+      }
+      const left = workers.length - going.length;
+      say(s, -1, cmd.player, `Alarm! ${going.length} running for shelter${left ? `, no room for ${left} (build towers for more)` : ''}.`);
+      break;
+    }
     case 'help': {
       // Workers on an own building: build it, repair it, or drop off what they carry.
       if (s.c.owner[cmd.target] !== cmd.player || s.c.kind[cmd.target] === undefined) break;

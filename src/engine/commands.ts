@@ -25,7 +25,9 @@ export type Command =
   /** Buildings let out everyone sheltering inside. */
   | { type: 'ungarrison'; player: number; ids: EntityId[] }
   /** Proclaim one of the decrees on offer (see entities/decrees.ts). */
-  | { type: 'decree'; player: number; ids: EntityId[]; decree: string };
+  | { type: 'decree'; player: number; ids: EntityId[]; decree: string }
+  /** Town alarm, rung at the capital (`ids`): on sends workers to the nearest shelter, off (all clear) back to work. */
+  | { type: 'alarm'; player: number; ids: EntityId[]; on: boolean };
 
 export class CommandQueue {
   private pending: Command[] = [];

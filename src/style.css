@@ -103,6 +103,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .cmd:not(:disabled):hover { filter: brightness(1.2); }
 .cmd:not(:disabled):active { box-shadow: inset 1px 1px 0 var(--bevel-lo), inset -1px -1px 0 var(--bevel-hi); }
 .cmd.active { outline: 2px solid var(--gold); }
+.cmd.lit { outline: 2px solid #ff7a50; }
 .cmd-label { font-size: 10px; line-height: 1.05; }
 .cmd-cost { font-size: 8px; font-weight: normal; color: var(--ink-dim); margin-top: 2px; }
 .cmd-key { position: absolute; top: 1px; right: 3px; font-size: 8px; color: var(--gold); }

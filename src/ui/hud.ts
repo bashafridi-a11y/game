@@ -2,20 +2,21 @@ import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { garrisonOf, populationOf, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, distToEntity } from '../engine/world';
+import { alarmWorkers, calledIn, shelterRoom } from '../systems/alarm';
 import { canShelter } from '../systems/commands';
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
 import { KINDS, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, damageFor, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
-import { techIcon } from '../render/rank';
+import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
 import { portrait } from './portrait';
 import { ICONS } from './icons';
 import { modalOpen } from './modal';
 import { isTyping } from './input';
-import { keyLabel, keyOf, saveSettings, settings, slotKey } from './settings';
+import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey } from './settings';
 import type { Minimap } from './minimap';
 import type { Placement } from './placement';
 
@@ -61,6 +62,8 @@ interface Action {
   hint: string;
   enabled: boolean;
   icon?: HTMLCanvasElement;
+  /** Something is switched on: draw the button highlighted. */
+  lit?: boolean;
   run: () => void;
 }
 
@@ -116,10 +119,13 @@ export class Hud {
   private lastStatusKey = '';
   private lastActionKey = '';
   private current: Action[] = [];
+  /** The alarm button of the player's capital, null without one. */
+  private alarm: Action | null = null;
   private lastPl = { era: 0, faction: '' };
   /** Armory page for the selected military building: index into its lines, -1 = training page. */
   private armory = -1;
   private armoryFor = 0;
+  private readonly bells = [bellIcon(false), bellIcon(true)];
   /** Starts attack-move targeting (wired by main). */
   onAttackMove: (() => void) | null = null;
   /** Unit panel filter: keep only (or with remove, drop) one kind from the selection. */
@@ -175,7 +181,8 @@ export class Hud {
 
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || modalOpen() || isTyping(e)) return;
-      const a = this.current.find((x) => x.key === e.key.toLowerCase());
+      // The alarm can be rung from anywhere, not only with the capital selected.
+      const a = this.current.find((x) => x.key === e.key.toLowerCase()) ?? (isKey(e, 'alarm') ? this.alarm : null);
       if (a && a.enabled) {
         e.preventDefault();
         a.run();
@@ -200,6 +207,7 @@ export class Hud {
 
     this.updateFeed(s);
     const sel = selected.filter((id) => s.c.kind[id] !== undefined);
+    this.alarm = this.alarmAction(s);
     const actions = this.buildActions(s, sel);
     const actionKey = actions.map((a) => `${a.label}:${a.key}:${a.enabled}`).join('|') + `|${this.placement.kind}`;
     this.current = actions;
@@ -208,12 +216,26 @@ export class Hud {
       this.renderActions(actions);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${s.c.worker[id]?.carry}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
       this.renderStatus(s, sel, hover);
     }
+  }
+
+  /** Alarm at the capital: workers run to the nearest shelter; pressed again, they go back to work. */
+  private alarmAction(s: GameState): Action | null {
+    const capital = s.entities.find((id) => s.c.owner[id] === this.player && s.c.kind[id] === 'capital' && s.c.construction[id] === undefined);
+    if (capital === undefined) return null;
+    const called = calledIn(s, this.player).length;
+    const ring = (on: boolean) => () => this.cmds.push({ type: 'alarm', player: this.player, ids: [capital], on });
+    if (called)
+      return { key: keyOf('alarm'), tag: 'alarm', label: `All clear (${called})`, hint: 'The danger has passed: sheltering workers come out and go back to the jobs they left', enabled: true, lit: true, icon: this.bells[1], run: ring(false) };
+    const room = [...shelterRoom(s, this.player).values()].reduce((n, r) => n + Math.max(0, r), 0);
+    const out = alarmWorkers(s, this.player).length;
+    const why = !out ? ' (no workers outside)' : !room ? ' (no room left: build towers)' : '';
+    return { key: keyOf('alarm'), tag: 'alarm', label: 'Alarm', hint: `Sound the alarm: workers run to the nearest capital or tower with room. ${room >= out ? 'There is room for everyone' : `Room for ${room} of ${out}`}${why}`, enabled: !why, icon: this.bells[0], run: ring(true) };
   }
 
   private buildActions(s: GameState, sel: EntityId[]): Action[] {
@@ -307,6 +329,7 @@ export class Hud {
       if (s.c.production[first]?.queue.length)
         out.push({ key: keyOf('cancel'), tag: 'cancel', label: 'Cancel last', hint: 'Cancel the last queued item (full refund)', enabled: true, run: () => this.cmds.push({ type: 'cancel', player: this.player, ids: [first] }) });
     }
+    if (kind === 'capital' && this.alarm) out.push(this.alarm);
     if (own.some((id) => s.c.kind[id] === 'worker')) {
       for (const [k, slot, what] of BUILDS) {
         const key = slotKey(slot);
@@ -417,6 +440,7 @@ export class Hud {
         b.title = a.hint;
         if (a.tag) b.dataset.tag = a.tag;
         b.disabled = !a.enabled;
+        b.classList.toggle('lit', !!a.lit);
         b.addEventListener('click', () => a.enabled && a.run());
         if (this.placement.kind && a.label === displayName(this.placement.kind, this.lastPl.era, this.lastPl.faction)) b.classList.add('active');
       } else {
