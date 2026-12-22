@@ -28,6 +28,7 @@ import {
   WebGLRenderTarget,
   WebGLRenderer,
 } from 'three';
+import { drawHoverTile } from '../render/hover';
 import { drawLoadMark, type ResourceGlyph } from '../render/glyphs';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -57,7 +58,7 @@ import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
 import { SoftFog } from '../render/fog';
 import { bakeGround, type Ground } from '../render/ground';
-import { tileFill, tileOutline } from '../render/sprites';
+import { tileFill } from '../render/sprites';
 import { Assets } from './assets';
 import { buildingGeometry } from './buildings3d';
 import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
@@ -270,7 +271,6 @@ export class Renderer3D {
   private pixelRatio = 1;
   private okTile = tileFill('rgba(90,220,90,0.35)');
   private badTile = tileFill('rgba(230,60,50,0.4)');
-  private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
 
   constructor(glCanvas: HTMLCanvasElement, private overlay: HTMLCanvasElement, opts: { fx?: 'low' | 'high' } = {}) {
     this.gl = new WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
@@ -1019,10 +1019,8 @@ export class Renderer3D {
       b.globalAlpha = 1;
     }
     if (hover && inBounds(m, hover.x, hover.y) && !overlay.ghost) {
-      const p = worldToScreen(hover.x, hover.y);
-      b.globalAlpha = 0.7;
-      b.drawImage(this.hoverCursor, p.x - HALF_W - left, p.y - top);
-      b.globalAlpha = 1;
+      const p = worldToScreen(hover.x + 0.5, hover.y + 0.5);
+      drawHoverTile(b, p.x - left, p.y - top - groundY(m, hover.x + 0.5, hover.y + 0.5) * HEIGHT_PX, 1 / cam.zoom);
     }
 
 

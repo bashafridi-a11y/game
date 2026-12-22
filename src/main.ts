@@ -135,7 +135,7 @@ hud.onAttackMove = () => {
       canvas.style.cursor = '';
     },
   };
-  canvas.style.cursor = 'cell';
+  canvas.style.cursor = cursorCss('sword');
 };
 hud.onStrike = () => {
   selection.override = {

@@ -334,19 +334,6 @@ export function tileFill(color: string): HTMLCanvasElement {
   return diamondTile(() => color);
 }
 
-/** Diamond outline used for the hover cursor. */
-export function tileOutline(color: string): HTMLCanvasElement {
-  const [c, ctx] = makeCanvas(TILE_W, TILE_H);
-  for (let y = 0; y < TILE_H; y++) {
-    for (let x = 0; x < TILE_W; x++) {
-      if (inDiamond(x, y) && (!inDiamond(x - 1, y) || !inDiamond(x + 1, y) || !inDiamond(x, y - 1) || !inDiamond(x, y + 1))) {
-        px(ctx, x, y, color);
-      }
-    }
-  }
-  return c;
-}
-
 export { pick };
 
 /**

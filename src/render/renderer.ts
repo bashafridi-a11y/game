@@ -1,4 +1,5 @@
 import { drawFrontier } from './frontier';
+import { drawHoverTile } from './hover';
 import { drawLoadMark, type ResourceGlyph } from './glyphs';
 import { drawAttackLines, type AttackLines } from './attackLines';
 import { drawRallyFlags, type RallyFlag } from './rally';
@@ -24,7 +25,6 @@ import {
   stoneSprite,
   cropTile,
   tileFill,
-  tileOutline,
   treeSprite,
   type Sprite,
 } from './sprites';
@@ -69,7 +69,6 @@ export class Renderer {
   private okTile = tileFill('rgba(90,220,90,0.35)');
   private crops = [0, 1, 2, 3].map((k) => cropTile(k));
   private badTile = tileFill('rgba(230,60,50,0.4)');
-  private hoverCursor = tileOutline('rgba(255,240,180,0.9)');
   private time = 0;
   private ground: Ground | null = null;
   private groundSeed = -1;
@@ -344,8 +343,8 @@ export class Renderer {
 
     // Hover cursor sits on the ground, under objects.
     if (hover && inBounds(m, hover.x, hover.y)) {
-      const p = worldToScreen(hover.x, hover.y);
-      b.drawImage(this.hoverCursor, p.x - HALF_W - left, p.y - top);
+      const p = worldToScreen(hover.x + 0.5, hover.y + 0.5);
+      drawHoverTile(b, p.x - left, p.y - top, 1);
     }
 
     drawables.sort((a, c) => a.depth - c.depth || a.sx - c.sx);
