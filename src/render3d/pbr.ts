@@ -33,7 +33,8 @@ export function pbrTex(name: string, srgb = true, ext = 'jpg'): Texture {
   return t;
 }
 
-export type SurfaceMode = 'building' | 'vehicle';
+/** 'masonry' is 'building' with pale, weathered stone: rain streaks, damp moss at the foot, richer team roofs. */
+export type SurfaceMode = 'building' | 'vehicle' | 'masonry';
 
 export interface SurfaceSet {
   roof: string;
@@ -49,7 +50,7 @@ export function surfaceSet(style: number, team: 'blue' | 'red'): SurfaceSet {
   return { roof: 'metal_painted', wall: 'plaster', wood: 'wood_planks', plaster: 'plaster' };
 }
 
-const VERT_PARS = `varying vec3 vWPos;\nvarying vec3 vWNrm;`;
+const VERT_PARS = `varying vec3 vWPos;\nvarying vec3 vWNrm;\nvarying float vLocY;`;
 const VERT_MAIN = `
 {
   vec4 wp = vec4(transformed, 1.0);
@@ -58,12 +59,14 @@ const VERT_MAIN = `
   #endif
   wp = modelMatrix * wp;
   vWPos = wp.xyz;
+  vLocY = position.y;
   vWNrm = normalize(mat3(modelMatrix) * objectNormal);
 }`;
 
 const FRAG_PARS = `
 varying vec3 vWPos;
 varying vec3 vWNrm;
+varying float vLocY;
 uniform sampler2D tRoof, tRoofN, tWall, tWallN, tWood, tWoodN, tPlas, tPlasN;
 uniform vec3 uTeam;
 uniform float uScale;
@@ -119,6 +122,25 @@ vec3 cRoof = tri(tRoof, P * 1.5, bw);
 vec3 cWall = tri(tWall, P * 0.9, bw);
 vec3 cWood = tri(tWood, P * 1.1, bw);
 vec3 cPlas = tri(tPlas, P * 0.6, bw);
+#ifdef MASONRY
+  // Broad tone patches, streaks below ledges, and moss where the damp rises.
+  float patchy = texture2D(tPlas, P.xz * 0.11 + P.y * 0.07).g;
+  float side = 1.0 - abs(wN.y);
+  float streak = texture2D(tPlas, vec2((P.x - P.z) * 0.9, P.y * 0.07)).g;
+  float stain = smoothstep(0.52, 0.34, streak) * side;
+  float damp = smoothstep(0.55, 0.0, vLocY + (streak - 0.45) * 0.9) * side;
+  float grey = dot(cWall, vec3(0.3, 0.45, 0.25));
+  #ifdef CONCRETE_AGE
+    cPlas *= vec3(1.06, 1.03, 0.97) * (0.78 + patchy * 0.45);
+  #else
+    cWall = mix(cWall, grey * vec3(1.2, 1.03, 0.82), 0.66) * (1.18 + patchy * 0.8);
+    cPlas = mix(cPlas, vec3(0.62, 0.56, 0.45), 0.6) * (0.75 + grey * 1.1);
+    cWall = mix(cWall, cWall * vec3(0.62, 0.72, 0.42), damp * 0.8);
+    cRoof = mix(cRoof * 1.5, cRoof * vec3(1.35, 1.45, 0.95), smoothstep(0.45, 0.3, patchy) * 0.7);
+  #endif
+  cWall *= 1.0 - stain * 0.34;
+  cPlas *= 1.0 - stain * 0.3 - damp * 0.28;
+#endif
 float roofL = dot(cRoof, vec3(0.33));
 #ifdef VEHICLE
   // Painted steel: team-tinted paint over a worn-metal photo texture.
@@ -126,7 +148,15 @@ float roofL = dot(cRoof, vec3(0.33));
   vec3 real = paint * (wTeam + wWall + wPlas + wGreen) + cWood * wWood + orig * (wGold + wDark);
 #else
   // Natural roofs with only a hint of the team colour (banners and trim carry it).
-  vec3 roof = mix(cRoof, cRoof * uTeam * 2.2, 0.14);
+  #ifdef MASONRY
+    #ifdef TEAM_BLUE
+      vec3 roof = mix(cRoof, cRoof * uTeam * 3.4, 0.5);
+    #else
+      vec3 roof = cRoof * vec3(0.72, 0.68, 0.7);
+    #endif
+  #else
+    vec3 roof = mix(cRoof, cRoof * uTeam * 2.2, 0.14);
+  #endif
   vec3 wall = cWall * (0.55 + L * 0.9);
   vec3 real = roof * wTeam + wall * wWall + cWood * 0.95 * wWood + cPlas * 1.02 * wPlas
     + orig * (0.75 + 0.5 * cWall.g) * wGreen + orig * wGold + orig * wDark;
@@ -178,7 +208,7 @@ export function realSurface(m: Material, mode: SurfaceMode, set: SurfaceSet, tea
     uniforms.tRoof.value = pbrTex('metal_worn_c');
     uniforms.tRoofN.value = pbrTex('metal_worn_n', false);
   }
-  mat.defines = { ...(mat.defines ?? {}), ...(blue ? { TEAM_BLUE: '' } : {}), ...(mode === 'vehicle' ? { VEHICLE: '' } : {}) };
+  mat.defines = { ...(mat.defines ?? {}), ...(blue ? { TEAM_BLUE: '' } : {}), ...(mode === 'vehicle' ? { VEHICLE: '' } : {}), ...(mode === 'masonry' ? { MASONRY: '', ...(set.wall === 'plaster' ? { CONCRETE_AGE: '' } : {}) } : {}) };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
@@ -190,7 +220,7 @@ export function realSurface(m: Material, mode: SurfaceMode, set: SurfaceSet, tea
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = rClass;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_NORMAL}`);
   };
-  mat.customProgramCacheKey = () => `real|${mode}|${blue}`;
+  mat.customProgramCacheKey = () => `real|${mode}|${blue}|${set.wall === 'plaster'}`;
   surfaceCache.set(key, mat);
   return mat;
 }

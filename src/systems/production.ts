@@ -1,12 +1,13 @@
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { SIM_DT, populationOf, say, spawn, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, pay, refund } from '../engine/world';
-import { ERAS } from '../entities/eras';
+import { ERAS, eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { decreeSpeed } from '../entities/decrees';
-import { ADVANCE_TIME, KINDS, STRIKE, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { ADVANCE_TIME, KINDS, STRIKE, isUnitItem, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
-import { keepHealthRatio, techLevel, unitEra } from '../engine/stats';
+import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, defenceTime } from '../entities/defences';
+import { keepHealthRatio, levelOf, techLevel, unitEra } from '../engine/stats';
 import type { Player } from '../engine/state';
 import { groupMove, passableFn, sailableFn } from './movement';
 import { canGather, orderGather } from './economy';
@@ -25,6 +26,7 @@ export function itemCost(s: GameState, building: EntityId, item: ProductionItem)
   const pl = s.players[s.c.owner[building]];
   if (item === 'advance') return ERAS[pl.era + 1]?.advanceCost ?? null;
   if (item === 'strike') return STRIKE.cost;
+  if (item === 'fortify') return defenceCost(s.c.kind[building], levelOf(s, building) + 1, costOf(s.c.kind[building], pl.faction));
   if (isResearch(item)) return researchCost(pl, item);
   return costOf(item, pl.faction);
 }
@@ -60,10 +62,12 @@ export function researchBlock(s: GameState, player: number, item: ResearchItem):
   return null;
 }
 
-export function itemTime(item: ProductionItem, faction = '', level = 1): number {
+/** Seconds an item takes. `level` is the level a research or fortify item would reach; `kind` the building being fortified. */
+export function itemTime(item: ProductionItem, faction = '', level = 1, kind: EntityKind = 'tower'): number {
   if (item === 'advance') return ADVANCE_TIME * factionOf(faction).advanceTime;
   if (item === 'strike') return STRIKE.time;
   if (isResearch(item)) return item.startsWith('refit.') ? REFIT_TIME : techTime(level);
+  if (item === 'fortify') return defenceTime(kind, level);
   return KINDS[item].buildTime;
 }
 
@@ -71,7 +75,8 @@ export function itemTime(item: ProductionItem, faction = '', level = 1): number 
 export function frontTime(s: GameState, building: EntityId): number {
   const pl = s.players[s.c.owner[building]];
   const item = s.c.production[building].queue[0];
-  const unit = item !== 'advance' && item !== 'strike' && !isResearch(item);
+  if (item === 'fortify') return itemTime(item, pl.faction, levelOf(s, building) + 1, s.c.kind[building]);
+  const unit = isUnitItem(item);
   return itemTime(item, pl.faction, isResearch(item) ? researchLevel(pl, item) : 1) / (unit ? decreeSpeed(pl.decrees, 'train') : 1);
 }
 
@@ -91,7 +96,13 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
   if (item === 'advance') {
     if (!ERAS[player.era + 1]) return 'Final era reached';
     if (mine((id) => !!s.c.production[id]?.queue.includes('advance'))) return 'Already advancing';
-  } else if (item !== 'strike' && !research) {
+  } else if (item === 'fortify') {
+    const lvl = levelOf(s, building) + 1;
+    if (lvl > MAX_DEFENCE_LEVEL) return 'Fully upgraded';
+    if (pr.queue.includes('fortify')) return 'Already upgrading';
+    const era = defenceEra(s.c.kind[building], lvl);
+    if (player.era < era) return `Requires ${ERAS[era].name}`;
+  } else if (isUnitItem(item)) {
     if (!unlocked(item, player.era)) return `Requires ${ERAS[KINDS[item].minEra ?? 0].name}`;
     if (KINDS[item].maxOne && mine((id) => s.c.kind[id] === item || !!s.c.production[id]?.queue.includes(item))) return 'Only one at a time';
   }
@@ -144,6 +155,16 @@ export function completeResearch(s: GameState, player: number, item: ResearchIte
   });
 }
 
+/** Raise a tower or castle one level, keeping its health ratio. */
+export function fortify(s: GameState, id: EntityId): void {
+  const lvl = levelOf(s, id) + 1;
+  if (lvl > MAX_DEFENCE_LEVEL) return;
+  keepHealthRatio(s, [id], () => (s.c.level[id] = lvl));
+  const kind = s.c.kind[id];
+  const owner = s.players[s.c.owner[id]];
+  say(s, -1, owner.id, `${eraName(kind, owner.era, KINDS[kind].name)} raised to level ${DEFENCE_LEVELS[lvl - 1].name}.`);
+}
+
 /** Training queues, era research, upgrades and silo charging. */
 export function productionSystem(s: GameState): void {
   for (const id of [...s.entities]) {
@@ -151,8 +172,7 @@ export function productionSystem(s: GameState): void {
     if (!pr || !pr.queue.length || s.c.construction[id] !== undefined) continue;
     const item = pr.queue[0];
     const owner = s.c.owner[id];
-    const research = isResearch(item);
-    if (item !== 'advance' && item !== 'strike' && !research) {
+    if (isUnitItem(item)) {
       const pop = populationOf(s, owner);
       if (pop.current + KINDS[item].pop > pop.max) continue; // housed out: wait
     }
@@ -160,7 +180,7 @@ export function productionSystem(s: GameState): void {
     if (pr.progress < frontTime(s, id)) continue;
     pr.progress = 0;
     pr.queue.shift();
-    if (research) {
+    if (isResearch(item)) {
       completeResearch(s, owner, item);
       continue;
     }
@@ -171,6 +191,10 @@ export function productionSystem(s: GameState): void {
     if (item === 'strike') {
       pr.ready++;
       say(s, -1, owner, 'Strike charged and ready to launch.');
+      continue;
+    }
+    if (item === 'fortify') {
+      fortify(s, id);
       continue;
     }
     const bp = s.c.position[id];

@@ -1,6 +1,6 @@
 import type { EntityKind, ProductionItem } from '../entities/types';
-import { KINDS, kindDef } from '../entities/types';
-import { earnsXp, isResearch } from '../entities/upgrades';
+import { KINDS, isUnitItem, kindDef } from '../entities/types';
+import { earnsXp } from '../entities/upgrades';
 import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
 import { FACTIONS } from '../entities/factions';
@@ -147,6 +147,8 @@ export interface Combat {
   lastShot: number;
   shotX: number;
   shotY: number;
+  /** Where the last volley's other shots landed (castles, level III towers): flat [x, y, ...]. */
+  extra?: number[];
   /** Ticks until the chase path is refreshed. */
   repath: number;
 }
@@ -225,6 +227,8 @@ export interface Components {
   construction: Record<EntityId, number>;
   combat: Record<EntityId, Combat>;
   vet: Record<EntityId, Veteran>;
+  /** Tower or castle -> its level (2 or 3; absent = 1). See entities/defences.ts. */
+  level: Record<EntityId, number>;
   /** Unit -> building it is sheltering in (garrisoned units are off the field). */
   inside: Record<EntityId, EntityId>;
   /** Unit -> building it is walking to, to garrison. */
@@ -373,7 +377,7 @@ export function populationWithQueued(s: GameState, player: number): number {
   for (const id of s.entities) {
     if (s.c.owner[id] !== player) continue;
     const pr = s.c.production[id];
-    if (pr) for (const q of pr.queue) if (q !== 'advance' && q !== 'strike' && !isResearch(q)) n += KINDS[q].pop;
+    if (pr) for (const q of pr.queue) if (isUnitItem(q)) n += KINDS[q].pop;
   }
   return n;
 }
@@ -427,7 +431,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, inside: {}, enter: {}, recall: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

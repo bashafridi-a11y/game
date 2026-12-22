@@ -29,7 +29,7 @@ import {
  * a few pooled point lights for fire and explosions, plus 3D projectiles
  * (arrows, stones, shells, rockets, tracers, beams).
  */
-export type PKind = 'smoke' | 'blacksmoke' | 'fire' | 'spark' | 'dust' | 'flash' | 'debris' | 'muzzle' | 'heal' | 'steam';
+export type PKind = 'smoke' | 'blacksmoke' | 'fire' | 'spark' | 'dust' | 'flash' | 'debris' | 'muzzle' | 'heal' | 'steam' | 'plasma';
 
 interface P {
   x: number; y: number; z: number;
@@ -236,6 +236,9 @@ export class Effects3D {
         case 'debris':
           this.add(this.alpha, x, y, z, { vx: rnd(-1.6, 1.6) * scale, vy: rnd(1, 3) * scale, vz: rnd(-1.6, 1.6) * scale, g: 6, life: rnd(0.8, 1.4), s0: 0.06 * scale, s1: 0.05 * scale, c0: new Color('#3a3128'), a0: 1, a1: 0.8, drag: 0.3, vr: rnd(-8, 8) });
           break;
+        case 'plasma':
+          this.add(this.glow, x + rnd(-0.08, 0.08) * scale, y, z + rnd(-0.08, 0.08) * scale, { vy: rnd(0.2, 0.6), vx: rnd(-0.1, 0.1), life: rnd(0.3, 0.6), s0: 0.2 * scale, s1: 0.04 * scale, c0: new Color('#aef6ff'), c1: new Color('#2a6af0'), a0: 0.9, a1: 0, drag: 0.5 });
+          break;
         case 'heal':
           this.add(this.glow, x + rnd(-0.15, 0.15), y + rnd(0, 0.3), z + rnd(-0.15, 0.15), { vy: rnd(0.3, 0.6), life: rnd(0.6, 1), s0: 0.08, s1: 0.02, c0: new Color('#9dff9a'), c1: new Color('#3fbf5a'), a0: 0.9, a1: 0 });
           break;
@@ -311,6 +314,14 @@ export class Effects3D {
         if (na < 400) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
       } else if (s.style === 'bullet') {
         if (nt < 400) this.tracers.setMatrixAt(nt++, this.m.compose(p0, this.q, this.sc));
+      } else if (s.style === 'flame' || s.style === 'plasma') {
+        // A rolling jet: puffs along the stream, widening as it goes.
+        const kind = s.style === 'flame' ? 'fire' : 'plasma';
+        for (let k = 0; k < 3; k++) {
+          const t = Math.max(0, s.t - k * 0.1);
+          pos(s, t, p1);
+          this.emit(kind, p1.x, p1.y, p1.z, 2, 0.8 + t * 1.6);
+        }
       } else if (s.style !== 'heal') {
         const k = s.style === 'stone' ? 1.3 : s.style === 'rocket' ? 0.8 : 1;
         this.sc.set(k * (s.style === 'rocket' ? 2.5 : 1), k, k);

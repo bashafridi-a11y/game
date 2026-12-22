@@ -138,6 +138,7 @@ export const FACTIONS: FactionDef[] = [
       house: { maxHp: 690 },
       storehouse: { maxHp: 1000 },
       barracks: { maxHp: 1500 },
+      castle: { maxHp: 5250 },
       unique: { name: 'Bombardier', maxHp: 50, speed: 1.2, attack: { damage: 10, range: 4.5, cooldown: 2.6 }, vsBuildings: 2.5, role: 'archer' },
       hero: { name: 'Chief Engineer Odo Gearwright', maxHp: 280, speed: 1.4, attack: { damage: 18, range: 5, cooldown: 1.8 }, vsBuildings: 2, regen: 1.5, antiAir: true, role: 'archer' },
     },

@@ -5,7 +5,8 @@ import { FACTIONS } from '../entities/factions';
 import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
-import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
+import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
 import { MAX_QUEUE } from '../systems/production';
@@ -34,7 +35,7 @@ export interface Page {
 }
 
 const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'dock', 'factory', 'airfield', 'silo'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -115,12 +116,34 @@ function buildingsTable(): Block {
         if (d.popCap) does.push(`houses ${d.popCap}`);
         if (d.dropSite) does.push('resource drop-off');
         if (d.trains) {
-          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
-          does.push(`makes ${items.join(', ')}`);
+          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : !isUnitItem(t) ? '' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
+          if (items.some(Boolean)) does.push(`makes ${items.filter(Boolean).join(', ')}`);
         }
         if (k === 'farm') does.push('becomes crop tiles to harvest');
         if (d.attack) does.push('shoots nearby enemies');
         return [eraNames(k), ERAS[d.minEra ?? 0].name, costText(d.cost), `${d.size}×${d.size}`, does.join('; ')];
+      }),
+    },
+  };
+}
+
+/** The tower types and the castle side by side. */
+function defencesTable(): Block {
+  const best: Record<string, string> = {
+    tower: 'all-round; hits aircraft',
+    repeater: 'foot soldiers, aircraft; weak against vehicles and siege',
+    bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
+    firetower: 'crowds of foot soldiers and riders up close',
+    castle: 'everything: fires at several enemies at once',
+  };
+  return {
+    table: {
+      head: ['Defence', 'From', 'Damage', 'Shots a second', 'Range', 'Blast', 'Best against'],
+      rows: [...TOWER_KINDS, 'castle' as EntityKind].map((k) => {
+        const d = KINDS[k];
+        const a = d.attack!;
+        const shots = d.shots?.[0] ?? 1;
+        return [eraName(k, d.minEra ?? 0, d.name), ERAS[d.minEra ?? 0].name, `${a.damage}${shots > 1 ? ` ×${shots}` : ''}`, num(1 / a.cooldown), `${a.range}${d.minRange ? ` (not under ${d.minRange})` : ''}`, d.splash ? `${d.splash[0]}` : '-', best[k]];
       }),
     },
   };
@@ -292,9 +315,9 @@ export function manualPages(): Page[] {
             [`${k('panUp')} ${k('panLeft')} ${k('panDown')} ${k('panRight')} / arrows`, 'Pan the camera (also: push the mouse to a screen edge)'],
             [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
             [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
-            [k('shelter'), 'Shelter: send units into the nearest tower or capital, or let everyone out'],
-            [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital or tower with room. Press again for the all clear and they go back to work'],
-            [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line)'],
+            [k('shelter'), 'Shelter: send units into the nearest tower, castle or capital, or let everyone out'],
+            [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
+            [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
@@ -341,6 +364,16 @@ export function manualPages(): Page[] {
       blocks: [
         { p: 'Select workers and pick a building from the command panel, then left-click to place it (right-click or Esc cancels). Several workers build faster. Names change as your eras advance.' },
         buildingsTable(),
+        { h: 'Towers and castles' },
+        { p: 'With workers selected, open Defences to see every tower type. Stats grow with your era. Soldiers sheltering inside add firepower.' },
+        defencesTable(),
+        { p: `Select a tower or castle and press ${k('upgrades')} to raise it a level; select several to raise them together. Each building pays its own way and keeps shooting while the work goes on.` },
+        {
+          list: [
+            ...DEFENCE_LEVELS.slice(1).map((l, i) => `Level ${l.name}: ${levelBonus(i + 2)}. Opens ${i ? 'two eras' : 'one era'} after the building itself.`),
+            'Higher levels of the Fire and Bombard towers also blast a wider area. At level III the arrow and repeater towers fire two shots at once, and a castle fires six.',
+          ],
+        },
         { p: `Each building can queue up to ${MAX_QUEUE} items. Units wait if you are out of housing.` },
       ],
     },

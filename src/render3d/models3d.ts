@@ -390,6 +390,10 @@ export interface ModelBuilding {
   model: Object3D;
   scaffold: Object3D | null;
   height: number;
+  /** Fortifications only: see FortModel. */
+  muzzle?: number;
+  turret?: Object3D;
+  flame?: number;
 }
 
 export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number): ModelBuilding | null {

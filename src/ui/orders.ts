@@ -3,6 +3,7 @@ import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import type { SelectionController } from './selection';
 import { KINDS } from '../entities/types';
+import { isStronghold } from '../entities/defences';
 import { needsRepair } from '../systems/economy';
 import { canBoard, canShelter } from '../systems/commands';
 
@@ -32,11 +33,11 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
       moveOthers();
       return true;
     }
-    // Own tower or capital: shelter inside (workers only take cover in towers; at the capital they drop off).
+    // Own tower, castle or capital: shelter inside (workers only take cover in towers and castles; at the capital they drop off).
     // Own transport: board it.
     if (target !== null && s.c.owner[target] === player && (KINDS[s.c.kind[target]]?.garrison ?? 0) > 0 && s.c.construction[target] === undefined) {
       const ship = !KINDS[s.c.kind[target]].isBuilding;
-      const go = own.filter((id) => (ship ? id !== target && canBoard(s, id) : canShelter(s, id) && (!s.c.worker[id] || s.c.kind[target] === 'tower')));
+      const go = own.filter((id) => (ship ? id !== target && canBoard(s, id) : canShelter(s, id) && (!s.c.worker[id] || isStronghold(s.c.kind[target]))));
       if (go.length) {
         cmds.push({ type: 'garrison', player, ids: go, target });
         return true;

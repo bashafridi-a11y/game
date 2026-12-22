@@ -163,8 +163,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .portrait img { image-rendering: pixelated; width: 72px; height: 72px; }
 .cmd.has-icon { height: 42px; justify-content: flex-end; padding-bottom: 2px; }
 .cmd-icon { position: absolute; top: 1px; left: 50%; transform: translateX(-50%); width: 20px; height: 20px; image-rendering: pixelated; filter: drop-shadow(1px 1px 0 #000); }
-.cmd.has-icon .cmd-label { font-size: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; margin-top: 24px; }
-.cmd.has-icon .cmd-cost { margin-top: 0; }
+.cmd.has-icon .cmd-label { font-size: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; margin-top: 20px; flex-shrink: 0; }
+.cmd.has-icon .cmd-cost { margin-top: 0; white-space: nowrap; letter-spacing: -0.2px; }
 
 /* ---- 2026 HUD: dark glass panels, thin gilded edges, clean sans-serif ---- */
 #hud { font-family: var(--ui-font); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }

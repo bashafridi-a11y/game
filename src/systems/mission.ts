@@ -1,4 +1,5 @@
 import { CHAPTERS, SPEAKERS, chapterById, CAMPAIGN, type ChapterDef } from '../entities/campaign';
+import { TOWER_KINDS } from '../entities/defences';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { KINDS, type EntityKind } from '../entities/types';
 import { LINES } from '../entities/upgrades';
@@ -233,7 +234,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.longhouse = own(s, E, 'capital');
     },
     checks: {
-      towers: (s) => (built(s, P, 'tower').length >= 2 ? GOAL.done : undefined),
+      towers: (s) => (TOWER_KINDS.flatMap((k) => built(s, P, k)).length >= 2 ? GOAL.done : undefined),
       army: (s) => (armyOf(s, P).length >= 10 ? GOAL.done : undefined),
       longhouse: allDead('longhouse'),
       store: (s, m) => (m.groups.store?.length && aliveIn(s, m.groups.store).length === 0 ? GOAL.failed : undefined),
