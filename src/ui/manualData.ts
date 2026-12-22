@@ -250,7 +250,7 @@ export function manualPages(): Page[] {
             ['Double-click', 'Select every unit of that kind on screen.'],
             [`${CMD}+double-click`, 'Select every unit of that kind on the whole map.'],
             ['Right-click', 'Do the obvious thing: move, attack an enemy, gather a resource, build or repair your building, drop off resources.'],
-            ['Right-click (building selected)', 'Set the rally point for new units. Rally workers onto a resource and they start gathering it.'],
+            ['Right-click (building selected)', 'Set the rally point for new units, marked with a flag while the building is selected. Rally workers onto a resource and they start gathering it.'],
             ['Right-click the minimap', 'Send the selection there. Left-click or drag the minimap to move the view.'],
             ['Mouse wheel', 'Zoom in and out toward the cursor. Shift + wheel pans sideways.'],
             ['Middle-drag', 'Grab and drag the map.'],
