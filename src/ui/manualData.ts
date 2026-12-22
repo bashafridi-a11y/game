@@ -291,6 +291,7 @@ export function manualPages(): Page[] {
             [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
             [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
             [k('shelter'), 'Shelter: send units into the nearest tower or capital, or let everyone out'],
+            [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital or tower with room. Press again for the all clear and they go back to work'],
             [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line)'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('stop'), 'Stop'],

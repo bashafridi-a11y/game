@@ -23,7 +23,9 @@ export type Command =
   /** Units walk into a friendly building and shelter there. */
   | { type: 'garrison'; player: number; ids: EntityId[]; target: EntityId }
   /** Buildings let out everyone sheltering inside. */
-  | { type: 'ungarrison'; player: number; ids: EntityId[] };
+  | { type: 'ungarrison'; player: number; ids: EntityId[] }
+  /** Town alarm, rung at the capital (`ids`): on sends workers to the nearest shelter, off (all clear) back to work. */
+  | { type: 'alarm'; player: number; ids: EntityId[]; on: boolean };
 
 export class CommandQueue {
   private pending: Command[] = [];
