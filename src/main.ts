@@ -231,6 +231,7 @@ registerSaveExtra('controlGroups', {
 if (loaded) applyMenuExtras(loaded); // after every UI extra (camera, control groups) is registered
 hud.onHelp = () => toggleManual();
 hud.onMenu = gameMenu;
+hud.onIdle = () => groups.nextIdle();
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
 missionPanel = state.mission ? new MissionPanel(state) : null;
 // A fresh story chapter opens with its narrated intro (the sim waits).

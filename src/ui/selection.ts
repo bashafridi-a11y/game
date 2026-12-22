@@ -4,6 +4,7 @@ import type { EntityId, GameState } from '../engine/state';
 import { hasRally, KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
 import { settings } from './settings';
+import { idleWorkers } from './workers';
 
 const DRAG_THRESHOLD = 5;
 /** On a Mac, Control-click is a right-click (one-button mice, trackpads). */
@@ -203,7 +204,7 @@ export class SelectionController {
   private idleCursor = -1;
   /** Next idle worker (cycles on repeat). Returns it so the camera can jump there. */
   nextIdleWorker(): EntityId | null {
-    const idle = this.s.entities.filter((id) => this.s.c.owner[id] === this.player && this.s.c.worker[id]?.task === 'idle' && !this.s.c.mover[id]?.path.length);
+    const idle = idleWorkers(this.s, this.player);
     if (!idle.length) return null;
     const next = idle.find((id) => id > this.idleCursor) ?? idle[0];
     this.idleCursor = next;

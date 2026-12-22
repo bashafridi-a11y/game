@@ -3,7 +3,8 @@ import { isKey, keyOf, settings } from './settings';
 
 const PAN_SPEED = 900; // view px per second at zoom 1
 const PAN_EASE = 60; // ms to pick up (or lose) most of the pan speed
-const EDGE = 14; // px from window edge that triggers edge panning
+const EDGE = 22; // px from window edge that triggers edge panning
+const LEAVE_MS = 700; // keep edge panning this long after the pointer slips out of the window
 const KEY_ZOOM = 1.25;
 export const DEFAULT_ZOOM = 1.5;
 
@@ -11,6 +12,15 @@ export const DEFAULT_ZOOM = 1.5;
 export function wheelZoom(deltaY: number, speed = 1, invert = false): number {
   const d = Math.max(-120, Math.min(120, deltaY)) * (invert ? -1 : 1);
   return Math.exp(-d * 0.0018 * speed);
+}
+
+/**
+ * How hard a pointer pushes the view at each edge, -1..1 per axis: gentle where the strip begins,
+ * full speed over its outer half. Points outside the window count as on its edge.
+ */
+export function edgePush(x: number, y: number, w: number, h: number): [number, number] {
+  const push = (d: number) => (d >= EDGE ? 0 : Math.min(1, 0.3 + (1.4 * (EDGE - Math.max(0, d))) / EDGE));
+  return [push(w - x) - push(x), push(h - y) - push(y)];
 }
 
 export function isTyping(e: Event): boolean {
@@ -30,6 +40,8 @@ export class CameraInput {
   private vx = 0;
   private vy = 0;
   mouse = { x: -1, y: -1, inside: false };
+  /** Edge panning time left after the pointer slipped out of the window, ms. */
+  private slip = 0;
   /** Set while a modal (menu, help) is open: no edge panning or keys. */
   blocked = () => false;
 
@@ -44,13 +56,22 @@ export class CameraInput {
       else if (isKey(e, 'zoomOut')) this.cam.zoomAt(1 / z, cx, cy);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.slip = 0;
+    });
     window.addEventListener('mousemove', (e) => {
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
       this.mouse.inside = true;
     });
-    document.addEventListener('mouseleave', () => (this.mouse.inside = false));
+    document.addEventListener('mouseleave', (e) => {
+      // A pointer on its way out was heading for the edge: hold it there for a moment.
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+      this.mouse.inside = false;
+      this.slip = LEAVE_MS;
+    });
     target.addEventListener(
       'wheel',
       (e) => {
@@ -107,18 +128,14 @@ export class CameraInput {
     if (k.has(keyOf('panDown')) || k.has('arrowdown')) ky += 1;
     let ex = 0;
     let ey = 0;
-    if (st.edgeScroll && this.mouse.inside && document.hasFocus()) {
-      const { x, y } = this.mouse;
-      if (x >= 0 && x < EDGE) ex -= 1;
-      if (x > window.innerWidth - EDGE) ex += 1;
-      if (y >= 0 && y < EDGE) ey -= 1;
-      if (y > window.innerHeight - EDGE) ey += 1;
-    }
+    if (st.edgeScroll && (this.mouse.inside || this.slip > 0) && document.hasFocus())
+      [ex, ey] = edgePush(this.mouse.x, this.mouse.y, window.innerWidth, window.innerHeight);
+    this.slip = this.mouse.inside ? 0 : Math.max(0, this.slip - dtMs);
     let vx = 0;
     let vy = 0;
     for (const [dx, dy, mul] of [[kx, ky, st.panSpeed], [ex, ey, st.edgeSpeed]]) {
       if (!dx && !dy) continue;
-      const len = Math.hypot(dx, dy);
+      const len = Math.max(1, Math.hypot(dx, dy));
       vx += (dx / len) * PAN_SPEED * mul;
       vy += (dy / len) * PAN_SPEED * mul;
     }

@@ -17,6 +17,8 @@ import {
   type Object3D,
   PCFShadowMap,
   RepeatWrapping,
+  type Material,
+  Texture,
   TextureLoader,
   PlaneGeometry,
   RingGeometry,
@@ -170,6 +172,23 @@ function apron(size: number, id: number): Mesh {
   m.renderOrder = 0;
   return m;
 }
+/** Make a building see-through, for the placement preview. */
+function ghostly(obj: Object3D): void {
+  obj.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const fade = (m: Material) => {
+      const c = m.clone();
+      c.transparent = true;
+      c.opacity = 0.5;
+      c.depthWrite = false;
+      return c;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(fade) : fade(mesh.material);
+    mesh.castShadow = false;
+  });
+}
+
 /** Thin team-colour ring under each unit (subtle; the selection ring is brighter). */
 const TEAM_RING_GEO = new RingGeometry(0.78, 1, 36).rotateX(-Math.PI / 2);
 const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, opacity: 0.95, depthWrite: false });
@@ -875,20 +894,7 @@ export class Renderer3D {
         let obj: Object3D;
         if (mb) {
           obj = mb.root;
-          obj.traverse((o) => {
-            const mesh = o as Mesh;
-            if (!mesh.isMesh) return;
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            const ms = mats.map((m) => {
-              const c = m.clone();
-              c.transparent = true;
-              c.opacity = 0.5;
-              c.depthWrite = false;
-              return c;
-            });
-            mesh.material = Array.isArray(mesh.material) ? ms : ms[0];
-            mesh.castShadow = false;
-          });
+          ghostly(obj);
         } else obj = new Mesh(buildingGeometry(g.kind, style, owner.color), GHOST_MAT);
         obj.renderOrder = 3;
         this.ghost = { key, obj };
@@ -940,8 +946,8 @@ export class Renderer3D {
   }
 
   /**
-   * Build each unit look of this era and the next once, a few frames apart, so the first knight or
-   * siege engine to appear does not freeze the picture while its materials compile.
+   * Build each building and unit look of this era and the next once, a few frames apart, so the first
+   * hut to be placed or knight to appear does not freeze the picture while its materials compile.
    */
   private warmUp(s: GameState): void {
     for (const p of s.players)
@@ -949,13 +955,37 @@ export class Renderer3D {
         const key = `${p.faction}|${p.color}|${era}`;
         if (era > MAX_ERA || this.warmed.has(key)) continue;
         this.warmed.add(key);
+        const team = teamOf(p.color);
+        for (const kind of Object.keys(KINDS) as EntityKind[]) {
+          const def = KINDS[kind];
+          if (!def.isBuilding || isFort(kind) || (def.minEra ?? 0) > era) continue;
+          // The solid building with its scaffolding, then the see-through copy shown while placing it.
+          const make = () => makeModelBuilding(this.assets, kind, era, def.size, team, 0)?.root;
+          this.warming.push(make, () => {
+            const o = make();
+            if (o) ghostly(o);
+            return o;
+          });
+        }
         for (const kind of Object.keys(KINDS) as EntityKind[]) {
           if (!KINDS[kind].isBuilding && (KINDS[kind].minEra ?? 0) <= era) this.warming.push(() => makeModelUnit(this.assets, kind, era, p.faction, p.color)?.root);
         }
       }
     if (!this.warming.length || ++this.warmTick % 4) return;
     const o = this.warming.shift()!();
-    if (o) this.gl.compile(o, this.camera, this.scene);
+    if (!o) return;
+    // Shaders depend on where they draw: compiled for the screen, they would all be built again for
+    // the post-processing buffer the world is really drawn into.
+    const target = this.gl.getRenderTarget();
+    this.gl.setRenderTarget(this.composer.readBuffer);
+    this.gl.compile(o, this.camera, this.scene);
+    this.gl.setRenderTarget(target);
+    // Compiling leaves the pictures behind: send those across now too.
+    o.traverse((x) => {
+      const mat = (x as Mesh).material;
+      for (const m of Array.isArray(mat) ? mat : mat ? [mat] : [])
+        for (const v of Object.values(m)) if (v instanceof Texture && v.image) this.gl.initTexture(v);
+    });
   }
 
   /** Selection ring (with a quick pop when it appears), hover ring, and the flash on an order's target. */

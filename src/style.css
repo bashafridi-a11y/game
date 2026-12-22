@@ -236,6 +236,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .menu-card-name { font-family: var(--hud-font); color: #f1dea8; }
 
 .res { white-space: nowrap; flex-shrink: 0; }
+/* Idle workers: keeps its place when hidden so the bar never jumps. */
+.idle-btn {
+  visibility: hidden; min-width: 62px; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid rgba(241, 210, 122, 0.55); cursor: pointer;
+  background: rgba(241, 210, 122, 0.14); color: #f1d27a; font-family: var(--ui-font); font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.idle-btn.show { visibility: visible; }
+.idle-btn:hover { background: rgba(241, 210, 122, 0.26); }
 
 /* Morale bar (unit status). */
 .progress.morale-steady .progress-fill { background: linear-gradient(#6ab0f0, #2f6fd6); }

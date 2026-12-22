@@ -21,8 +21,7 @@ export class ControlGroups {
     window.addEventListener('keydown', (e) => {
       if (isTyping(e) || this.blocked()) return;
       if (isKey(e, 'idleWorker')) {
-        const id = this.sel.nextIdleWorker();
-        if (id !== null) this.centreOn([id]);
+        this.nextIdle();
         e.preventDefault();
         return;
       }
@@ -49,6 +48,12 @@ export class ControlGroups {
         if (again) this.centreOn([...this.sel.selected]);
       }
     });
+  }
+
+  /** Select the next idle worker and bring it into view. */
+  nextIdle(): void {
+    const id = this.sel.nextIdleWorker();
+    if (id !== null) this.centreOn([id]);
   }
 
   assign(n: number, ids: EntityId[]): void {

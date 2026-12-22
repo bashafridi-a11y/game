@@ -303,7 +303,7 @@ export function manualPages(): Page[] {
             [`${CMD} + 1 to 9`, 'Make the selection control group 1 to 9. Its number shows over each unit.'],
             ['Shift + 1 to 9', 'Add the selection to that group.'],
             ['1 to 9', 'Select the group. Press twice quickly to centre the camera on it.'],
-            [k('idleWorker'), 'Select the next idle worker and jump to it (press again for the next one).'],
+            [k('idleWorker'), 'Select the next idle worker and jump to it (press again for the next one). The gold button in the top bar counts them and does the same.'],
             [k('allArmy'), 'Select all your military units.'],
             ['Unit panel', 'With several kinds selected, click a kind in the panel to keep only those; Shift-click drops them.'],
             [k('formation'), 'Formation march on or off. In formation a group lines up in ranks (melee in front, archers and siege behind) and marches at the speed of its slowest unit.'],
