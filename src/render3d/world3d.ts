@@ -74,6 +74,7 @@ import { allModels, teamOf } from './catalog';
 import { makePier, registerNavy } from './navy3d';
 import { registerAir } from './air3d';
 import { registerArms } from './arms3d';
+import { registerVehicles } from './vehicles3d';
 import { registerRecon } from './recon3d';
 import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
@@ -85,6 +86,7 @@ import { Wildlife } from './wildlife';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
 import { groundY } from './height';
 import { isFort, makeBridges, makeFort, wallMask } from './fort3d';
+import { type Action, makeAction } from './action';
 import { follow, lookAhead, makeMotion, turnTo, type Motion } from './motion';
 import { makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
@@ -108,6 +110,9 @@ interface Ent {
   rig?: Rig;
   mu?: ModelUnit;
   mb?: ModelBuilding;
+  /** A tower's moving gun parts, and the tick of the last shot seen. */
+  act?: Action | null;
+  shot?: number;
   building: boolean;
   size: number;
   height: number;
@@ -402,6 +407,7 @@ export class Renderer3D {
     registerNavy(this.assets);
     registerAir(this.assets);
     registerArms(this.assets);
+    registerVehicles(this.assets);
     registerRecon(this.assets);
     void this.assets.load(allModels());
   }
@@ -716,6 +722,14 @@ export class Renderer3D {
           const want = Math.atan2(-(cb.shotY - cz), cb.shotX - cx);
           const turn = want - e.mb.turret.rotation.y;
           e.mb.turret.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dtMs / 70);
+          // Its barrels run back, or its arm swings over, with every shot.
+          if (e.act === undefined) e.act = makeAction(e.mb.turret);
+          const act = e.act;
+          if (act) {
+            if (e.shot !== undefined && e.shot !== cb.lastShot) act.fire();
+            act.update(dtMs);
+          }
+          e.shot = cb.lastShot;
         }
         // The big dish follows its satellite across the sky.
         if (e.mb?.dish && cons === undefined) e.mb.dish.rotation.y = Math.sin(t * 0.22 + id) * 0.55;
@@ -841,6 +855,9 @@ export class Renderer3D {
         const half = KINDS[s.c.kind[cb!.target]].isBuilding ? KINDS[s.c.kind[cb!.target]].size / 2 : 0;
         face = [foe.x + half, foe.y + half];
       }
+      // A turret does the turning: the hull stays as it stands.
+      const turreted = !!e.mu?.action?.hasTurret;
+      if (turreted && (striking || foe)) face = null;
       if (heed && !mover) face = [heed.x, heed.y];
       const yaw0 = e.mo.yaw;
       const flight = def.winged ? s.c.flight[id] : undefined;
@@ -871,6 +888,16 @@ export class Renderer3D {
       }
       if (e.mu) {
         e.mu.body.rotation.y = e.mo.yaw;
+        const act = e.mu.action;
+        if (act) {
+          if (cb && e.shot !== undefined && e.shot !== cb.lastShot) act.fire();
+          e.shot = cb?.lastShot;
+          const aimAt = cb?.target ? s.c.position[cb.target] : undefined;
+          const half = aimAt && KINDS[s.c.kind[cb!.target]].isBuilding ? KINDS[s.c.kind[cb!.target]].size / 2 : 0;
+          const to = aimAt ? [aimAt.x + half, aimAt.y + half] : striking ? [cb!.shotX, cb!.shotY] : null;
+          act.aim(to ? Math.atan2(-(to[1] - iz), to[0] - ix) - e.mo.yaw : 0, dtMs);
+          act.update(dtMs);
+        }
         if (onScreen) e.mu.update(anim, dtMs, tool, w && w.carry > 0 ? w.carryKind : null, setOff ? def.speed : e.mo.speed);
         if (onScreen && e.air && dt > 0) {
           // Lean into turns; gunships dip the nose to gather way.

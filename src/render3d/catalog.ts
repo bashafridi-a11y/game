@@ -172,7 +172,7 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
         return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: -FACE_Z, hover: era >= 7 ? 0.1 : 0 };
+      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : engine('proc/scoutcar', 1.15);
     case 'siege':
       return pick<UnitSpec>([
         engine('proc/catapult', 1.2),
@@ -185,8 +185,7 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         engine('proc/railcrawler', 1.45),
       ], era);
     case 'tank':
-      return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7 }
-        : { ride: 'real/t12', rideLen: 1.5, rideYaw: FACE_Z };
+      return engine(era <= 5 ? 'proc/mediumtank' : era === 6 ? 'proc/battletank' : 'proc/coiltank', era <= 5 ? 1.5 : 1.75);
     // Every aircraft (air3d.ts), flak carrier, gun and siege engine (arms3d.ts) is a procedural model.
     case 'aircraft':
       return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.35 : 1.6);
@@ -277,8 +276,6 @@ export function allModels(): string[] {
   }
   for (const n of NATURE_MODELS) out.add(n);
   for (const n of ['real/deer', 'real/horse-bay', 'real/horse-chestnut', 'real/horse-grey', 'real/bison', 'real/caribou', 'real/fox']) out.add(n);
-  // Parked in a workshop yard (works3d.ts).
-  out.add('real/uaz');
   // What lies at the caches (frontier3d.ts).
   for (const n of ['hex/sack', 'hex/tent', 'ph/wooden_crate_01', 'ph/wine_barrel_01', 'ph/stone_fire_pit']) out.add(n);
   out.add('real/fish-tuna');
