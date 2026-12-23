@@ -36,7 +36,7 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport'];
 const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
@@ -141,6 +141,9 @@ function defencesTable(): Block {
     bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
     firetower: 'crowds of foot soldiers and riders up close',
     flak: 'aircraft only: long reach, bursts hurt whole formations',
+    rockettower: 'aircraft and crowds: follows its targets by itself, spreads its rockets over several',
+    rocketpost: 'the same salvos from the ground, for less',
+    missilesite: 'buildings, siege and vehicles far away; no aircraft, nothing close',
     castle: 'everything: fires at several enemies at once',
   };
   return {
@@ -149,7 +152,7 @@ function defencesTable(): Block {
       rows: [...TOWER_KINDS, 'castle' as EntityKind].map((k) => {
         const d = KINDS[k];
         const a = d.attack!;
-        const shots = d.shots?.[0] ?? 1;
+        const shots = d.salvo?.rockets[0] ?? d.shots?.[0] ?? 1;
         return [eraName(k, d.minEra ?? 0, d.name), ERAS[d.minEra ?? 0].name, `${a.damage}${shots > 1 ? ` ×${shots}` : ''}`, num(1 / a.cooldown), `${a.range}${d.minRange ? ` (not under ${d.minRange})` : ''}`, d.splash ? `${d.splash[0]}` : '-', best[k]];
       }),
     },
