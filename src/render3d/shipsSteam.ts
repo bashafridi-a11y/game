@@ -4,7 +4,7 @@ import { Hull, anchor, boat, chest, coil, cowl, ensign, funnel, lifebuoy, mast, 
 
 /** Steam, diesel and fusion ships, Industrial to Nuclear Era, built with shipKit.ts. */
 
-export const afloat = () => new Craft(0, { afloat: true });
+export const afloat = (stout = 1) => new Craft(0, { afloat: true, ink: 1.4, stout });
 type Outline = Array<[number, number]>;
 
 /** A plated hull: red bottom, black line at the water, side paint, an owner's band under the rail. */
@@ -377,10 +377,10 @@ export function navalGun(c: Craft, y: number, z: number, s: number, yaw = 0): vo
   c.turn('greyDark', 0, y, z, [[0, 1.55 * s], [0.18 * s, 1.55 * s], [0.2 * s, 1.35 * s]], 'y', 24);
   c.within(0, y + 0.18 * s, z, { yaw, scale: s }, () => c.sub('turret', (k) => {
     k.slab('navy', [[1.75, 0], [1.3, 1.35], [0.55, 1.95], [-1.45, 1.95], [-1.8, 1.3], [-1.8, 0]], 2.5, 0, { y: 0.9, by: 0.42 });
-    k.box('owner', 0, 1.97, -0.55, 0.9, 0.05, 1.0);
+    k.box('owner', 0, 1.97, -0.5, 1.6, 0.06, 1.8);
     k.box('dark', 0, 1.15, 1.45, 0.6, 0.7, 0.3, -0.35);
     k.box('greyDark', 0.95, 0.8, -1.82, 0.45, 1.0, 0.05);
-    k.sub('recoil', (b) => b.turn('greyDark', 0, 1.15, 1.2, [[0, 0.32], [0.7, 0.3], [0.75, 0.22], [2.2, 0.17], [2.25, 0.21], [2.6, 0.21], [2.65, 0.14], [5.2, 0.11], [5.2, 0.06], [4.8, 0.05]], 'z', 14));
+    k.sub('recoil', (b) => b.turn('greyDark', 0, 1.15, 1.2, [[0, 0.42], [0.7, 0.4], [0.75, 0.32], [2.2, 0.26], [2.25, 0.32], [2.6, 0.32], [2.65, 0.22], [4.7, 0.18], [4.75, 0.25], [5.2, 0.25], [5.2, 0.1], [4.8, 0.08]], 'z', 14));
   }));
 }
 
@@ -426,13 +426,14 @@ export function helipad(c: Craft, y: number, z: number, r: number, craft: boolea
 
 /** Modern Era: a missile destroyer. `cruiser` is the longer, heavier missile cruiser. */
 function modernWarship(cruiser: boolean): Group {
-  const c = afloat();
+  const c = afloat(1.16);
   const L = cruiser ? 62 : 50;
-  const h = steelHull(c, { len: L, beam: cruiser ? 11.4 : 9.2, free: 3.6, deck: 3.55, bowRise: 2.2, sternRise: 0, entry: 1.9, transom: 0.74, rake: 4.2, sternRake: 0.4, waist: 0.82, mid: -0.2 }, cruiser ? 'greyDark' : 'navy', { band: false, deck: 'deckGrey', lanes: 1 });
+  const h = steelHull(c, { len: L, beam: cruiser ? 11.4 : 9.2, free: 3.6, deck: 3.55, bowRise: 2.2, sternRise: 0, entry: 1.9, transom: 0.74, rake: 4.2, sternRake: 0.4, waist: 0.82, mid: -0.2 }, cruiser ? 'hullGrey' : 'navy', { band: false, deck: 'deckGrey', lanes: 1 });
   // Owner's slanted bands behind the bow, pale numbers' plate, scuppers, knuckle line, screws' guard.
   for (const [a, w, p] of [[0.5, 0.06, 'owner'], [0.57, 0.018, 'white'], [0.6, 0.02, 'owner']] as Array<[number, number, Paint]>) for (const s of [1, -1]) sheet(c, p, (u, t) => h.at(u + t * 0.05, mix(0.5, h.rail(u + t * 0.05), t), s, 0.03), [a, a + w], steps(0, 1, 5));
-  if (cruiser) h.wale(c, 'owner', (u) => h.rail(u) - 0.75, 0.5, 0.05, -0.99, 0.4);
-  h.wale(c, cruiser ? 'greyDark' : 'navy', (u) => 2.5 + Math.max(0, u) ** 2.4 * 1.6, 0.12, 0.07, -0.95, 0.94);
+  h.wale(c, 'owner', (u) => h.rail(u) - 1.25, 1.05, 0.05, -0.99, 0.42);
+  h.wale(c, 'white', (u) => h.rail(u) - 1.42, 0.16, 0.05, -0.99, 0.42);
+  h.wale(c, cruiser ? 'hullGrey' : 'navy', (u) => 1.9 + Math.max(0, u) ** 2.4 * 1.6, 0.12, 0.07, -0.95, 0.94);
   h.wale(c, 'greyDark', (u) => h.rail(u) - 0.1, 0.12, 0.06);
   for (const s of [1, -1]) { for (const u of steps(-0.8, 0.45, 12)) c.box('dark', ...h.at(u, 3.2, s, 0.02), 0.05, 0.16, 0.4); const q = h.at(0.8, 4.2, s, 0.05); c.box('dark', q[0], q[1], q[2], 0.3, 0.9, 1.0); anchor(c, q[0] + s * 0.15, q[1] + 0.2, q[2], s, 1.3); }
   h.railing(c, -0.99, 0.97, { h: 1.1, gap: 1.9 });
@@ -441,11 +442,11 @@ function modernWarship(cruiser: boolean): Group {
   for (const s of [1, -1]) { c.rod('iron', [s * 0.5, h.deck(0.84) + 0.1, z0 * 0.86], [s * 0.6, h.deck(0.66) + 0.1, z0 * 0.68], 0.1, 0.1, 5); c.turn('greyDark', s * 0.65, h.deck(0.67), z0 * 0.67, [[0, 0.5], [0.3, 0.3], [0.55, 0.3], [0.6, 0.42], [0.7, 0.4], [0.7, 0]], 'y', 14); c.box('navy', s * 1.4, h.deck(0.6) + 0.35, z0 * 0.6, 2.9, 0.7, 0.1, -0.3, s * 0.45); }
   if (cruiser) {
     // Two gunhouses, the second firing over the first.
-    navalGun(c, h.deck(0.5) + 0.02, z0 * 0.53, 1.12);
+    navalGun(c, h.deck(0.5) + 0.02, z0 * 0.54, 1.4);
     c.turn('navy', 0, h.deck(0.3), z0 * 0.335, [[0, 2.4], [1.75, 2.1], [1.8, 0]], 'y', 24);
-    navalGun(c, h.deck(0.3) + 1.8, z0 * 0.335, 1.12);
+    navalGun(c, h.deck(0.3) + 1.8, z0 * 0.33, 1.4);
   } else {
-    navalGun(c, h.deck(0.46) + 0.02, z0 * 0.47, 1.12);
+    navalGun(c, h.deck(0.46) + 0.02, z0 * 0.5, 1.5);
     cells(c, h.deck(0.28), z0 * 0.28, 6, 4);
   }
   const y = 3.6;
@@ -457,6 +458,7 @@ function modernWarship(cruiser: boolean): Group {
   for (const s of [1, -1]) sheet(c, 'glass', (z, t) => [s * ((cruiser ? 3.3 : 2.9) - 0.3), y + mix(4.7, 5.45, t), z], [f0 - 4.6, f0 - 1.9], [0, 1]);
   for (const x of steps(-2.0, 2.0, 5)) c.box('navy', x, y + 5.08, f0 - 1.66, 0.12, 0.85, 0.12, -0.25);
   c.box('navy', 0, y + 5.98, f0 - 4.2, 6.8, 0.16, 5.4);
+  c.box('owner', 0, y + 6.09, f0 - 3.0, 6.4, 0.06, 2.4);
   for (const s of [1, -1]) {
     // Bridge wings, flat radar faces, doors, ladders, rafts, boat.
     c.box('navy', s * 3.7, y + 4.0, f0 - 3.4, 1.8, 0.14, 1.7);

@@ -6,7 +6,7 @@ import {
 
 /** Ships of oar and sail, Stone Age to Gunpowder Era, built with shipKit.ts. */
 
-const afloat = () => new Craft(0, { afloat: true });
+const afloat = () => new Craft(0, { afloat: true, ink: 1.1 });
 const STRIPES: Paint[] = ['sail', 'ownerCloth', 'sail', 'ownerCloth', 'sail', 'ownerCloth', 'sail'];
 
 /** Cooking-pot sized clay jar, lashed upright. */
