@@ -7,17 +7,21 @@ import { Biome } from './maptypes';
  * is one scripted mission; its rules live in `systems/mission.ts` under the
  * same id, and its goals there use the ids of `goals` here.
  *
- * All characters, places and events are original to Epochs.
+ * Some chapters leave Hollowmere to follow a friend of the road: the Persians,
+ * Chinese, Saracens and Ottomans lead their own chapters, and the Romans come
+ * to the river as opponents. They borrow the arms and manner of the real
+ * nations, but all characters, places and events are original to Epochs.
  */
 
 export const CAMPAIGN = {
   title: 'The Long Road',
   subtitle: 'A chronicle of Hollowmere, from the first fire to the last',
   narrator: 'Maro Thistlewood',
-  /** Every Hollowmere chapter is played as the river people. */
+  /** Chapters are played as the river people of Hollowmere unless `ChapterDef.people` says otherwise. */
   faction: 'tide',
+  home: 'Hollowmere',
   epilogue:
-    'And that is the chronicle of Hollowmere, as far as it goes. Ten thousand years, one village, and a stone that never quite went cold. The road does not end here, chieftain. It never does. It only waits for whoever picks it up next.',
+    'And that is the chronicle of Hollowmere, as far as it goes. Ten thousand years, one village, and a stone that never quite went cold. Beside it in the museum now stand five gifts: a courier’s bell from Persia, a Roman milestone, a beacon lamp from the Chinese wall, a Saracen lens, and one very large Ottoman cannonball that nobody has managed to move. The road does not end here, chieftain. It never does. It only waits for whoever picks it up next.',
 };
 
 /**
@@ -67,6 +71,23 @@ export const SPEAKERS: Record<string, Speaker> = {
   jory: { name: 'Flight Captain Jory Fenwick', color: '#6fb6ff' },
   corin: { name: 'Marshal Corin Vale', color: '#6fb6ff' },
   clanless: { name: 'Clanless Bandit', color: '#ff7a5a' },
+  mirren: { name: 'Mirren Saltgiver', color: '#6fb6ff' },
+  // The nations of the road. Leaders carry the names of the heroes in entities/factions.ts.
+  parvaneh: { name: 'Shahbanu Parvaneh', color: '#c79bff' },
+  dara: { name: 'Dara the Courier', color: '#c79bff' },
+  varro: { name: 'Legate Cassian Varro', color: '#ff8f7a' },
+  yulan: { name: 'General Shen Yulan', color: '#ffd76a' },
+  linbao: { name: 'Lin Bao, Keeper of Beacons', color: '#ffd76a' },
+  zahir: { name: 'Emir Zahir ibn Faris', color: '#7fd89a' },
+  idris: { name: 'Master Idris', color: '#7fd89a' },
+  orhan: { name: 'Orhan Demir Pasha', color: '#7fd6d0' },
+  nesrin: { name: 'Nesrin the Founder', color: '#7fd6d0' },
+  // Their descendants, in the modern chapters.
+  livia: { name: 'Tribune Livia Varro', color: '#ff8f7a' },
+  shen: { name: 'Colonel Shen Bao', color: '#ffd76a' },
+  roshan: { name: 'Captain Roshan Dara', color: '#c79bff' },
+  farid: { name: 'Wing Captain Farid Zahir', color: '#7fd89a' },
+  aylin: { name: 'Major Aylin Demir', color: '#7fd6d0' },
 };
 
 export interface GoalText {
@@ -100,8 +121,12 @@ export interface ChapterDef {
   seed: number;
   /** Opponent faction. */
   enemy: string;
-  /** Who leads Hollowmere in this chapter (a SPEAKERS key). */
+  /** Who leads the player's side in this chapter (a SPEAKERS key). */
   hero: string;
+  /** The nation the player leads, when it isn't Hollowmere: a faction id (entities/factions.ts). */
+  people?: string;
+  /** The intro has no recorded narration: show it as text instead of using the system's speech voice. */
+  unvoiced?: boolean;
   /** Maro's narration on the briefing screen, one paragraph per entry. */
   briefing: string[];
   /** The narrated intro played when the chapter starts (voiced, with subtitles). */
@@ -304,12 +329,80 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'hearth', text: 'Keep the oasis camp standing', keep: true },
     ],
     debrief:
-      'With its supply road in ashes, the Dominion army went home for the winter, and stayed home for a hundred years. Oren Ashby was promoted twice, once for courage and once, he said, to stop him having any more ideas.',
+      'With its supply road in ashes, the Dominion army went home for the winter, and did not look at the river again for a hundred years. It looked at other people’s roads instead. Oren Ashby was promoted twice, once for courage and once, he said, to stop him having any more ideas.',
     defeat: 'The supply road still runs. Oren’s sergeants were right, this time. Prove them wrong.',
   },
   {
-    id: 'banner',
+    id: 'kingsroad',
     number: 'Chapter VII',
+    title: 'The King’s Road',
+    era: 2,
+    place: 'The Persian royal road, east of the Sunspire desert',
+    map: 'dunesea',
+    lands: [{ side: 'home', biome: Biome.Temperate, reach: 0.45 }],
+    landNote: 'Walled gardens round the palace, then open desert, with a relay station every few hours’ ride.',
+    seed: 6521,
+    people: 'persia',
+    enemy: 'sun',
+    hero: 'parvaneh',
+    unvoiced: true,
+    briefing: [
+      'Now the road leaves Hollowmere for a while, chieftain, because I did too. A hungry army has to eat somebody’s lunch. When Oren burned the Dominion’s supply camps, the Dominion turned east and began to rob the finest road in the world.',
+      'The Persians had built it: relay stations from the palace to the western gate, with a fresh horse waiting at every one. A letter could cross the empire in nine days. Shahbanu Parvaneh ruled from the saddle and read her post before breakfast, and one morning there was no post.',
+      'Lead the Persians. Train riders, then see Dara the courier past all four relay stations to the end of the road. When the letter is through, burn out the robber camps so that the next one has an easier trip.',
+    ],
+    intro: [
+      { caption: 'The Iron Age · The King’s Road', text: 'East of the desert, the Persians had built a road so good that a letter could cross an empire in nine days.', focus: 'home' },
+      { text: 'Then the Dominion lost its own supplies, and began to help itself to other people’s.', focus: 'between' },
+      { text: 'Shahbanu Parvaneh had one letter, one courier named Dara, and no patience for robbers.', focus: 'home' },
+    ],
+    goals: [
+      { id: 'riders', text: 'Train 4 riders at the Stables' },
+      { id: 'ride', text: 'Bring Dara the courier past all four relay stations, in order', hidden: true },
+      { id: 'camps', text: 'Burn the two Dominion robber camps', hidden: true },
+      { id: 'courier', text: 'Dara the courier must survive', keep: true },
+      { id: 'hearth', text: 'Keep the palace standing', keep: true },
+    ],
+    debrief:
+      'The letter arrived. I was there when it was opened: it was an invitation, to a river village nobody at court had heard of, asking if the empire would care to buy some salt. Dara rode back with the answer and a small bronze bell. The answer was yes. The bell still rings.',
+    defeat: 'The letter never arrived. Saddle a fresh horse, Shahbanu. The road is still there.',
+  },
+  {
+    id: 'eagle',
+    number: 'Chapter VIII',
+    title: 'The Eagle’s Road',
+    era: 2,
+    place: 'The south bank of the Hollow River',
+    map: 'riverlands',
+    lands: [],
+    landNote: 'Hollowmere’s own green country, with a very straight Roman road coming through the middle of it.',
+    seed: 6637,
+    enemy: 'rome',
+    hero: 'mirren',
+    unvoiced: true,
+    briefing: [
+      'A hundred years of quiet, and then Hollowmere heard hammering. The Romans were building a road. It was perfectly straight, it was beautifully drained, and it was pointed directly at the village.',
+      'Legate Cassian Varro was polite about it. He explained that Hollowmere was going to be a province, that provinces got baths, and that his legion would put up a fort every few miles until everybody agreed. Mirren Saltgiver, who had the family gift for replies, said that Hollowmere already had a river.',
+      'The Romans raise a new road fort every few minutes, each one closer than the last, with ballistas behind them. Tear three of them down to stop the road, then march on the legion’s own fortress.',
+    ],
+    intro: [
+      { caption: 'The Iron Age · The south bank', text: 'After a hundred quiet years, Hollowmere woke to the sound of hammering. The Romans were building a road.', focus: 'home' },
+      { text: 'It was a very good road, and it was pointed straight at the village, with a fort every few miles.', focus: 'between' },
+      { text: 'Legate Cassian Varro offered baths and a governor. Mirren Saltgiver said no, thank you, to both.', focus: 'enemy' },
+    ],
+    goals: [
+      { id: 'forts', text: 'Tear down 3 Roman road forts' },
+      { id: 'mile', text: 'Never let 3 road forts stand at once', secondary: true, keep: true },
+      { id: 'fortress', text: 'Destroy the legion’s fortress', hidden: true },
+      { id: 'hearth', text: 'Keep the Stockade Hall standing', keep: true },
+    ],
+    debrief:
+      'Varro asked for terms under a very clean white flag. Mirren let his legion march home with its eagle, on one condition: finish the road first. It ran both ways, after all. The last milestone stands in our market square, and the Romans have been good friends and terrible singers ever since.',
+    defeat: 'The road reached the village, and so did the governor. Mirren has not finished replying. Try again.',
+  },
+  {
+    id: 'banner',
+    number: 'Chapter IX',
     title: 'The Black Banner',
     era: 3,
     place: 'The farm country of the Hollow vale',
@@ -341,7 +434,7 @@ export const CHAPTERS: ChapterDef[] = [
   },
   {
     id: 'crown',
-    number: 'Chapter VIII',
+    number: 'Chapter X',
     title: 'The Cinder Crown',
     era: 3,
     place: 'The Ashen highlands',
@@ -372,8 +465,78 @@ export const CHAPTERS: ChapterDef[] = [
     defeat: 'The Cinder Crown still sits on Brannagh’s head. The Admiral would like another go.',
   },
   {
+    id: 'beacons',
+    number: 'Chapter XI',
+    title: 'The Beacon Wall',
+    era: 3,
+    place: 'The northern wall of the Chinese dynasties',
+    map: 'greenvale',
+    lands: [{ side: 'enemy', biome: Biome.Snow, reach: 1.1 }],
+    landNote: 'Green terraces behind the old wall; beyond it, the frozen steppe and the Ashen riders.',
+    seed: 7564,
+    people: 'china',
+    enemy: 'ashen',
+    hero: 'yulan',
+    unvoiced: true,
+    briefing: [
+      'With their crown melted into a bell, some of the Ashen Clans decided the west had become embarrassing. They rode the other way, for two years, until they came to a wall. I had followed them with a mule and a notebook, and I can tell you that it was a great deal of wall.',
+      'It was also asleep. Three of its beacon towers had fallen down in the long peace, and a wall that cannot call for help is only a very long fence. General Shen Yulan arrived with a small garrison, looked at the ruins, looked at the dust on the horizon, and asked who was good at bricks.',
+      'Lead the Chinese. Raise a tower at each of the three ruined stretches of wall, and build rocket carts to stand behind them. Then hold until the autumn moon, when the beacon fires will bring the army of the south.',
+    ],
+    intro: [
+      { caption: 'The Medieval Era · The northern wall', text: 'Some of the Ashen Clans rode east for two years, until they came to a wall.', focus: 'enemy' },
+      { text: 'It was the greatest wall in the world, and three of its beacon towers had fallen down.', focus: 'between' },
+      { text: 'General Shen Yulan had a small garrison, a great many bricks, and carts full of rocket arrows.', focus: 'home' },
+    ],
+    goals: [
+      { id: 'beacons', text: 'Build a tower at each of the three ruined stretches of wall' },
+      { id: 'carts', text: 'Field 3 rocket carts from the Siege Workshop' },
+      { id: 'moon', text: 'Hold until the autumn moon', hidden: true },
+      { id: 'hearth', text: 'Keep the Keep standing', keep: true },
+    ],
+    debrief:
+      'The beacons were lit, one after another, all the way to the southern sea, and the army of the south came up the road singing. General Shen gave me a beacon lamp to carry home. A powder merchant gave me a recipe, for a fee. I have sometimes wondered which of the two lit more.',
+    defeat: 'The beacons stayed dark, and nobody came. Bricks first, General. Then rockets.',
+  },
+  {
+    id: 'lanterns',
+    number: 'Chapter XII',
+    title: 'The House of Lanterns',
+    era: 3,
+    place: 'The three wells, on the road to the House of Lanterns',
+    map: 'dunesea',
+    lands: [{ side: 'home', biome: Biome.Temperate, reach: 0.4 }],
+    landNote: 'Orchards round the emir’s city, then deep desert. Between them there are exactly three wells.',
+    seed: 7639,
+    people: 'saracen',
+    enemy: 'sun',
+    hero: 'zahir',
+    unvoiced: true,
+    briefing: [
+      'On my way home I stopped in the city of Emir Zahir ibn Faris, because it had the best library I had ever seen, and because my mule refused to leave. The Emir’s scholars had measured the stars, mended eyes, and ground a mirror that could set fire to a ship. They were very modest about it.',
+      'A new Saffira wanted the library for her palace. She did not mean to read it; she thought the bindings would match the curtains. Her soldiers had already taken the three desert wells, so nobody could carry the books out without dying of thirst.',
+      'Lead the Saracens. Free the three wells, and hold each one until the water skins are full. Then bring the six scholars and their books across the desert to the House of Lanterns. Four must arrive, or too much will be lost.',
+    ],
+    intro: [
+      { caption: 'The Medieval Era · The three wells', text: 'In the city of Emir Zahir ibn Faris stood the finest library in the world.', focus: 'home' },
+      { text: 'The Sunspire Empress wanted it for decoration, and her soldiers had seized every well in the desert.', focus: 'between' },
+      { text: 'Far across the sand, the House of Lanterns kept a lamp burning for the scholars and their books.', focus: 'enemy' },
+    ],
+    goals: [
+      { id: 'well1', text: 'Free the near well: destroy its tower and hold the ground' },
+      { id: 'well2', text: 'Free the middle well: destroy its tower and hold the ground' },
+      { id: 'well3', text: 'Free the far well: destroy its tower and hold the ground' },
+      { id: 'books', text: 'Bring 4 scholars to the House of Lanterns', hidden: true },
+      { id: 'scholars', text: 'Keep at least 4 of the 6 scholars alive', keep: true },
+      { id: 'hearth', text: 'Keep the Emir’s Keep standing', keep: true },
+    ],
+    debrief:
+      'The books were on their new shelves by moonrise, in the right order, because Master Idris would not let anybody sleep until they were. He gave me a lens the size of a coin. It went home to Hollowmere, where a miller’s daughter used it to build a clock, and things have been getting more complicated ever since.',
+    defeat: 'The lamp at the House of Lanterns is still burning, and the shelves are still empty. Try again, Emir.',
+  },
+  {
     id: 'guns',
-    number: 'Chapter IX',
+    number: 'Chapter XIII',
     title: 'The Guns of Greyford',
     era: 4,
     place: 'Greyford, held by the Dominion',
@@ -385,7 +548,7 @@ export const CHAPTERS: ChapterDef[] = [
     hero: 'wren',
     briefing: [
       'Four hundred years after Oren Ashby held it, Greyford fell. A new Saffira came north with a new invention, black powder, and her bombards knocked the old fort flat in an afternoon. The Dominion rebuilt it as a fortress of bastions and called it Saffira’s Gate.',
-      'Captain Wren Ashby, Oren’s great-great-many-times granddaughter, took it personally. She bought the same black powder from the same merchants, at a price she still complains about, and built her own guns.',
+      'Captain Wren Ashby, Oren’s great-great-many-times granddaughter, took it personally. The recipe had come down the long road from the Chinese wall, one merchant at a time, and every merchant had added something to the price. Wren bought it anyway, complained about it for the rest of her life, and built her own guns.',
       'Field your bombards, silence the four bastions round the crossing, and take Greyford back by destroying the Dominion citadel.',
     ],
     intro: [
@@ -404,8 +567,43 @@ export const CHAPTERS: ChapterDef[] = [
     defeat: 'Saffira’s Gate still stands. Wren has more powder and less patience. Try again.',
   },
   {
+    id: 'greatgun',
+    number: 'Chapter XIV',
+    title: 'The Great Gun',
+    era: 4,
+    place: 'The Golden Gate, on the southern strait',
+    map: 'riverlands',
+    lands: [{ side: 'enemy', biome: Biome.Desert, reach: 1 }],
+    landNote: 'A narrow strait with the Ottoman camp on the green shore, and the Dominion’s walls on the sand beyond.',
+    seed: 8171,
+    people: 'ottoman',
+    enemy: 'sun',
+    hero: 'orhan',
+    unvoiced: true,
+    briefing: [
+      'When Saffira lost Greyford, she went home to the Golden Gate and shut it. It sat on the southern strait, where every ship in the world had to pass, and she raised the toll until only she could afford it. Salt, silk, lamp oil, letters: everything stopped.',
+      'Orhan Demir Pasha of the Ottomans had tried asking. He had tried asking again, louder. Then a bell-founder named Nesrin came to his tent with a drawing of a gun so large that he turned the paper round twice, looking for the part where she was joking.',
+      'Lead the Ottomans. The Great Gun is cast and waiting in your camp. Drill a company of Kapikulu Gunners to guard it, bring down the three gate towers, and open the Golden Gate for everyone.',
+    ],
+    intro: [
+      { caption: 'The Gunpowder Era · The Golden Gate', text: 'After Greyford, the Empress went home to the Golden Gate, and shut it on the whole world’s trade.', focus: 'enemy' },
+      { text: 'Orhan Demir Pasha asked her to open it. He asked twice. He was a patient man, but not three times patient.', focus: 'home' },
+      { text: 'Then a bell-founder named Nesrin brought him a drawing of a very, very large gun.', focus: 'home' },
+    ],
+    goals: [
+      { id: 'gunners', text: 'Train 6 Kapikulu Gunners' },
+      { id: 'towers', text: 'Bring down the three gate towers' },
+      { id: 'gate', text: 'Open the Golden Gate: destroy the Dominion Citadel', hidden: true },
+      { id: 'gun', text: 'Keep Nesrin’s Great Gun in one piece', secondary: true, keep: true },
+      { id: 'hearth', text: 'Keep the Ottoman Citadel standing', keep: true },
+    ],
+    debrief:
+      'The first ship through the open gate was a Hollowmere salt barge, forty years overdue and full of complaints. Orhan set the toll at one coin, and never raised it. Nesrin sent the village a cannonball as a keepsake. It took nineteen people to unload, and it is exactly where they dropped it.',
+    defeat: 'The Golden Gate is still shut. Nesrin says the drawing was right and the aim was wrong. Try again, Pasha.',
+  },
+  {
     id: 'engine',
-    number: 'Chapter X',
+    number: 'Chapter XV',
     title: 'Steam and Powder',
     era: 4,
     place: 'The coal valleys north of Hollowmere',
@@ -417,7 +615,7 @@ export const CHAPTERS: ChapterDef[] = [
     hero: 'edda',
     briefing: [
       'News came down from the northern uplands: a people called the Ironmarch League had built a machine that drank coal and breathed steam and did the work of forty horses. Their leader, the first Odo Gearwright, said that whoever built the most engines first would own the world.',
-      'Edda Marrow, who ran Hollowmere’s mills and distrusted anything that breathed steam, read this twice and then rolled up her sleeves. If the world was going to be owned, Hollowmere would at least like a share.',
+      'Edda Marrow, who ran Hollowmere’s mills by a Saracen star clock and distrusted anything that breathed steam, read this twice and then rolled up her sleeves. If the world was going to be owned, Hollowmere would at least like a share.',
       'Grow your workshops and your stores, and lead Hollowmere into the Industrial Era. Do it before Ironmarch, if you can. Odo is not a patient neighbour, and he is not above sending raiders to slow you down.',
     ],
     intro: [
@@ -436,7 +634,7 @@ export const CHAPTERS: ChapterDef[] = [
   },
   {
     id: 'smoke',
-    number: 'Chapter XI',
+    number: 'Chapter XVI',
     title: 'The River Runs Black',
     era: 5,
     place: 'The frozen headwaters of the Hollow River',
@@ -468,7 +666,7 @@ export const CHAPTERS: ChapterDef[] = [
   },
   {
     id: 'locks',
-    number: 'Chapter XII',
+    number: 'Chapter XVII',
     title: 'The Three Locks',
     era: 5,
     place: 'The river locks of the Hollow canal',
@@ -500,7 +698,7 @@ export const CHAPTERS: ChapterDef[] = [
   },
   {
     id: 'skyfall',
-    number: 'Chapter XIII',
+    number: 'Chapter XVIII',
     title: 'Wings over the Hollow',
     era: 6,
     place: 'The Ironmarch highlands',
@@ -532,7 +730,7 @@ export const CHAPTERS: ChapterDef[] = [
   },
   {
     id: 'longnight',
-    number: 'Chapter XIV',
+    number: 'Chapter XIX',
     title: 'The Long Night',
     era: 6,
     place: 'The crossroads town of Fourways',
@@ -544,7 +742,7 @@ export const CHAPTERS: ChapterDef[] = [
     hero: 'corin',
     briefing: [
       'Then Ironmarch tried everything at once. Odo Gearwright the Seventh launched the Great Push: every tank, every gunship, every soldier, rolling south through the crossroads town of Fourways towards the river.',
-      'Marshal Corin Vale had a garrison, a radio, and a promise from the river cities that help would come at dawn. Corin had read the chronicle. Corin knew what "soon" meant to an Ashby, and did not much like the odds.',
+      'Marshal Corin Vale had a garrison, a radio, and a promise from the river cities that help would come at dawn. The Marshal used the radio to call everyone Hollowmere had ever been kind to. It was a longer list than Ironmarch expected. Corin had read the chronicle. Corin knew what "soon" meant to an Ashby, and did not much like the odds.',
       'Hold Fourways through the night. Keep the Command Post standing and the town alive until the river armies arrive at dawn.',
     ],
     intro: [
@@ -557,12 +755,12 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'hearth', text: 'Keep the Command Post standing', keep: true },
     ],
     debrief:
-      'Dawn came, and so did the river armies, and the Great Push broke against Fourways like a wave on a wall. Corin Vale slept for two days. When the Marshal woke, there was a letter from Ironmarch asking, very politely, for peace.',
+      'Dawn came, and so did the river armies, and the Great Push broke against Fourways like a wave on a wall. Roman engineers, Ottoman gunners, Chinese rocket crews, a Persian column and one Saracen pilot had breakfast together in the ruins of the town hall, and argued about the coffee. Corin Vale slept for two days. When the Marshal woke, there was a letter from Ironmarch asking, very politely, for peace.',
     defeat: 'Fourways fell before the dawn. Dig in deeper, chieftain, and hold the night again.',
   },
   {
     id: 'lastfire',
-    number: 'Chapter XV',
+    number: 'Chapter XX',
     title: 'The Last Fire',
     era: 7,
     place: 'The glass desert, where the sea used to be',
@@ -575,7 +773,7 @@ export const CHAPTERS: ChapterDef[] = [
     briefing: [
       'Ten thousand years after the flood, Hollowmere was a city of glass towers, and the old warm stone sat in a museum case with a small brass label. Ironmarch had built something new in the southern desert: the Doomsday Silo. Odo Gearwright the Ninth called it "a very persuasive argument".',
       'Director Ilse Varrow of the Hollowmere Defence Office read the intelligence twice and then went down to the museum, alone, to look at the stone for a while. When she came back up she said, "Not this time."',
-      'The silo is charging. When the countdown ends it will fire on Hollowmere, and there will be no chronicle left to tell. Strike first. Destroy the Doomsday Silo before the clock runs out.',
+      'The silo is charging. When the countdown ends it will fire on Hollowmere, and there will be no chronicle left to tell. Five old friends of the road have sent what they could. Strike first. Destroy the Doomsday Silo before the clock runs out.',
     ],
     intro: [
       { caption: 'The Nuclear Era · The glass desert', text: 'Ten thousand years after the flood, the old hearthstone sits in a museum case in Hollowmere.', focus: 'home' },
