@@ -860,7 +860,7 @@ export class Renderer3D {
         const big = isVehicle(kind) || !!def.flying || def.role === 'cavalry';
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
-          e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
+          e = this.makeEnt(key, false, mu.root, big ? 0.48 : 0.34, owner.color);
           e.mu = mu;
           if (!def.flying && !def.naval) e.xray = new Xray(mu.root, owner.color);
           e.height = mu.height;

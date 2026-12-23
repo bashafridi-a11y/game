@@ -117,6 +117,8 @@ const PHOTO: Record<string, Photo> = {
   steelwork: { tex: 'metal_worn', scale: 1.6, tint: '#8e9296', gain: 1.5, sat: 0.3, wear: 0.5, metal: 0.5, rough: 0.5 },
   concrete: { tex: 'plaster', scale: 0.7, tint: '#bdb8ac', gain: 1.15, sat: 0.15, wear: 1 },
   concreteDark: { tex: 'plaster', scale: 0.7, tint: '#87847c', gain: 1.1, sat: 0.15, wear: 1 },
+  concreteSand: { tex: 'plaster', scale: 0.7, tint: '#d2b88e', gain: 1.15, sat: 0.2, wear: 1 },
+  concreteCool: { tex: 'plaster', scale: 0.7, tint: '#a3a9ae', gain: 1.12, sat: 0.12, wear: 1 },
   render: { tex: 'plaster', scale: 0.7, tint: '#e6dfd0', gain: 1.15, sat: 0.15, wear: 0.7 },
   tarmac: { tex: 'plaster', scale: 1.2, tint: '#55565a', gain: 1.1, sat: 0.1, wear: 0.4 },
   gravel: { tex: 'stone_rubble', scale: 2.6, tint: '#a59a88', gain: 1.6, sat: 0.3 },

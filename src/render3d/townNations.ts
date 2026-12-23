@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, LatheGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, LatheGeometry, Quaternion, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Face, TRIM, arch, archFrame, flag, herald, merlon, pitched } from './stoneCastle';
 import { FRONT, TAU, archway, barrel, casement, column, crate, door, dummy, gable, gableEnds, pediment, roundArch, sacks, shieldOn, spearRack, target, type TownKit } from './townKit';
@@ -280,7 +280,7 @@ const romeCapital: Draw = (k, _st, era) => {
  */
 function sweptRoof(k: TownKit, mat: string, x: number, y: number, z: number, l: number, w: number, h: number, lift = 0.13): void {
   const [a, b] = [l / 2, w / 2];
-  const nx = 18, nz = 14;
+  const [nx, nz] = l > 1 ? [18, 14] : [12, 10];
   const at = (px: number, pz: number): number => {
     const t = Math.min(1, Math.min((a - Math.abs(px)) / b, 1 - Math.abs(pz) / b));
     return h * (0.42 * t + 0.58 * t * t) + lift * Math.pow((Math.abs(px) / a) * (Math.abs(pz) / b), 5);
@@ -329,11 +329,11 @@ function sweptRoof(k: TownKit, mat: string, x: number, y: number, z: number, l: 
   }
 }
 
-/** A round bar between two points. */
+/** A thin bar between two points: five sides and no ends, since hundreds go into one roof. */
 function bar(k: TownKit, mat: string, p: [number, number, number], q: [number, number, number], r: number): void {
   const d = new Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
   const len = d.length();
-  k.tube(mat, p[0], p[1], p[2], len, r, r, Math.asin(d.y / len), Math.atan2(-d.z, d.x));
+  k.add(new CylinderGeometry(r, r, len * 1.04, 5, 1, true), mat, new Vector3((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2), new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.divideScalar(len))));
 }
 
 /** Lattice window: lamplit paper behind a red grid. */
@@ -505,7 +505,7 @@ function dome(k: TownKit, st: TownStyle, x: number, y: number, z: number, r: num
     : sh === 'pointed' ? [[1, 0], [1.0, 0.25], [0.93, 0.52], [0.76, 0.8], [0.5, 1.05], [0.24, 1.22], [0.03, 1.36]]
       : [[1.04, 0], [1.0, 0.18], [0.9, 0.4], [0.7, 0.62], [0.42, 0.77], [0.16, 0.83], [0.02, 0.85]];
   const line = pts.map(([a, b]) => new Vector2(a * r, b * r));
-  k.add(new LatheGeometry(line, 24), st.dome, new Vector3(x, y + drum, z));
+  k.add(new LatheGeometry(line, r > 0.3 ? 24 : 16), st.dome, new Vector3(x, y + drum, z));
   if (r > 0.17) {
     // Ribs catch the light.
     const n = r > 0.3 ? 12 : 8;
