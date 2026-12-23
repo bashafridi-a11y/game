@@ -708,7 +708,7 @@ export function towerGun(kind: TowerGun, era: number, level: number, owner: stri
     scale = 0.38 + level * 0.025;
     garrisonCarriage(c, 1);
     c.within(0, 0.86, 0.15, { pitch: 0.12 }, () => c.sub('recoil-short', (b) => bronzeBarrel(b, 3.4, 0.4)));
-  } else if (era === 5) {
+  } else {
     // Coast gun: a turning platform, cheeks, a box shield with sloped plates.
     scale = 0.3 + level * 0.015;
     c.turn('gunmetal', 0, 0, 0, [[0, 1.75], [0.12, 1.75], [0.14, 1.5], [0.34, 1.45], [0.34, 0]], 'y', 34);
@@ -726,21 +726,6 @@ export function towerGun(kind: TowerGun, era: number, level: number, owner: stri
     // Loading tray and ready rounds.
     c.box('gunmetal', 0, 0.72, -1.45, 0.5, 0.06, 0.8, -0.2);
     c.within(0, 0.86, -1.8, { pitch: -0.2 }, () => c.turn('brass', 0, 0, 0, [[0, 0], [0, 0.14], [0.5, 0.14], [0.52, 0.12], [0.8, 0]], 'z', 14));
-  } else if (era === 6) {
-    scale = 0.32;
-    c.turn('oliveDark', 0, 0, 0, [[0, 1.45], [0.14, 1.42], [0.2, 1.15], [0.45, 1.05], [0.45, 0]], 'y', 32);
-    for (const s of [1, -1]) {
-      c.slab('olive', [[-1.3, 0.42], [0.5, 0.42], [-0.25, 1.35], [-0.95, 1.35]], 0.13, s * 0.98);
-      c.rod('steel', [s * 0.45, 0.5, 0.85], [s * 0.45, 1.25, 0.95], 0.08, 0.06);
-    }
-    c.box('oliveDark', 0, 0.85, -1.05, 1.1, 0.8, 0.5);
-    c.within(0, 1.2, -0.5, { pitch: 0.45 }, () => tubeRack(c, 4, level >= 3 ? 4 : 2 + (level - 1), 3.0, 0.19));
-  } else {
-    scale = 0.33;
-    c.turn('gunmetal', 0, 0, 0, [[0, 1.5], [0.14, 1.5], [0.2, 1.25], [0.5, 1.15], [0.5, 0]], 'y', 34);
-    c.ring('glow', 0, 0.34, 0, 1.25, 0.022, 'y', 38);
-    for (const s of [1, -1]) c.slab('ceramic', [[-1.0, 0.45], [0.8, 0.45], [0.35, 1.4], [-0.55, 1.4]], 0.2, s * 0.62);
-    c.within(0, 1.2, 0, { pitch: 0.2, scale: [1.15, 1.25, 1] }, () => c.sub('recoil', (b) => railBarrel(b, 4.0 + level * 0.3)));
   }
   const g = c.build(owner);
   g.scale.setScalar(scale * 1.15);

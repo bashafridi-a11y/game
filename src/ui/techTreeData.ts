@@ -96,7 +96,7 @@ export function madeAt(kind: EntityKind, faction: string): EntityKind[] {
 /** A kind in the era it first appears, then once for every era that gives it a new name. */
 function versions(kind: EntityKind, faction: string, start: number): KindItem[] {
   const out: KindItem[] = [];
-  for (let era = start; era < ERAS.length; era++) {
+  for (let era = start; era < (KINDS[kind].becomes?.era ?? ERAS.length); era++) {
     const name = displayName(kind, era, faction);
     const last = out[out.length - 1];
     if (last?.name !== name) out.push({ type: 'kind', kind, era, name, cost: costOf(kind, faction), from: last?.name });
@@ -118,7 +118,7 @@ function researchOf(b: EntityKind, faction: string): ResearchStep[] {
   }
   if (trainsAt(b, faction).includes('fortify'))
     for (let level = 2; level <= MAX_DEFENCE_LEVEL; level++)
-      out.push({ type: 'research', icon: { fortify: true }, level, era: defenceEra(b, level), name: `Level ${DEFENCE_LEVELS[level - 1].name}`, cost: defenceCost(b, level, costOf(b, faction)) ?? {}, text: describeLevel(b, level) });
+      out.push({ type: 'research', icon: { fortify: true }, level, era: Math.max(opens, defenceEra(b, level)), name: `Level ${DEFENCE_LEVELS[level - 1].name}`, cost: defenceCost(b, level, costOf(b, faction)) ?? {}, text: describeLevel(b, level) });
   return out;
 }
 

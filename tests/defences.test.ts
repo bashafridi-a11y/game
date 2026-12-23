@@ -3,8 +3,9 @@ import { ResourceKind, Terrain } from '../src/engine/map';
 import { createGame, deserialize, serialize, spawn, type EntityId, type GameState } from '../src/engine/state';
 import { damageFor, levelOf, maxHpFor, rangeFor } from '../src/engine/stats';
 import { DEFENCE_LEVELS, TOWER_KINDS, defenceEra, isTower } from '../src/entities/defences';
-import { KINDS, damageOf, hasRally, type EntityKind } from '../src/entities/types';
+import { KINDS, damageOf, hasRally, unlocked, type EntityKind } from '../src/entities/types';
 import { LINES } from '../src/entities/upgrades';
+import { shotStyle } from '../src/render/shots';
 import { normalizeState } from '../src/save/format';
 import { step } from '../src/systems';
 import { SPLASH, garrisonBoost, hitDamage } from '../src/systems/combat';
@@ -48,7 +49,6 @@ describe('tower types', () => {
     for (const k of TOWER_KINDS) expect(perSecond('castle')).toBeGreaterThan(perSecond(k));
     expect(new Set(TOWER_KINDS.map((k) => perSecond(k))).size).toBe(TOWER_KINDS.length);
     expect(KINDS.bombard.attack!.range).toBeGreaterThan(KINDS.tower.attack!.range);
-    expect(KINDS.firetower.attack!.range).toBeLessThan(KINDS.repeater.attack!.range);
   });
 
   it('a bombard blast hurts the target and whoever stands next to it, not those further off', () => {
@@ -65,8 +65,8 @@ describe('tower types', () => {
     expect(lost(s, far)).toBe(0);
   });
 
-  it('a bombard tower cannot hit enemies at its foot; a fire tower can', () => {
-    for (const [kind, hurt] of [['bombard', false], ['firetower', true]] as const) {
+  it('a bombard tower cannot hit enemies at its foot; an arrow tower can', () => {
+    for (const [kind, hurt] of [['bombard', false], ['tower', true]] as const) {
       const s = arena();
       spawn(s, kind, 0, 30, 30);
       const foe = dummy(s, 32.8, 31);
@@ -84,7 +84,37 @@ describe('tower types', () => {
       return hitDamage(s, t, tank) / hitDamage(s, t, foot);
     };
     expect(ratio('bombard')).toBeGreaterThan(ratio('tower'));
-    expect(ratio('repeater')).toBeLessThan(ratio('tower'));
+  });
+});
+
+describe('guard towers', () => {
+  const ground = (era: number) => TOWER_KINDS.filter((k) => unlocked(k, era) && KINDS[k].garrison && !KINDS[k].airOnly);
+
+  it('come in two types at most in any era: arrows or bullets, stones or rockets', () => {
+    expect(ground(1)).toEqual(['tower']);
+    for (const era of [3, 4, 5]) expect(ground(era)).toEqual(['tower', 'bombard']);
+    for (const era of [6, 7]) expect(ground(era)).toEqual(['tower', 'rockettower']);
+    expect([1, 3, 5, 6].map((era) => shotStyle('tower', era))).toEqual(['arrow', 'arrow', 'bullet', 'bullet']);
+    expect([shotStyle('bombard', 3), shotStyle('bombard', 5), shotStyle('rockettower', 6)]).toEqual(['stone', 'shell', 'rocket']);
+  });
+
+  it('the stone tower becomes a rocket tower on reaching the Modern Era, keeping level, garrison and share of health', () => {
+    const s = arena(5);
+    const capital = spawn(s, 'capital', 0, 10, 10);
+    const t = spawn(s, 'bombard', 0, 30, 30);
+    const theirs = spawn(s, 'bombard', 1, 50, 50);
+    setLevel(s, t, 2);
+    s.c.health[t] /= 2;
+    const man = spawn(s, 'ranged', 0, 30, 30);
+    s.c.inside[man] = t;
+    step(s, [{ type: 'train', player: 0, ids: [capital], item: 'advance' }]);
+    for (let i = 0; i < 20 * 400 && s.players[0].era < 6; i++) step(s, []);
+    expect(s.c.kind[t]).toBe('rockettower');
+    expect(s.c.kind[theirs]).toBe('bombard');
+    expect(levelOf(s, t)).toBe(2);
+    expect(s.c.inside[man]).toBe(t);
+    expect(s.c.health[t] / maxHpFor(s, t)).toBeCloseTo(0.5, 1);
+    expect(blockReason(s, t, 'fortify')).toBeNull(); // no second wait for level III
   });
 });
 
@@ -134,6 +164,7 @@ describe('tower and castle levels', () => {
 
   it('wait for their era and stop at level III', () => {
     for (const k of [...TOWER_KINDS, 'castle'] as EntityKind[]) {
+      if (k === 'rockettower') continue; // counts from the stone tower it takes over from
       const s = arena(KINDS[k].minEra!);
       const t = spawn(s, k, 0, 30, 30);
       expect(blockReason(s, t, 'fortify')).toMatch(/^Requires/);
@@ -150,7 +181,7 @@ describe('tower and castle levels', () => {
 
   it('are refunded in full when cancelled', () => {
     const s = arena();
-    const t = spawn(s, 'repeater', 0, 30, 30);
+    const t = spawn(s, 'tower', 0, 30, 30);
     const before = { ...s.players[0].resources };
     step(s, [{ type: 'train', player: 0, ids: [t], item: 'fortify' }]);
     expect(s.players[0].resources).not.toEqual(before);
@@ -205,6 +236,24 @@ describe('saves', () => {
     const loaded = normalizeState(s);
     expect(levelOf(loaded, t)).toBe(1);
     expect(blockReason(loaded, t, 'fortify')).toBeNull();
+  });
+});
+
+describe('saves from when there were four tower types', () => {
+  it('load with repeater and fire towers standing on as guard towers', () => {
+    const s = arena(4);
+    const [a, b] = [spawn(s, 'tower', 0, 30, 30), spawn(s, 'tower', 0, 40, 30)];
+    const kinds = s.c.kind as Record<number, string>;
+    kinds[a] = 'repeater';
+    s.c.health[a] = 500;
+    kinds[b] = 'firetower';
+    s.c.health[b] = 1200;
+    const late = spawn(s, 'bombard', 1, 50, 50);
+    s.players[1].era = 6;
+    const loaded = normalizeState(deserialize(serialize(s)));
+    expect([a, b, late].map((id) => loaded.c.kind[id])).toEqual(['tower', 'tower', 'rockettower']);
+    expect([a, b].map((id) => loaded.c.health[id])).toEqual([550, 1100]);
+    run(loaded, 40);
   });
 });
 

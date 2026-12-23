@@ -8,7 +8,7 @@ import { ADVANCE_TIME, KINDS, SCAN, STRIKE, isUnitItem, kindDef, unlocked, type 
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, defenceTime } from '../entities/defences';
 import { STUDY_LEVELS, isStudy, studyCost, studyLevel, studyMul, studyOf } from '../entities/studies';
-import { keepHealthRatio, levelOf, techLevel, unitEra } from '../engine/stats';
+import { keepHealthRatio, levelOf, renewTowers, techLevel, unitEra } from '../engine/stats';
 import type { Player } from '../engine/state';
 import { groupMove, passableFn, sailableFn } from './movement';
 import { canGather, orderGather } from './economy';
@@ -158,6 +158,7 @@ function advanceEra(s: GameState, player: number): void {
   // Buildings, workers, healers and heroes upgrade in place (keeping their
   // health ratio); soldier lines wait for a refit at their building.
   keepHealthRatio(s, s.entities.filter((id) => s.c.owner[id] === player), () => pl.era++);
+  renewTowers(s, player);
   for (const other of s.players) {
     if (other.id === player) continue;
     const taunts = factionOf(pl.faction).taunts;

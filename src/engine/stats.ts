@@ -155,6 +155,15 @@ export function keepHealthRatio(s: GameState, ids: EntityId[], change: () => voi
   });
 }
 
+/** Turn a player's towers into what they are in this era (`KindDef.becomes`); level, garrison, queue and share of health stay. */
+export function renewTowers(s: GameState, player: number): void {
+  const era = s.players[player].era;
+  const old = s.entities.filter((id) => s.c.owner[id] === player && era >= (KINDS[s.c.kind[id]].becomes?.era ?? Infinity));
+  keepHealthRatio(s, old, () => {
+    for (const id of old) s.c.kind[id] = KINDS[s.c.kind[id]].becomes!.kind;
+  });
+}
+
 /**
  * Visual upgrade state for the renderer (read-only): `rank` is the veterancy
  * rank 0..3, `gear` the highest stat-upgrade level researched for the unit's

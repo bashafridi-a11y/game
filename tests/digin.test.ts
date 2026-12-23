@@ -44,11 +44,11 @@ describe('digging in', () => {
   it('blows get through more than shots, and engines and aircraft more still', () => {
     const s = arena(6);
     const a = spawn(s, 'ranged', 0, 30.5, 30.5);
-    const foes = (['cavalry', 'siege', 'aircraft', 'bombard', 'firetower', 'tower'] as const).map((k, i) => spawn(s, k, 1, 50, 20 + i * 4));
+    const foes = (['cavalry', 'siege', 'aircraft', 'bombard', 'tower'] as const).map((k, i) => spawn(s, k, 1, 50, 20 + i * 4));
     const before = foes.map((f) => hitDamage(s, f, a));
     dig(s, [a]);
     run(s, DIG.ticks + 2);
-    expect(foes.map((f, i) => hitDamage(s, f, a) / before[i]).map((x) => Math.round(x * 100) / 100)).toEqual([COVER.hand, 0.9, 1, 0.9, 1, COVER.shot]);
+    expect(foes.map((f, i) => hitDamage(s, f, a) / before[i]).map((x) => Math.round(x * 100) / 100)).toEqual([COVER.hand, 0.9, 1, 0.9, COVER.shot]);
   });
 
   it('only soldiers on foot can', () => {
