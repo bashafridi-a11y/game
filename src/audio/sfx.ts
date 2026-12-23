@@ -239,7 +239,7 @@ export class SfxDirector {
       } else this.nextWork.delete(id);
 
       // Engines and hooves while moving.
-      const moving = !!s.c.mover[id] || !!def.winged; // aeroplanes never stop
+      const moving = s.c.berth[id]?.phase !== 'parked' && (!!s.c.mover[id] || !!def.winged); // aeroplanes in the air never stop
       if (moving && ((isVehicle(kind) && !isSiege(kind)) || kind === 'cavalry' || def.flying)) {
         const due = this.nextEngine.get(id) ?? s.tick;
         if (s.tick >= due) {

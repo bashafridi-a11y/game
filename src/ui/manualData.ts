@@ -7,6 +7,7 @@ import { FACTIONS, displayName } from '../entities/factions';
 import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
+import { bayCount } from '../entities/airport';
 import { MEND_RANGE } from '../systems/flight';
 import { COVER, COVER_BY_ERA, DIG } from '../entities/digin';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
@@ -341,7 +342,7 @@ export function manualPages(): Page[] {
             [k('shelter'), 'Garrison: send units into the nearest towers, castles or capital with room, or let everyone out'],
             [k('dig'), 'Dig in: selected foot soldiers and bowmen raise cover where they stand; press again to pack up'],
             [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
-            [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airfield or dock (press again for the next line); raises a tower or castle a level'],
+            [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airport or dock (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('repair'), 'Repair: the selected damaged siege engines and vehicles drive to the nearest repair workshop'],
             [k('guard'), 'Guard: then click the ground, one of your buildings, or one of your units. Any troops can guard; they fight off attackers, return to their posts, and follow a unit that moves'],
@@ -459,14 +460,17 @@ export function manualPages(): Page[] {
         { h: 'War in the air' },
         {
           list: [
-            'Fighters and bombers are aeroplanes: they never stop. Send them somewhere and they circle there; order an attack and they make pass after pass. Gunships hover and fight like ground troops.',
+            `The airport is home to your aircraft. Each needs a bay: an airport has ${bayCount(5)} in the Industrial Era, ${bayCount(6)} in the Modern Era and ${bayCount(7)} in the Nuclear Era. Build another for a bigger air force.`,
+            'Aircraft wait in their bays, ready to go. Order an attack and they take off, strike, and fly home by themselves when the target is gone. They also take off against enemies that come in sight of the airport. Nobody can shoot at them in their bay, but if the airport falls they are left without a home until another has room.',
+            'Send an aircraft to a spot and it stays there on patrol until it has fought. Right-click your airport to call it back at any time.',
+            'In the air, fighters and bombers never stop: they circle, and attack in pass after pass. Gunships hover.',
             'Fighters look for enemy aircraft first and hit them hardest. They hardly scratch the ground.',
             'Bombers drop their load on whatever they fly over: devastating against buildings and packed troops, helpless against anything in the sky. Escort them.',
             'Flak vehicles march with your army; flak batteries (Defences page) guard your town. Both hit aircraft far harder than any tower does.',
             'From the Modern Era, salvo trucks, rocket posts and rocket towers fire a burst of small rockets that find their own targets, on the ground or in the air, and spread over a whole group.',
             'Missile trucks and missile sites reach further than they see: send a drone or a scout ahead, or use a satellite scan. They cannot hit anything closer than 4 tiles, nor aircraft.',
-            `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airfield once left alone for a few seconds.`,
-            'The airfield studies heavier bombs, the flak battery studies radar.',
+            `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airport once left alone for a few seconds, and twice as fast in their bay.`,
+            'The airport studies heavier bombs, the flak battery studies radar.',
           ],
         },
         { h: 'War at sea' },
@@ -475,7 +479,7 @@ export function manualPages(): Page[] {
             `Submarines (from the ${ERAS[KINDS.submarine.minEra!].name}) travel under water, where the enemy cannot see them, and torpedo ships and docks. Firing gives one away for a few seconds. ${k('dive')} brings it to the surface: faster, sees further, but in plain sight.`,
             `Sonar finds them: a destroyer hears ${KINDS.destroyer.sonar} tiles around it, a dock ${KINDS.dock.sonar}, drones and other submarines ${KINDS.submarine.sonar}, warships ${KINDS.warship.sonar}. Satellites and lookouts see nothing below the water.`,
             'Once found, only destroyers, warships, submarines, bombers and gunships can hit a submarine under water. Destroyers do it best by far, warships poorly.',
-            'An aircraft carrier is an airfield at sea. Aeroplanes built on it circle it, follow it and are mended beside it, and come back after an attack. Right-click your carrier with other aeroplanes to base them there; send them anywhere else and they leave it. It has no guns: escort it. The dock can lay one down once you have an airfield.',
+            'An aircraft carrier is an airport at sea. Aeroplanes built on it circle it, follow it and are mended beside it, and come back after an attack. Right-click your carrier with other aeroplanes to base them there; send them anywhere else and they leave it. It has no guns: escort it. The dock can lay one down once you have an airport.',
             `Missile ships reach ${KINDS.missileship.attack!.range} tiles, further than they can see. They fire by themselves at whatever your other units have in sight, but at nothing closer than ${KINDS.missileship.minRange} tiles. They need an academy first.`,
           ],
         },
@@ -527,7 +531,7 @@ export function manualPages(): Page[] {
       id: 'upgrades',
       title: 'Upgrades',
       blocks: [
-        { p: 'Select the building that trains a unit and press B (Upgrades): barracks for foot and missile soldiers, stables for cavalry, siege workshop for engines, then factory, airfield and dock. Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
+        { p: 'Select the building that trains a unit and press B (Upgrades): barracks for foot and missile soldiers, stables for cavalry, siege workshop for engines, then factory, airport and dock. Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
         linesTable(),
         statsTable(),
         { p: 'Mounted, siege, vehicle and air upgrades cost more (×1.2 to ×1.8). Range only applies to lines that shoot.' },

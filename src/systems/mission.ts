@@ -750,8 +750,8 @@ const SCRIPTS: Record<string, Script> = {
       hearth,
     },
     events(s, m) {
-      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'jory', 'Cliffs stop tanks. Cliffs do not stop gunships. Build me an Airstrip and I’ll show you.'));
-      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Engineers can build an Airstrip; it trains Gunships. Anti-air towers and Rocket Teams will shoot them down, so strike those first.'));
+      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'jory', 'Cliffs stop tanks. Cliffs do not stop gunships. Build me an Airport and I’ll show you.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Engineers can build an Airport; it trains Gunships. Anti-air towers and Rocket Teams will shoot them down, so strike those first.'));
       once(s, m, 'odo', secs(s) >= 60, () => line(s, 'odo', 'Flying machines? How quaint. My towers have been looking forward to some company.'));
       once(s, m, 'post', isDone(m, 'wing'), () => {
         line(s, 'jory', 'Five birds fuelled and armed. The Command Post is behind those cliffs. Wheels up!');

@@ -1,4 +1,5 @@
 import type { Command } from '../engine/commands';
+import { baysFree } from './airport';
 import { ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { RESOURCE_NAME } from '../engine/resources';
 import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
@@ -468,7 +469,8 @@ function think(s: GameState, p: number): void {
     ['repairshop', army.filter((id) => motorised(s.c.kind[id], unitEra(pl, s.c.kind[id]))).length >= 2 ? 1 : 0, 14],
     ['academy', lv.research === 'none' ? 0 : 1, 15],
     ['factory', 1, 14],
-    ['airfield', 1, 16],
+    // A second airport once the first is full.
+    ['airfield', pl.era >= 7 && lv.research !== 'none' && mine(s, p, 'airfield').some((id) => baysFree(s, id) <= 0) ? 2 : 1, 16],
     ['silo', 1, 18],
     ['satstation', lv.research === 'none' ? 0 : 1, 18],
   ];

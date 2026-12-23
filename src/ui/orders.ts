@@ -4,6 +4,7 @@ import type { EntityId, GameState } from '../engine/state';
 import { takes } from '../engine/world';
 import { canHit } from '../systems/combat';
 import type { SelectionController } from './selection';
+import { AIRPORT_KINDS } from '../entities/airport';
 import { KINDS } from '../entities/types';
 import { needsRepair } from '../systems/economy';
 import { canMend, isRepairShop } from '../systems/mend';
@@ -64,6 +65,14 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
       const planes = own.filter((id) => KINDS[s.c.kind[id]].winged);
       if (planes.length) {
         cmds.push({ type: 'base', player, ids: planes, target });
+        return true;
+      }
+    }
+    // Own airport: aircraft come home to it.
+    if (ownBuilding && s.c.kind[target!] === 'airfield' && s.c.construction[target!] === undefined) {
+      const planes = own.filter((id) => AIRPORT_KINDS.includes(s.c.kind[id]));
+      if (planes.length) {
+        cmds.push({ type: 'base', player, ids: planes, target: target! });
         return true;
       }
     }

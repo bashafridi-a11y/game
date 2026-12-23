@@ -162,6 +162,27 @@ export interface Flight {
   out: boolean;
 }
 
+/** An aircraft's bay at its airport and what it is doing there (see systems/airport.ts). */
+export interface Berth {
+  /** Index into BAYS, -1 while it has none. */
+  bay: number;
+  /** In the air, flying home, coming in to land, rolling to its bay, standing in it, or rolling out to take off. */
+  phase: 'air' | 'home' | 'land' | 'taxi' | 'parked' | 'roll';
+  /** Height: 0 on the ground, 1 at its flying height. */
+  alt: number;
+  /** Goes home as soon as it has nothing to do (it has been in a fight, or was called back). */
+  due: boolean;
+  /** Ticks since it last had something to do. */
+  calm: number;
+  /** Ticks into a landing or take-off run, where the landing began, its heading and distance then, and the way along the runway (1 or -1 in x). */
+  t: number;
+  x: number;
+  y: number;
+  h: number;
+  len: number;
+  dir: number;
+}
+
 /** Battle experience of a fighting unit (veterancy). */
 export interface Veteran {
   xp: number;
@@ -272,8 +293,12 @@ export interface Components {
   mend: Record<EntityId, Mending>;
   /** Submarine -> on the surface or under water, and who knows where it is (see engine/depth.ts). */
   sub: Record<EntityId, Dive>;
-  /** Aeroplane -> the carrier it is based on (see systems/flight.ts). */
+  /** Aircraft -> the carrier (systems/flight.ts) or airport (systems/airport.ts) it is based at. */
   base: Record<EntityId, EntityId>;
+  /** Aircraft -> its bay at the airport. */
+  berth: Record<EntityId, Berth>;
+  /** Airport -> tick at which its runway is clear again. */
+  runway: Record<EntityId, number>;
 }
 
 export interface Mending {
@@ -437,7 +462,7 @@ export function setOccupancy(s: GameState, id: EntityId, value: number): void {
   const gate = s.c.kind[id] === 'gate' && value !== 0 ? s.c.owner[id] + 1 : 0;
   for (let y = p.y; y < p.y + size; y++) {
     for (let x = p.x; x < p.x + size; x++) {
-      if (!inBounds(s.map, x, y)) continue;
+      if (!inBounds(s.map, x, y) || (!value && s.map.occupant[idx(s.map, x, y)] !== id)) continue;
       s.map.occupant[idx(s.map, x, y)] = value;
       s.map.gate[idx(s.map, x, y)] = gate;
     }
@@ -556,7 +581,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, mend: {}, sub: {}, base: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, mend: {}, sub: {}, base: {}, berth: {}, runway: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

@@ -3,6 +3,7 @@ import { idx, inBounds, isPassable, isSailable } from '../engine/map';
 import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
 import { SIM_DT, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
+import { berthTick } from './airport';
 import { fly, mendAircraft } from './flight';
 
 const ARRIVE_EPS = 0.06;
@@ -180,6 +181,7 @@ function formationMove(s: GameState, units: EntityId[], x: number, y: number, pa
 export function movementSystem(s: GameState): void {
   mendAircraft(s);
   for (const id of s.entities) {
+    if (KINDS[s.c.kind[id]].flying && berthTick(s, id)) continue;
     if (KINDS[s.c.kind[id]].winged) {
       fly(s, id);
       continue;
@@ -235,7 +237,8 @@ function separate(s: GameState): void {
   for (const id of s.entities) {
     if (KINDS[s.c.kind[id]].speed <= 0 || s.c.inside[id] !== undefined) continue;
     if (KINDS[s.c.kind[id]].flying) {
-      air.push(id);
+      const phase = s.c.berth[id]?.phase ?? 'air';
+      if (phase === 'air' || phase === 'home') air.push(id);
       continue;
     }
     if (KINDS[s.c.kind[id]].naval) {

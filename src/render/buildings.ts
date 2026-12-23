@@ -396,22 +396,26 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
       }
       flag(ctx, ox + 24, topY + 8, color, 18);
     } else if (kind === 'airfield') {
-      // Runway stripe across the pad, small control tower, windsock.
-      ctx.fillStyle = '#3a3a3a';
-      ctx.beginPath();
-      ctx.moveTo(ox - fw / 2 + 14, midY + 2);
-      ctx.lineTo(ox - fw / 2 + 30, midY - 6);
-      ctx.lineTo(ox + fw / 2 - 14, midY - 2);
-      ctx.lineTo(ox + fw / 2 - 30, midY + 6);
-      ctx.closePath();
-      ctx.fill();
-      for (let k = 0; k < 6; k++) px(ctx, ox - 30 + k * 12, midY - 1 + (k % 2), '#e8e8e0', 5, 1);
+      // Paved field, runway along x with bays on both sides, hangar and control tower at the back.
+      const at = (u: number, v: number): [number, number] => [ox + ((u - v) * fw) / 2, midY + ((u + v - 1) * fh) / 2];
+      const quad = (u0: number, v0: number, u1: number, v1: number, color: string) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (const [u, v] of [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]) ctx.lineTo(...at(u, v));
+        ctx.fill();
+      };
+      quad(0.02, 0.02, 0.98, 0.98, '#8e8a80');
+      quad(0.02, 0.45, 0.98, 0.63, '#3a3a3a');
+      for (let k = 0; k < 7; k++) quad(0.08 + k * 0.13, 0.53, 0.15 + k * 0.13, 0.55, '#e8e8e0');
+      for (let k = 0; k < 4; k++) for (const v of [0.24, 0.67]) quad(0.05 + k * 0.24, v, 0.23 + k * 0.24, v + 0.18, '#55534e');
       const st: BoxStyle = { wall: ['#c8c8c0', '#b8b8b0', '#8e8e88', '#6a6a66'], top: '#9a9a94', pattern: 'panel', roof: 'flat', windows: '#2a3a52' };
-      isoBox(ctx, ox + 20, front - 12, 8, 4, 34, st);
-      px(ctx, ox + 14, front - 54, '#6ab0d8', 12, 5); // tower cab
-      px(ctx, ox - 26, front - 44, '#3a3a3a', 1, 18);
-      px(ctx, ox - 25, front - 44, '#ff8a20', 6, 3);
-      flag(ctx, ox + 30, front - 46, color, 14);
+      const [hx, hy] = at(0.3, 0.2);
+      isoBox(ctx, hx, hy, 26, 13, 20, st);
+      const [tx, ty] = at(0.84, 0.18);
+      isoBox(ctx, tx, ty, 9, 5, 44, st);
+      px(ctx, tx - 9, ty - 58, '#6ab0d8', 18, 8); // tower cab
+      px(ctx, tx - 10, ty - 61, '#5a5a5a', 20, 3);
+      flag(ctx, tx, ty - 62, color, 16);
     } else {
       // Silo: concrete pad, hazard ring, sliding hatch with the warhead visible.
       blob(ctx, ox, midY, fw / 2 - 12, fh / 2 - 6, (dx, dy) => ((Math.floor((Math.atan2(dy, dx) + 4) * 4) & 1) ? '#e0c030' : '#2a2a2a'));

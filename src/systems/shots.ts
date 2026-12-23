@@ -4,6 +4,7 @@ import { KINDS, flightAlt, kindDef } from '../entities/types';
 import { underwater } from '../engine/depth';
 import { SIM_DT, alive, defOf, type EntityId, type GameState, type Shot } from '../engine/state';
 import { rankOf, speedFor, unitEra } from '../engine/stats';
+import { grounded } from './airport';
 import { SPLASH, damage, powerAgainst } from './combat';
 
 /**
@@ -94,7 +95,7 @@ export function gesture(s: GameState, id: EntityId, target: EntityId): void {
 /** Can a stray shot or its blast hurt `id`? */
 function exposed(s: GameState, m: Shot, id: EntityId): boolean {
   const d = KINDS[s.c.kind[id]];
-  if (s.c.owner[id] === m.player || d.isBuilding || s.c.inside[id] !== undefined || underwater(s, id)) return false;
+  if (s.c.owner[id] === m.player || d.isBuilding || s.c.inside[id] !== undefined || underwater(s, id) || grounded(s, id)) return false;
   const def = kindDef(m.kind, s.players[m.player].faction);
   // A shell bursts either in the sky or on the ground.
   return d.flying ? m.alt > 0 && !!def.antiAir : m.alt === 0 && !def.airOnly;
@@ -104,7 +105,8 @@ const offBy = (s: GameState, m: Shot, id: EntityId): number => Math.hypot(s.c.po
 
 function land(s: GameState, m: Shot): void {
   if (m.power <= 0) return;
-  let hit = alive(s, m.target) && s.c.inside[m.target] === undefined ? m.target : 0;
+  // An aircraft that has landed meanwhile is out of reach, as in `canHit`.
+  let hit = alive(s, m.target) && s.c.inside[m.target] === undefined && !grounded(s, m.target) ? m.target : 0;
   if (hit && m.lob && !KINDS[s.c.kind[hit]].isBuilding && offBy(s, m, hit) > HIT_RADIUS) hit = 0;
   const stray = m.lob ? HIT_RADIUS : STRAY_RADIUS;
   const near = !hit || m.blast ? s.entities.filter((id) => id !== hit && exposed(s, m, id) && offBy(s, m, id) <= Math.max(stray, m.blast)) : [];
