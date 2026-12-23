@@ -5,15 +5,16 @@ import { defOf, garrisonOf, populationOf, populationWithQueued, say, type Entity
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
 import { TOWER_KINDS, isStronghold } from '../entities/defences';
 import { ERAS } from '../entities/eras';
-import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
+import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, motorised, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost } from './production';
 import { isLineItem, isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
 import { isStudy, studiesAt } from '../entities/studies';
 import { applyCommand } from './commands';
 import { canDigIn } from './digin';
+import { canMend, isRepairShop } from './mend';
 import { difficulty } from '../entities/difficulty';
-import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor } from '../engine/stats';
+import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { navyThink } from './aiNavy';
 import { airThink } from './aiAir';
 import { decreeOffer } from './decrees';
@@ -464,6 +465,7 @@ function think(s: GameState, p: number): void {
     ['barracks', pl.era >= 3 ? 2 : 1, 8],
     ['stable', 1, 12],
     ['workshop', 1, 14],
+    ['repairshop', army.filter((id) => motorised(s.c.kind[id], unitEra(pl, s.c.kind[id]))).length >= 2 ? 1 : 0, 14],
     ['academy', lv.research === 'refits' ? 0 : 1, 15],
     ['factory', 1, 14],
     ['airfield', 1, 16],
@@ -678,7 +680,9 @@ function think(s: GameState, p: number): void {
   ai.raiders = ai.raiders.filter(live);
   ai.party = ai.party.filter(live);
   if (ai.scout && !live(ai.scout)) ai.scout = 0;
-  const busy = new Set<EntityId>([...ai.wave, ...ai.raiders, ...ai.party, ai.scout]);
+  // Those in for repairs stay out of everything until they are done.
+  const mending = army.filter((id) => s.c.mend[id]);
+  const busy = new Set<EntityId>([...mending, ...ai.wave, ...ai.raiders, ...ai.party, ai.scout]);
   const atHome = army.filter((id) => !busy.has(id));
   const foeHome = enemyHome(s, p);
 
@@ -711,7 +715,12 @@ function think(s: GameState, p: number): void {
     const held = new Set(workers.map((w) => s.c.inside[w]).filter((b): b is EntityId => b !== undefined));
     if (held.size) issue(s, { type: 'ungarrison', player: p, ids: [...held] });
   }
-  if (lv.micro) micro(s, p, army, home);
+  if (lv.micro) micro(s, p, army.filter((id) => !s.c.mend[id]), home);
+  // Damaged machines at home go to the repair workshop while it is quiet.
+  if (!fighters.length && mine(s, p, 'repairshop').some((id) => isRepairShop(s, id, p))) {
+    const worn = atHome.filter((id) => canMend(s, id) && s.c.health[id] < maxHpFor(s, id) * 0.7 && !s.c.combat[id]?.target);
+    if (worn.length) issue(s, { type: 'mend', player: p, ids: worn, target: 0 });
+  }
 
   // A beaten-off attack leaves the enemy weak: counter-attack soon.
   if (ai.homeThreat >= 4 && !fighters.length && lv.edge && atHome.length >= 6) ai.nextAttack = Math.min(ai.nextAttack, s.tick + 10 * 20);

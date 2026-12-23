@@ -7,7 +7,7 @@ import type { ResearchItem } from './upgrades';
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
 export type EntityKind =
-  | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
+  | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'repairshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'signature' | 'tank' | 'aircraft' | 'unique' | 'hero'
   | 'fisher' | 'warship' | 'siegeship' | 'transport' | 'submarine' | 'destroyer' | 'carrier' | 'missileship'
   | 'fighter' | 'bomber' | 'flaktrack' | 'flak'
@@ -155,6 +155,8 @@ export const KINDS: Record<EntityKind, KindDef> = {
   barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged', 'unique'], buildable: true },
   stable: { name: 'Stables', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 140 }, buildTime: 32, trains: ['cavalry'], buildable: true, minEra: 1 },
   workshop: { name: 'Siege Workshop', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 160, stone: 40 }, buildTime: 35, trains: ['siege', 'signature'], buildable: true, minEra: 2 },
+  // Puts damaged machines right, a few at a time, for part of their price (systems/mend.ts).
+  repairshop: { name: 'Repair Workshop', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150, stone: 50 }, buildTime: 35, trains: [], buildable: true, minEra: 2 },
   academy: { name: 'Academy', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 180, stone: 60 }, buildTime: 40, trains: [], buildable: true, minEra: 1 },
   factory: { name: 'Factory', size: 3, maxHp: 1600, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 250, stone: 150 }, buildTime: 45, trains: ['tank', 'flaktrack', 'salvotruck', 'missiletruck'], buildable: true, minEra: 5 },
   airfield: { name: 'Airfield', size: 3, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 6, speed: 0, cost: { wood: 250, gold: 150, stone: 100 }, buildTime: 50, trains: ['aircraft', 'fighter', 'bomber'], buildable: true, minEra: 5 },
@@ -218,9 +220,9 @@ export const STRIKE = { cost: { food: 200, gold: 400 }, time: 90, radius: 3.5, w
 /** Satellite scan: cost and charge time (s) of one pass, the circle it uncovers (tiles) and for how long (s). */
 export const SCAN = { cost: { gold: 120 }, time: 40, radius: 8, seconds: 12 };
 
-/** Does this building send out units (so a rally point makes sense)? */
+/** Does this building send out units, new or repaired (so a rally point makes sense)? */
 export function hasRally(kind: EntityKind): boolean {
-  return !!KINDS[kind].trains?.some(isUnitItem);
+  return kind === 'repairshop' || !!KINDS[kind].trains?.some(isUnitItem);
 }
 
 export function unlocked(kind: EntityKind, era: number): boolean {
@@ -231,6 +233,13 @@ export function unlocked(kind: EntityKind, era: number): boolean {
 /** Things on wheels or tracks: they turn slowly, raise dust and rumble. */
 export function isVehicle(kind: EntityKind): boolean {
   return kind === 'tank' || kind === 'siege' || kind === 'signature' || kind === 'flaktrack' || kind === 'salvotruck' || kind === 'missiletruck';
+}
+
+/** First era in which riders sit in motor vehicles instead of on horses. */
+const MOTOR_ERA = 5;
+/** Runs on wheels, tracks or an engine: what a repair workshop can mend (`era` is the unit's own, see unitEra). */
+export function motorised(kind: EntityKind, era: number): boolean {
+  return isVehicle(kind) || (kind === 'cavalry' && era >= MOTOR_ERA);
 }
 
 /** Slow engines from the siege workshop: no use for scouting and quick errands. */

@@ -9,6 +9,7 @@ import { fogSystem } from './fog';
 import { frontierSystem } from './frontier';
 import { alarmSystem } from './alarm';
 import { garrisonSystem } from './garrison';
+import { mendSystem } from './mend';
 import { moraleSystem } from './morale';
 import { movementSystem } from './movement';
 import { productionSystem } from './production';
@@ -39,6 +40,7 @@ export const SYSTEMS: System[] = [
   (s) => alarmSystem(s),
   (s) => garrisonSystem(s),
   (s) => digInSystem(s),
+  (s) => mendSystem(s),
   (s) => movementSystem(s),
   (s) => frontierSystem(s),
   (s) => reconSystem(s),

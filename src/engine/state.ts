@@ -273,10 +273,22 @@ export interface Components {
   survey: Record<EntityId, Position>;
   /** Unit -> the place, building or unit it was told to guard. */
   guard: Record<EntityId, Guard>;
+  /** Machine -> the repair workshop it was sent to (see systems/mend.ts). */
+  mend: Record<EntityId, Mending>;
   /** Submarine -> on the surface or under water, and who knows where it is (see engine/depth.ts). */
   sub: Record<EntityId, Dive>;
   /** Aeroplane -> the carrier it is based on (see systems/flight.ts). */
   base: Record<EntityId, EntityId>;
+}
+
+export interface Mending {
+  shop: EntityId;
+  /** Tick when work on it began, -1 while it is on the way or waiting for a free bay. */
+  since: number;
+  /** Failed attempts to find a way there. */
+  tries: number;
+  /** Work has stopped: its owner cannot pay. */
+  broke?: boolean;
 }
 
 export interface Dive {
@@ -516,7 +528,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, sub: {}, base: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, mend: {}, sub: {}, base: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

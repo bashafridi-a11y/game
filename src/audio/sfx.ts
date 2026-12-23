@@ -229,6 +229,13 @@ export class SfxDirector {
           this.out.emit(job.task === 'build' ? 'hammer' : gatherSound(job.resKind), cx, cy);
           this.nextWork.set(id, s.tick + 18 + Math.floor(this.rand() * 14));
         } else this.nextWork.set(id, due);
+      } else if (s.c.mend[id]?.since >= 0 && !s.c.mend[id].broke) {
+        // The workshop's crew hammering at a damaged machine.
+        const due = this.nextWork.get(id) ?? s.tick;
+        if (s.tick >= due) {
+          this.out.emit('hammer', cx, cy);
+          this.nextWork.set(id, s.tick + 14 + Math.floor(this.rand() * 16));
+        }
       } else this.nextWork.delete(id);
 
       // Engines and hooves while moving.

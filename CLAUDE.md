@@ -141,6 +141,9 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   - AI: puts yards by distant work, one stable, workshop and academy, holds cavalry and siege to a share of the army, and studies from spare stock (Easy skips academy and studies).
   - Campaign: `armsYards` in `systems/mission.ts` gives sides that open with a barracks their stables and workshop too.
   - Looks: `render3d/works3d.ts` (one design per era on the town kit; horses, engines and vehicles in the yard are loaded models listed as `Prop`s).
+- **Repair workshop** (`repairshop`, Iron Age on, Military page; `systems/mend.ts`): the `mend` command (right-click with the wrench cursor, or the Repair button, `]`) sends damaged machines there. `motorised(kind, era)` in `types.ts` says what counts: siege engines, vehicles and motor cavalry; never people, horses, aircraft or ships.
+  - `state.c.mend[id]` = shop, `since` (-1 on the way or waiting), `broke` when its owner cannot pay. `MEND`: 4 at a time, 5 % of full health a second (study `overhaul` speeds it up), a full repair costs 35 % of the unit's price. Under repair a unit shoots but never drives off; any other order ends it (`clearOrders`). Repaired machines go to the workshop's rally point if it has one.
+  - AI: one workshop once it owns two machines; worn machines at home go in when no enemy is near and stay out of waves meanwhile.
 - **Reconnaissance** (Modern Era on; `systems/recon.ts`): `satstation` (3x3, Military page) sees 13 tiles, builds `drone` and lines up satellite scans.
   - `drone`: unarmed, `flying`, role `air`, no veterancy; only `antiAir` attackers reach it. `state.c.survey[id]` marks one on patrol (`survey` command, Patrol button, default P; new drones without a rally point start on it). `nextLeg` picks unexplored land first, then land out of sight, on flights that miss the anti-air buildings its side has found. Any other order ends the patrol (`clearOrders`).
   - Scans: queue item `'scan'` (`SCAN` in `types.ts`) charges `production.ready`; the `scan` command spends one and adds to `state.scans`, which `revealAll` lights until `until`. The enemy is not told. Aimed with the strike key (L) and the plain arrow; rings in `render/scans.ts`.
@@ -305,3 +308,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 23. ✅ Submarines, destroyers, aircraft carriers and missile ships (`engine/depth.ts`, `systems/missiles.ts`, `render3d/shipsFleet.ts`).
 24. ✅ Rocket and missile launchers on trucks, on the ground and on towers (`systems/missiles.ts`, `render3d/launchers3d.ts`).
 25. ✅ Nations of history (Romans, Chinese, Persians, Saracens, Ottomans), arms and dress per nation, signature war engines and liveries (`entities/nations.ts`, `render3d/nations3d.ts`, `render3d/engines3d.ts`).
+26. ✅ Repair workshop for damaged siege engines and vehicles (`systems/mend.ts`, `render3d/works3d.ts`).

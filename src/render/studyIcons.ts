@@ -99,6 +99,14 @@ const DRAW: Record<StudyId, (g: G) => void> = {
     ball(g, 8.4, 12.7, 0.6, IRON);
     for (const x of [4.6, 12, 19.4]) ball(g, x, x === 12 ? 8 : 5, 1.2, CLAY);
   },
+  overhaul: (g) => {
+    drawTool(g, 'wrench');
+    corner(g, () => {
+      ball(g, 12, 12, 9, IRON);
+      ball(g, 12, 12, 5.6, BRASS);
+      stroke(g, 'M12 3.4L12 20.6M3.4 12L20.6 12M6 6L18 18M18 6L6 18', 1.2, '#4a5258');
+    });
+  },
   masonry: (g) => {
     for (const [x, y, w] of [[3, 15.6, 8.6], [12, 15.6, 9], [6, 10.4, 8.4], [14.8, 10.4, 6.2], [3, 10.4, 2.6], [9.4, 5.2, 8]]) shape(g, `M${x} ${y}h${w}v4.8h${-w}Z`, STONE, [x, y], [x + w, y + 5], 0.35);
   },
