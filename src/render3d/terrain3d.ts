@@ -137,7 +137,14 @@ export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land
     return out;
   };
   const wet = (t: number) => t === Terrain.Water || t === Terrain.Bridge;
-  const water = field((i) => (wet(m.terrain[i]) ? 1 : m.terrain[i] === Terrain.Ford ? 0.95 : m.terrain[i] === Terrain.Shore ? 0.45 : 0));
+  // Bridges land on firm ground: the bank stands dry for two tiles past either end.
+  const landing = (i: number) => {
+    const x = i % w;
+    const y = Math.floor(i / w);
+    for (let d = -2; d <= 2; d++) if ((x + d >= 0 && x + d < w && m.terrain[i + d] === Terrain.Bridge) || (y + d >= 0 && y + d < h && m.terrain[i + d * w] === Terrain.Bridge)) return true;
+    return false;
+  };
+  const water = field((i) => (wet(m.terrain[i]) ? 1 : m.terrain[i] === Terrain.Ford ? 0.95 : landing(i) ? -0.35 : m.terrain[i] === Terrain.Shore ? 0.45 : 0));
   const deep = field((i) => (wet(m.terrain[i]) ? 1 : 0));
   const forest = field((i) => (m.resource[i] === ResourceKind.Tree ? 1 : 0));
   const rock = field((i) => (m.resource[i] === ResourceKind.Gold || m.resource[i] === ResourceKind.Stone || m.terrain[i] === Terrain.Ford ? 1 : 0));

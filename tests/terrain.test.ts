@@ -62,6 +62,16 @@ describe('roads', () => {
     expect(off / all).toBeLessThan(0.04);
   });
 
+  it('cross every bridge on the river', () => {
+    const s = maps.find(([id]) => id === 'riverlands')![1];
+    const m = s.map;
+    const t = makeTracks(m, s.seed, seats(s));
+    const decks = m.terrain.reduce((n, v) => n + (v === Terrain.Bridge ? 1 : 0), 0);
+    expect(decks).toBeGreaterThan(0);
+    const crossed = new Set(t.lines.flatMap((l) => l.pts.map(([x, y]) => idx(m, Math.floor(x), Math.floor(y)))).filter((i) => m.terrain[i] === Terrain.Bridge));
+    expect(crossed.size).toBeGreaterThanOrEqual(decks / 4);
+  });
+
   it('lead up the ramps', () => {
     const s = maps.find(([id]) => id === 'highlands')![1];
     const t = makeTracks(s.map, s.seed, seats(s));

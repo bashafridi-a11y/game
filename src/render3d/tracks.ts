@@ -166,6 +166,21 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
     const over = join && join.length < 16 ? join : (route(m, ahead, [foot], (i) => beyond(i) && steps(m, i, foot) >= 5) ?? route(m, ahead, [foot], beyond));
     lay(over ? [...path, ...over.slice(1)] : path, TRACK, over !== join);
   }
+  // Over every bridge the roads so far have missed.
+  for (const g of groups(m, (i) => m.terrain[i] === Terrain.Bridge)) {
+    if (g.some((i) => onRoad[i])) continue;
+    const span = new Set(g);
+    const path = route(m, cost, roads(), (i) => span.has(i));
+    if (!path) continue;
+    const foot = path[path.length - 1];
+    const long = Math.max(...g.map((i) => steps(m, i, foot)));
+    const seen = new Set(path);
+    // Straight across the deck and off the far end, not back the way it came.
+    const deck = cost.map((c, i) => (span.has(i) || (!seen.has(i) && steps(m, i, foot) > long * 0.8) ? c : Infinity));
+    const join = route(m, deck, [foot], (i) => !span.has(i) && onRoad[i] === 1);
+    const over = join && join.length < long + 14 ? join : route(m, deck, [foot], (i) => !span.has(i) && steps(m, i, foot) >= long + 3);
+    if (over) lay([...path, ...over.slice(1)], TRACK, over !== join);
+  }
   // Out to the mines.
   for (const g of groups(m, (i) => m.resource[i] === ResourceKind.Gold || m.resource[i] === ResourceKind.Stone)) {
     const edge = new Set<number>();
