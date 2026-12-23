@@ -246,7 +246,7 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `fort3d.ts`: procedural walls, gates and towers per era (palisade → stone → concrete → force wall),
   joined to neighbours by an 8-way mask, re-skinned with `realSurface`; also wooden bridges.
 - `trees.ts`/`scatter.ts` pick trees and clutter by biome: palms and cacti in desert, snowy pines in the north, dense undergrowth in jungle.
-- Lighting: AgX tone mapping, image-based light from `textures/sky/day.hdr` (Poly Haven), one sun
+- Lighting: ACES tone mapping, image-based light from `textures/sky/day.hdr` (Poly Haven), one sun (`SUN`: from the left, toward the viewer, so the +Z walls are lit and the +X walls shaded)
   with shadows whose frustum follows the view.
 - Shader warm-up (`warmUp` in `world3d.ts`): every building and unit look of this era and the next is compiled a few frames apart. Compile with the composer's buffer bound as render target; shaders compiled for the screen are not reused there.
 - Post-processing (`world3d.ts`): GTAO ambient occlusion, bloom, colour grade (haze, S-curve,
