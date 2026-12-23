@@ -60,6 +60,7 @@ import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawCrewBadges, type CrewBadge } from '../render/crew';
+import { drawGuardMarks, type GuardMark } from '../render/guard';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
@@ -98,6 +99,7 @@ type OverlayState = {
   marker: { x: number; y: number; age: number } | null;
   rally?: RallyFlag[];
   scans?: ScanMark[];
+  guards?: GuardMark[];
   attacks?: { lines: AttackLines[]; age: number };
   ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; line?: Array<[number, number, boolean]> } | null;
 };
@@ -145,7 +147,7 @@ interface Heed {
 }
 const HEED_MS = 180;
 /** Colours of the click marker and the target's ring, by what was ordered. */
-const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', rally: '#7dc8ff' };
+const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', guard: '#7dc8ff', rally: '#7dc8ff' };
 
 interface Dying {
   obj: Group;
@@ -418,12 +420,12 @@ export class Renderer3D {
     if (!color) return;
     let target = 0;
     let at: { x: number; y: number } | null = null;
-    if (cmd.type === 'attack' || cmd.type === 'help' || cmd.type === 'garrison') {
+    if (cmd.type === 'attack' || cmd.type === 'help' || cmd.type === 'garrison' || (cmd.type === 'guard' && cmd.target)) {
       target = cmd.target;
       const p = s.c.position[target];
       const half = KINDS[s.c.kind[target]]?.isBuilding ? KINDS[s.c.kind[target]].size / 2 : 0;
       if (p) at = { x: p.x + half, y: p.y + half };
-    } else if (cmd.type === 'move' || cmd.type === 'attackMove') at = { x: cmd.x, y: cmd.y };
+    } else if (cmd.type === 'move' || cmd.type === 'attackMove' || cmd.type === 'guard') at = { x: cmd.x, y: cmd.y };
     else if (cmd.type === 'gather') at = { x: cmd.x + 0.5, y: cmd.y + 0.5 };
     this.order = { color, target, at: this.time };
     if (!at) return;
@@ -1299,6 +1301,7 @@ export class Renderer3D {
 
     drawCrewBadges(b, crews, left, top, cam.zoom);
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
+    if (overlay.guards?.length) drawGuardMarks(b, overlay.guards, left, top, cam.zoom, this.time, (x, y, alt) => (groundY(m, x, y) + alt) * HEIGHT_PX);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.scans?.length) drawScans(b, overlay.scans, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
 

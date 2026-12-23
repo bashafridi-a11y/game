@@ -233,6 +233,18 @@ export interface AiState {
   nextAirRaid: number;
 }
 
+/** A standing guard order (see systems/guard.ts). */
+export interface Guard {
+  /** Building or unit being guarded, 0 for a spot on the ground. */
+  target: EntityId;
+  /** Centre of what is guarded (kept up to date while it lives). */
+  x: number;
+  y: number;
+  /** This unit's post, as an offset from that centre. */
+  dx: number;
+  dy: number;
+}
+
 export interface Components {
   kind: Record<EntityId, EntityKind>;
   owner: Record<EntityId, number>;
@@ -259,6 +271,8 @@ export interface Components {
   flight: Record<EntityId, Flight>;
   /** Recon drone patrolling by itself -> the spot it is flying to (see systems/recon.ts). */
   survey: Record<EntityId, Position>;
+  /** Unit -> the place, building or unit it was told to guard. */
+  guard: Record<EntityId, Guard>;
 }
 
 /** A satellite looking down on a spot until `until`. */
@@ -465,7 +479,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

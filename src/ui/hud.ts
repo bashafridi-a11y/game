@@ -23,6 +23,8 @@ import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } fro
 import { portrait } from './portrait';
 import { ICONS } from './icons';
 import { idleWorkers, workerJob } from './workers';
+import { guardLine } from './guard';
+import { canGuard } from '../systems/guard';
 import { modalOpen } from './modal';
 import { isTyping } from './input';
 import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey } from './settings';
@@ -163,6 +165,8 @@ export class Hud {
   private page: 'main' | 'military' | 'defences' = 'main';
   /** Starts attack-move targeting (wired by main). */
   onAttackMove: (() => void) | null = null;
+  /** Starts guard targeting (wired by main). */
+  onGuard: (() => void) | null = null;
   /** Unit panel filter: keep only (or with remove, drop) one kind from the selection. */
   onFilter: ((kind: string, remove: boolean) => void) | null = null;
   /** Selects the next idle worker and jumps to it. */
@@ -269,7 +273,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.survey[id] ? 1 : 0}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -480,6 +484,15 @@ export class Hud {
     }
     if (own.some((id) => s.c.combat[id] && kindDef(s.c.kind[id], pl.faction).speed > 0 && !s.c.worker[id]))
       out.push({ key: keyOf('attackMove'), tag: 'attackMove', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
+    const guards = own.filter((id) => canGuard(s, id));
+    if (guards.length) {
+      const on = guards.every((id) => s.c.guard[id]);
+      out.push({
+        key: keyOf('guard'), tag: 'guard', label: on ? 'Guarding ✓' : 'Guard', enabled: true,
+        hint: 'Then click what to protect: the ground, one of your buildings, or one of your units (a cannon, a tank, a ship, a hero). Guards fight off attackers, go back to their posts, and follow a unit that moves.',
+        run: () => this.onGuard?.(),
+      });
+    }
     if (own.filter((id) => KINDS[s.c.kind[id]].speed > 0 && !s.c.worker[id]).length > 1) {
       const on = settings().formation;
       out.push({
@@ -688,6 +701,8 @@ export class Hud {
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));
       const job = workerJob(s, id);
       if (job) this.status.append(el('div', 'status-stats', job));
+      const watch = guardLine(s, id);
+      if (watch) this.status.append(el('div', 'status-stats', watch));
       const cap = def.garrison ?? 0;
       if (cap && s.c.construction[id] === undefined) {
         const n = garrisonOf(s, id).length;

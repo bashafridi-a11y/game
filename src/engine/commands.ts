@@ -22,6 +22,8 @@ export type Command =
   | { type: 'scan'; player: number; ids: EntityId[]; x: number; y: number }
   /** Recon drones patrol by themselves, looking at whatever nobody has seen lately. */
   | { type: 'survey'; player: number; ids: EntityId[] }
+  /** Stand guard over an own building or unit (`target`), or over the spot (x, y) when target is 0. */
+  | { type: 'guard'; player: number; ids: EntityId[]; target: EntityId; x: number; y: number }
   /** Lay a line of wall (or other 1-tile fortification) sites from (x0, y0) to (x1, y1). */
   | { type: 'buildLine'; player: number; ids: EntityId[]; kind: EntityKind; x0: number; y0: number; x1: number; y1: number }
   /** Soldiers on foot dig in where they stand (`on`), or pack up again. */

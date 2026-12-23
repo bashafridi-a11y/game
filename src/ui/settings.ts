@@ -7,7 +7,7 @@ export type Scheme = 'classic' | 'alternate' | 'trackpad';
 
 export type KeyAction =
   | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'slot6' | 'slot7' | 'slot8' | 'slot9' | 'slot10' | 'slot11' | 'slot12'
-  | 'attackMove' | 'stop' | 'cancel' | 'strike' | 'survey' | 'upgrades' | 'shelter' | 'dig' | 'alarm'
+  | 'attackMove' | 'guard' | 'stop' | 'cancel' | 'strike' | 'survey' | 'upgrades' | 'shelter' | 'dig' | 'alarm'
   | 'panUp' | 'panDown' | 'panLeft' | 'panRight' | 'zoomIn' | 'zoomOut'
   | 'idleWorker' | 'allArmy' | 'formation'
   | 'help' | 'menu' | 'mute';
@@ -43,6 +43,7 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
   ['slot11', 'Command button 11'],
   ['slot12', 'Command button 12'],
   ['attackMove', 'Attack-move'],
+  ['guard', 'Guard a place, building or unit'],
   ['stop', 'Stop'],
   ['cancel', 'Cancel last queued'],
   ['strike', 'Launch strike / satellite scan'],
@@ -67,7 +68,7 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
 
 export const DEFAULT_KEYS: Record<KeyAction, string> = {
   slot1: 'q', slot2: 'e', slot3: 'r', slot4: 't', slot5: 'g', slot6: 'z', slot7: 'c', slot8: 'v', slot9: 'n', slot10: 'm', slot11: 'y', slot12: 'i',
-  attackMove: 'f', stop: 'h', cancel: 'x', strike: 'l', survey: 'p', upgrades: 'b', shelter: 'u', dig: ';', alarm: 'o',
+  attackMove: 'f', guard: '/', stop: 'h', cancel: 'x', strike: 'l', survey: 'p', upgrades: 'b', shelter: 'u', dig: ';', alarm: 'o',
   panUp: 'w', panDown: 's', panLeft: 'a', panRight: 'd', zoomIn: '=', zoomOut: '-',
   idleWorker: '.', allArmy: ',', formation: 'k',
   help: 'f1', menu: 'f10', mute: 'j',

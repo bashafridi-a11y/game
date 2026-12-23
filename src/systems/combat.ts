@@ -12,6 +12,7 @@ import { orderPath, passFor } from './movement';
 import { ahead } from './flight';
 import { throughCover } from './digin';
 import { moraleOnDeath, shake } from './morale';
+import { GUARD_LEASH, GUARD_RADIUS, follow, fromWard, keepPost } from './guard';
 import { MORALE } from '../entities/upgrades';
 
 /** Units are discs of this radius when measuring melee reach. */
@@ -252,10 +253,15 @@ function worth(s: GameState, id: EntityId): number {
   return d.isBuilding ? 1 : s.c.kind[id] === 'worker' ? 0.5 : d.pop;
 }
 
-/** Closest enemy within `radius` (edge distance). Units are preferred over buildings. */
 /** How far (tiles) idle soldiers come to defend a building of their own. */
 const DEFEND_RADIUS = 10;
 
+/** May a guard take on this foe: is it within `limit` of what is guarded, or in reach from where the guard stands? */
+function guardMay(s: GameState, id: EntityId, foe: EntityId, limit: number): boolean {
+  return fromWard(s, id, foe) <= limit || gap(s, id, foe) <= rangeFor(s, id);
+}
+
+/** Closest enemy within `radius` (edge distance). Units are preferred over buildings. */
 function scan(s: GameState, id: EntityId, radius: number): EntityId {
   let best = 0;
   let bestScore = Infinity;
@@ -263,10 +269,13 @@ function scan(s: GameState, id: EntityId, radius: number): EntityId {
   const near = KINDS[s.c.kind[id]].minRange ?? 0;
   // Fighters and flak vehicles go for aircraft first.
   const hunter = (defOf(s, id).bonus?.air ?? 0) >= 2;
+  const guard = s.c.guard[id];
   for (const other of s.entities) {
     if (!isEnemy(s, id, other) || !canHit(s, id, other)) continue;
     const d = gap(s, id, other);
     if (d > radius || d < near) continue;
+    // Guards leave alone whatever is no danger to what they protect.
+    if (guard && ((KINDS[s.c.kind[other]].isBuilding && !KINDS[s.c.kind[other]].attack) || !guardMay(s, id, other, GUARD_RADIUS))) continue;
     // Across the water's edge: only if this unit can get within range.
     if ((naval || KINDS[s.c.kind[other]].naval) && d > rangeFor(s, id) && !inStrikingDistance(s, id, other, rangeFor(s, id))) continue;
     const def = KINDS[s.c.kind[other]];
@@ -352,7 +361,7 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
   // Retaliate if idle (and not a worker busy with a job).
   const cb = s.c.combat[target];
   const w = s.c.worker[target];
-  if (cb && !cb.target && !cb.passive && canHit(s, target, attacker) && (!w || w.task === 'idle') && KINDS[s.c.kind[target]].speed > 0) {
+  if (cb && !cb.target && !cb.passive && canHit(s, target, attacker) && (!w || w.task === 'idle') && KINDS[s.c.kind[target]].speed > 0 && (!s.c.guard[target] || guardMay(s, target, attacker, GUARD_LEASH))) {
     cb.target = attacker;
     cb.forced = false;
   }
@@ -365,6 +374,11 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
     for (const ally of s.entities) {
       const ac = s.c.combat[ally];
       if (!ac || ac.target || ac.passive || s.c.inside[ally] !== undefined || s.c.owner[ally] !== s.c.owner[target] || s.c.worker[ally] || KINDS[s.c.kind[ally]].speed <= 0) continue;
+      // Guards answer for their charge, wherever they are just now, and don't leave it for anyone else.
+      if (s.c.guard[ally]) {
+        if (canHit(s, ally, attacker) && guardMay(s, ally, attacker, GUARD_LEASH)) ac.target = attacker;
+        continue;
+      }
       const ap = s.c.position[ally];
       const sight = KINDS[s.c.kind[ally]].sight;
       const reach = home && !s.c.mover[ally] ? Math.max(sight, DEFEND_RADIUS) : sight;
@@ -379,6 +393,7 @@ export function combatSystem(s: GameState): void {
     if (!alive(s, id) || s.c.inside[id] !== undefined) continue;
     const cb = s.c.combat[id];
     const def = defOf(s, id);
+    follow(s, id);
     // Regeneration (heroes, berserkers, Storied veterans).
     const vetRegen = RANKS[s.c.vet[id]?.rank ?? 0].regen;
     if ((def.regen || vetRegen) && s.c.construction[id] === undefined) {
@@ -393,7 +408,8 @@ export function combatSystem(s: GameState): void {
     }
     if (!cb) continue;
     if (def.heal) {
-      healer(s, id, def.heal * studyMul(s.players[s.c.owner[id]], 'medicine'), def.attack!.range, def.sight);
+      const busy = healer(s, id, def.heal * studyMul(s.players[s.c.owner[id]], 'medicine'), def.attack!.range, def.sight);
+      if (!busy && s.c.guard[id]) keepPost(s, id);
       continue;
     }
     const reach = rangeFor(s, id);
@@ -411,12 +427,14 @@ export function combatSystem(s: GameState): void {
     const busyWorker = w && w.task !== 'idle';
     // Look for trouble.
     if (!cb.target && !cb.passive && !busyWorker && (s.tick + id) % SCAN_EVERY === 0) {
-      const idleOrAm = !s.c.mover[id] || cb.amX >= 0;
+      const guard = s.c.guard[id];
+      const idleOrAm = !s.c.mover[id] || cb.amX >= 0 || !!guard;
       if (!mobile) cb.target = scan(s, id, reach);
-      else if (idleOrAm && !w) cb.target = scan(s, id, def.sight);
+      else if (idleOrAm && !w) cb.target = scan(s, id, guard ? Math.max(def.sight, GUARD_RADIUS * 2) : def.sight);
       else if (w && !s.c.mover[id]) cb.target = scan(s, id, 1.2); // workers only defend themselves up close
     }
     if (!cb.target) {
+      if (s.c.guard[id]) keepPost(s, id);
       // Resume attack-move.
       if (cb.amX >= 0 && mobile && !s.c.mover[id]) {
         const p = s.c.position[id];
@@ -455,8 +473,9 @@ export function combatSystem(s: GameState): void {
       cb.forced = false;
       continue;
     }
-    const leash = cb.forced ? 1e9 : def.sight * 2;
-    if (d > leash) {
+    const guarding = !cb.forced && !!s.c.guard[id];
+    const leash = cb.forced || guarding ? 1e9 : def.sight * 2;
+    if (d > leash || (guarding && fromWard(s, id, target) > GUARD_LEASH)) {
       cb.target = 0;
       delete s.c.mover[id];
       continue;
@@ -479,8 +498,8 @@ export function combatSystem(s: GameState): void {
   }
 }
 
-/** Healers walk to the most hurt ally nearby and mend them. */
-function healer(s: GameState, id: EntityId, rate: number, range: number, sight: number): void {
+/** Healers walk to the most hurt ally nearby and mend them. Returns whether there is anyone to look after. */
+function healer(s: GameState, id: EntityId, rate: number, range: number, sight: number): boolean {
   const p = s.c.position[id];
   const owner = s.players[s.c.owner[id]];
   let best = 0;
@@ -491,14 +510,14 @@ function healer(s: GameState, id: EntityId, rate: number, range: number, sight: 
     if (need <= 0.5) continue;
     const o = s.c.position[other];
     const d = Math.hypot(o.x - p.x, o.y - p.y);
-    if (d > sight) continue;
+    if (d > sight || (s.c.guard[id] && d > range && fromWard(s, id, other) > GUARD_RADIUS)) continue;
     const score = need - d * 2;
     if (!best || score > bestNeed) {
       best = other;
       bestNeed = score;
     }
   }
-  if (!best) return;
+  if (!best) return false;
   if (moveReady(s, id, 'triage')) {
     useMove(s, id, 'triage');
     for (const ally of s.entities) {
@@ -529,6 +548,7 @@ function healer(s: GameState, id: EntityId, rate: number, range: number, sight: 
   } else if (!s.c.mover[id]) {
     orderPath(s, id, { x0: Math.floor(o.x), y0: Math.floor(o.y), x1: Math.floor(o.x) + 1, y1: Math.floor(o.y) + 1, adjacent: true });
   }
+  return true;
 }
 
 /** Superweapon impacts: heavy damage in a radius, friend and foe alike. */
