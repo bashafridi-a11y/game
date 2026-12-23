@@ -21,6 +21,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PATTERNS, type Livery } from './nations3d';
 import { pbrTex } from './pbr';
 import { shadeOf, type Shade } from './craftShade';
 
@@ -39,7 +40,7 @@ export type V = [number, number, number];
 export type Station = [number, number, number, number, number];
 
 /** How the shader finishes a surface. */
-const PLAIN = 0, PANEL = 1, CLOTH = 2, WOOD = 3, BARE = 4, CAMO = 5, DIGI = 6;
+const PLAIN = 0, PANEL = 1, CLOTH = 2, WOOD = 3, BARE = 4, CAMO = 5, DIGI = 6, SAIL = 7, NAVY = 8;
 interface Finish {
   color: string;
   rough: number;
@@ -68,6 +69,8 @@ const FINISHES = {
   gunmetal: { color: '#3b3f43', rough: 0.4, metal: 0.7, kind: BARE },
   iron: { color: '#46433f', rough: 0.6, metal: 0.6, kind: BARE },
   bronze: { color: '#6e5a40', rough: 0.42, metal: 0.85, kind: BARE },
+  gold: { color: '#e2b24a', rough: 0.24, metal: 0.8, kind: BARE },
+  mirror: { color: '#e6eef2', rough: 0.1, metal: 0.75, kind: PLAIN },
   brass: { color: '#b98d43', rough: 0.35, metal: 0.8, kind: BARE },
   heat: { color: '#5a4a42', rough: 0.45, metal: 0.75, kind: BARE },
   wood: { color: '#9a8468', rough: 0.8, metal: 0, kind: WOOD },
@@ -76,7 +79,7 @@ const FINISHES = {
   leather: { color: '#5c3b24', rough: 0.75, metal: 0, kind: CLOTH },
   stone: { color: '#96917f', rough: 0.95, metal: 0, kind: CLOTH },
   // Ships (shipKit.ts).
-  sail: { color: '#ddd1b0', rough: 0.92, metal: 0, kind: CLOTH },
+  sail: { color: '#ddd1b0', rough: 0.92, metal: 0, kind: SAIL },
   tar: { color: '#33271e', rough: 0.8, metal: 0, kind: WOOD },
   deckWood: { color: '#b99c74', rough: 0.85, metal: 0, kind: WOOD },
   skin: { color: '#b98360', rough: 0.7, metal: 0, kind: PLAIN },
@@ -87,8 +90,8 @@ const FINISHES = {
   cream: { color: '#ddd5bf', rough: 0.6, metal: 0.03, kind: PANEL },
   antifoul: { color: '#7c3326', rough: 0.75, metal: 0.05, kind: PANEL },
   deckGrey: { color: '#5d6569', rough: 0.85, metal: 0.05, kind: PANEL },
-  hullGrey: { color: '#69757d', rough: 0.55, metal: 0.25, kind: PANEL },
-  navy: { color: '#aab4b9', rough: 0.55, metal: 0.2, kind: PANEL },
+  hullGrey: { color: '#69757d', rough: 0.55, metal: 0.25, kind: NAVY },
+  navy: { color: '#aab4b9', rough: 0.55, metal: 0.2, kind: NAVY },
   netOrange: { color: '#b0602e', rough: 0.95, metal: 0, kind: CLOTH },
   dark: { color: '#15171a', rough: 0.7, metal: 0.2, kind: PLAIN },
   tyre: { color: '#232221', rough: 0.95, metal: 0, kind: PLAIN },
@@ -98,6 +101,7 @@ const FINISHES = {
   yellow: { color: '#c79a2c', rough: 0.6, metal: 0.05, kind: PLAIN },
   lamp: { color: '#ffe9b0', rough: 0.3, metal: 0, kind: PLAIN, glow: 0.7 },
   burn: { color: '#ff8a3a', rough: 0.6, metal: 0, kind: PLAIN, glow: 1.5 },
+  sunglow: { color: '#ffd873', rough: 0.4, metal: 0, kind: PLAIN, glow: 1.2 },
   glow: { color: '#5fd0ff', rough: 0.4, metal: 0, kind: PLAIN, glow: 1.7 },
   owner: { color: '#ffffff', rough: 0.55, metal: 0.1, kind: PANEL, owner: true },
   ownerCloth: { color: '#ffffff', rough: 0.9, metal: 0, kind: CLOTH, owner: true },
@@ -112,7 +116,8 @@ varying vec2 vGrain;`;
 const FRAG = `varying vec4 vSurf;
 varying vec3 vAt, vFace, vTone;
 varying vec2 vGrain;
-uniform vec3 uOwner;
+uniform vec3 uOwner, uCoat, uMark;
+uniform int uPattern;
 uniform sampler2D tWood;
 uniform sampler3D tShade;
 uniform vec3 uShadeMin, uShadeSize;
@@ -132,6 +137,21 @@ float cn(vec3 p) {
              mix(mix(ch(i + vec3(0, 0, 1)), ch(i + vec3(1, 0, 1)), f.x), mix(ch(i + vec3(0, 1, 1)), ch(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
 
+/** The nation's pattern (order of PATTERNS in nations3d.ts), 0 or 1 at a point of a surface measured in metres. */
+const FRAG_PATTERN = `
+float mark(vec2 p) {
+  vec2 c = floor(p), f = fract(p) - 0.5;
+  if (uPattern == 1) return step(0.68, fract(p.y * 0.42 - abs(fract(p.x * 0.5) - 0.5) * 0.7));
+  if (uPattern == 2) { f = fract(p * 0.75 + vec2(0.5 * mod(floor(p.y * 0.75), 2.0), 0.0)) - 0.5; float a = atan(f.y, f.x), r = length(f); return step(r, 0.46) * step(0.0, sin(r * 26.0 - a)); }
+  if (uPattern == 3) { p *= 1.5; p.x += 0.5 * mod(floor(p.y), 2.0); f = fract(p) - vec2(0.5, 0.0); float r = length(f); return step(0.42, r) * step(r, 0.56); }
+  if (uPattern == 4) { f = abs(fract(p * 0.8) - 0.5); float s = min(max(f.x, f.y), (f.x + f.y) * 0.7071); return step(s, 0.24) * step(0.13, s); }
+  if (uPattern == 5) return step(0.66, fract(p.y * 0.7 + 0.14 * sin(p.x * 4.4)));
+  if (uPattern == 6) return step(fract(p.y * 0.5), 0.2 + 0.36 * abs(fract(p.x * 1.1 + 0.2 * sin(p.y * 3.0)) - 0.5) * 2.0);
+  if (uPattern == 7) return step(fract(p.y * 0.55), 0.3 + 0.12 * sin(p.x * 3.6));
+  if (uPattern == 8) { f = fract(p * 0.7) - 0.5; float r = length(f); return step(r, 0.14) + step(0.2, r) * step(r, 0.44) * step(0.35, sin(atan(f.y, f.x) * 8.0)); }
+  return step(0.6, fract(p.y * 0.38)) * step(0.06, abs(fract(p.y * 0.38) - 0.8));
+}`;
+
 /** Runs in place of the plain base colour. */
 const FRAG_COLOR = `{
   vec3 n = normalize(vFace) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -149,13 +169,20 @@ const FRAG_COLOR = `{
   // Outer edges stand in less than half-full space: that is where paint wears through.
   float ridge = smoothstep(0.34, 0.16, filled(vAt).r) * step(0.001, uCell);
   float chip = cn(vAt * 9.0) * 0.6 + cn(vAt * 23.0) * 0.4;
-  if (kind == ${PANEL} || kind == ${CAMO} || kind == ${DIGI}) {
-    if (kind == ${CAMO}) {
+  if (kind == ${PANEL} || kind == ${CAMO} || kind == ${DIGI} || kind == ${NAVY}) {
+    vec3 fa = abs(n);
+    vec2 fq = fa.z > max(fa.x, fa.y) ? vAt.xy : fa.y > fa.x ? vAt.xz : vAt.zy;
+    if (uPattern > 0 && kind == ${NAVY}) col = mix(col, uCoat * (dot(col, vec3(0.33)) + 0.35), 0.4);
+    else if (uPattern > 0 && kind != ${PANEL}) {
+      // A nation's own coat of paint, with its pattern in the second colour.
+      col = mix(col, uCoat, 0.82);
+      col = mix(col, uMark, mark(fq) * 0.62 * smoothstep(-0.5, 0.0, n.y));
+    } else if (kind == ${CAMO}) {
       // Soft-edged disruptive paint on everything that does not face the ground.
       float blot = cn(vAt * vec3(0.75, 0.55, 0.6) + 11.0) * 0.8 + cn(vAt * 2.1) * 0.2;
       col = mix(col, col * vec3(0.66, 0.6, 0.52), smoothstep(0.52, 0.56, blot) * smoothstep(-0.5, 0.0, n.y));
     }
-    if (kind == ${DIGI}) {
+    if (kind == ${DIGI} && uPattern == 0) {
       // Blocky two-tone pattern of the last era.
       vec3 cube = floor(vAt / 0.16) * 0.16;
       float blot = cn(cube * vec3(0.8, 0.9, 0.7) + 3.0) * 0.72 + cn(cube * 3.1 + 7.0) * 0.28;
@@ -191,7 +218,8 @@ const FRAG_COLOR = `{
     gRise -= worn * 0.004;
     gRough = clamp(gRough + (mottle - 0.5) * 0.22 + streak * 0.1, 0.1, 1.0);
     gMetal = mix(gMetal, 0.7, worn * 0.5);
-  } else if (kind == ${CLOTH}) {
+  } else if (kind == ${CLOTH} || kind == ${SAIL}) {
+    if (kind == ${SAIL} && uPattern > 0) col = mix(mix(col, uCoat, 0.45), uMark, mark(vAt.xy * 0.55) * 0.55);
     float weave = cn(vAt * 13.0);
     col *= (0.8 + 0.36 * mottle) * (0.88 + 0.24 * weave);
     gRise = weave * 0.012;
@@ -242,13 +270,16 @@ reflectedLight.directSpecular *= gOpen;`;
 
 const paints = new Map<string, MeshStandardMaterial>();
 /** The material of a craft in an owner's colour, with the volume that shades its corners. */
-export function craftPaint(owner = '#b0402f', shade: Shade | null = null): MeshStandardMaterial {
-  const key = `${owner}|${shade?.id ?? 0}`;
+export function craftPaint(owner = '#b0402f', shade: Shade | null = null, livery?: Livery): MeshStandardMaterial {
+  const key = `${owner}|${shade?.id ?? 0}|${livery?.pattern ?? ''}|${livery?.coat ?? ''}`;
   let m = paints.get(key);
   if (m) return m;
   m = new MeshStandardMaterial({ name: 'craft', side: DoubleSide });
   const uniforms = {
     uOwner: { value: new Color(owner).multiplyScalar(0.95) },
+    uCoat: { value: new Color(livery?.coat ?? '#ffffff') },
+    uMark: { value: new Color(livery?.mark ?? '#ffffff') },
+    uPattern: { value: livery ? PATTERNS.indexOf(livery.pattern) + 1 : 0 },
     tShade: { value: shade?.tex ?? (EMPTY ??= emptyVolume()) },
     uShadeMin: { value: shade?.min ?? new Vector3() },
     uShadeSize: { value: shade?.size ?? new Vector3(1, 1, 1) },
@@ -261,7 +292,7 @@ export function craftPaint(owner = '#b0402f', shade: Shade | null = null): MeshS
       .replace('#include <common>', `#include <common>\n${VERT}\nattribute vec3 aTone;\nattribute vec2 aGrain;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf;\nvTone = aTone;\nvGrain = aGrain;\nvAt = position;\nvFace = normal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAG}`)
+      .replace('#include <common>', `#include <common>\n${FRAG}\n${FRAG_PATTERN}`)
       .replace('#include <map_fragment>', FRAG_COLOR)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
@@ -307,10 +338,10 @@ export function inkWidth(tiles: number): void {
 }
 
 /** Paint every craft part under `root` in an owner's colour, keeping each part's own shading. */
-export function repaint(root: Object3D, owner: string): void {
+export function repaint(root: Object3D, owner: string, livery?: Livery): void {
   root.traverse((o) => {
     const mesh = o as Mesh;
-    if (mesh.isMesh && (mesh.material as MeshStandardMaterial).name === 'craft') mesh.material = craftPaint(owner, mesh.geometry.userData.shade as Shade | undefined);
+    if (mesh.isMesh && (mesh.material as MeshStandardMaterial).name === 'craft') mesh.material = craftPaint(owner, mesh.geometry.userData.shade as Shade | undefined, livery);
   });
 }
 

@@ -396,7 +396,8 @@ function emblemTexture(team: string): CanvasTexture {
 }
 
 /** Crest and plume on the helmet, emblem on the shield, for the rigged knights. */
-export function adornRider(inst: Object3D, team: string): void {
+/** `crest` false leaves off the plume, for riders who wear their nation's own headgear. */
+export function adornRider(inst: Object3D, team: string, crested = true): void {
   const m = M();
   const head: Object3D[] = [];
   const arm: Object3D[] = [];
@@ -427,12 +428,12 @@ export function adornRider(inst: Object3D, team: string): void {
       target.attach(o);
     }
   };
-  put(head, 'head');
+  if (crested) put(head, 'head');
   put(arm, 'forearm.L');
 }
 
 /** A rig bone by its Blender name: the loader strips dots, and the villager woman has a prefix. */
-function boneOf(inst: Object3D, name: string): Object3D | undefined {
+export function boneOf(inst: Object3D, name: string): Object3D | undefined {
   const n = name.replace('.', '');
   return inst.getObjectByName(n) ?? inst.getObjectByName(`woman_${n}`);
 }
