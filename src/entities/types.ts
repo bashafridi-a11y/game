@@ -8,7 +8,7 @@ import type { ResearchItem } from './upgrades';
  */
 export type EntityKind =
   | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
-  | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero'
+  | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'signature' | 'tank' | 'aircraft' | 'unique' | 'hero'
   | 'fisher' | 'warship' | 'siegeship' | 'transport' | 'submarine' | 'destroyer' | 'carrier' | 'missileship'
   | 'fighter' | 'bomber' | 'flaktrack' | 'flak'
   | 'satstation' | 'drone'
@@ -28,6 +28,13 @@ export interface AttackDef {
   /** Seconds between attacks. */
   cooldown: number;
 }
+
+/**
+ * A nation's own weapon (render/shots.ts draws it): heavy `bolt`s, `flame` jets, a `sunbeam` thrown by
+ * mirrors, a `greatshot` from a giant gun, burning `firepot`s, `bullet`s of an early handgun, the
+ * barrels of an `organ` gun together, or `rocket` arrows (with `salvo`).
+ */
+export type Fires = 'bolt' | 'flame' | 'sunbeam' | 'greatshot' | 'firepot' | 'bullet' | 'organ' | 'rocket';
 
 export interface KindDef {
   name: string;
@@ -91,6 +98,8 @@ export interface KindDef {
    * `attack.damage` is what one rocket does.
    */
   salvo?: { rockets: number[]; reach: number; gap: number };
+  /** What it shoots, when a nation's weapon differs from the common one of its kind and era. */
+  fires?: Fires;
   /** Can't hit anything closer than this (tiles). */
   minRange?: number;
   /** Firepower each sheltering soldier adds, as a share (default GARRISON_FIRE; workers count half). */
@@ -145,7 +154,7 @@ export const KINDS: Record<EntityKind, KindDef> = {
   quarry: { name: 'Quarry', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 60 }, buildTime: 20, trains: [], dropSite: true, accepts: ['stone', 'gold'], buildable: true },
   barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged', 'unique'], buildable: true },
   stable: { name: 'Stables', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 140 }, buildTime: 32, trains: ['cavalry'], buildable: true, minEra: 1 },
-  workshop: { name: 'Siege Workshop', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 160, stone: 40 }, buildTime: 35, trains: ['siege'], buildable: true, minEra: 2 },
+  workshop: { name: 'Siege Workshop', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 160, stone: 40 }, buildTime: 35, trains: ['siege', 'signature'], buildable: true, minEra: 2 },
   academy: { name: 'Academy', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 180, stone: 60 }, buildTime: 40, trains: [], buildable: true, minEra: 1 },
   factory: { name: 'Factory', size: 3, maxHp: 1600, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 250, stone: 150 }, buildTime: 45, trains: ['tank', 'flaktrack', 'salvotruck', 'missiletruck'], buildable: true, minEra: 5 },
   airfield: { name: 'Airfield', size: 3, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 6, speed: 0, cost: { wood: 250, gold: 150, stone: 100 }, buildTime: 50, trains: ['aircraft', 'fighter', 'bomber'], buildable: true, minEra: 5 },
@@ -176,6 +185,8 @@ export const KINDS: Record<EntityKind, KindDef> = {
   melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 }, role: 'infantry' },
   ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 5, range: 5, cooldown: 2 }, antiAir: true, role: 'archer' },
   siege: { name: 'Siege Engine', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 0.9, cost: { wood: 120, gold: 60 }, buildTime: 25, attack: { damage: 16, range: 6, cooldown: 4 }, vsBuildings: 3, minEra: 2, role: 'siege' },
+  // A nation's own war engine: its weapon and stats live in factions.ts, its names in arsenal.ts.
+  signature: { name: 'War Engine', size: 1, maxHp: 65, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 0.9, cost: { wood: 130, gold: 110 }, buildTime: 30, attack: { damage: 14, range: 6.5, cooldown: 4 }, vsBuildings: 1, minEra: 3, role: 'siege' },
   tank: { name: 'Tank', size: 1, maxHp: 120, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 1.3, cost: { wood: 100, gold: 150, stone: 50 }, buildTime: 30, attack: { damage: 16, range: 4, cooldown: 2.5 }, vsBuildings: 1.5, minEra: 5, role: 'vehicle' },
   // Ships sail on open water only (see isSailable in engine/map.ts).
   fisher: { name: 'Fishing Boat', size: 1, maxHp: 40, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.7, cost: { wood: 60 }, buildTime: 14, naval: true, role: 'civilian' },
@@ -219,10 +230,15 @@ export function unlocked(kind: EntityKind, era: number): boolean {
 /** Military kinds (for AI and HUD grouping). */
 /** Things on wheels or tracks: they turn slowly, raise dust and rumble. */
 export function isVehicle(kind: EntityKind): boolean {
-  return kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'salvotruck' || kind === 'missiletruck';
+  return kind === 'tank' || kind === 'siege' || kind === 'signature' || kind === 'flaktrack' || kind === 'salvotruck' || kind === 'missiletruck';
 }
 
-export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'tank', 'aircraft', 'flaktrack', 'salvotruck', 'missiletruck'];
+/** Slow engines from the siege workshop: no use for scouting and quick errands. */
+export function isSiege(kind: EntityKind): boolean {
+  return kind === 'siege' || kind === 'signature';
+}
+
+export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'signature', 'tank', 'aircraft', 'flaktrack', 'salvotruck', 'missiletruck'];
 /** Aeroplanes (the AI runs them as a separate wing, see systems/aiAir.ts). */
 export const WING_KINDS: EntityKind[] = ['fighter', 'bomber'];
 /** Fighting ships (the AI runs them as a separate fleet). */

@@ -1,7 +1,7 @@
-import { alive, type EntityId, type GameState, type Missile } from '../engine/state';
+import { alive, defOf, type EntityId, type GameState, type Missile } from '../engine/state';
 import { damageFor, levelOf, unitEra } from '../engine/stats';
 import { giveAway, underwater } from '../engine/depth';
-import { KINDS, type KindDef } from '../entities/types';
+import { KINDS, kindDef, type KindDef } from '../entities/types';
 import { SPLASH, besides, damage, garrisonBoost, powerAgainst } from './combat';
 
 /**
@@ -41,7 +41,7 @@ const ROCKET_SPEED = 11;
  */
 export function salvo(s: GameState, id: EntityId, target: EntityId): void {
   const kind = s.c.kind[id];
-  const def = KINDS[kind];
+  const def = defOf(s, id);
   const spec = def.salvo!;
   const [x0, y0] = centre(s, id);
   const pl = s.players[s.c.owner[id]];
@@ -55,6 +55,14 @@ export function salvo(s: GameState, id: EntityId, target: EntityId): void {
     const start = s.tick + k * spec.gap;
     s.missiles.push({ player: pl.id, from: id, kind, era, target: t, x0, y0, x, y, start, impact: start + Math.max(MIN_TICKS, Math.round((Math.hypot(x - x0, y - y0) / ROCKET_SPEED) * 20)), power, blast: 0 });
   }
+}
+
+/** The stats of whatever fired it (its nation may have its own). */
+const makerOf = (s: GameState, m: Missile): KindDef => kindDef(m.kind, s.players[m.player].faction);
+
+/** Is this one small rocket of a salvo, rather than a big missile or a torpedo? */
+export function isSalvo(m: Missile): boolean {
+  return !KINDS[m.kind].missile;
 }
 
 /** Does the blast of a missile reach `id` at all? */
@@ -71,7 +79,7 @@ function seek(s: GameState, m: Missile, reach: number): EntityId {
   for (const id of s.entities) {
     if (s.c.owner[id] === m.player || s.c.inside[id] !== undefined || s.c.health[id] === undefined || underwater(s, id)) continue;
     const d = KINDS[s.c.kind[id]];
-    if (d.fortification || (d.flying && !KINDS[m.kind].antiAir)) continue;
+    if (d.fortification || (d.flying && !makerOf(s, m).antiAir)) continue;
     const [x, y] = centre(s, id);
     const far = Math.max(0, Math.hypot(x - m.x, y - m.y) - (d.isBuilding ? d.size / 2 : 0));
     if (far < near) [best, near] = [id, far];
@@ -82,7 +90,7 @@ function seek(s: GameState, m: Missile, reach: number): EntityId {
 /** Names one missile, for whoever draws it or plays its sounds. */
 export function missileKey(m: Missile): string {
   // A salvo rocket may change its target on the way, but never leaves together with another.
-  if (KINDS[m.kind].salvo) return `${m.from}:${m.start}`;
+  if (isSalvo(m)) return `${m.from}:${m.start}`;
   return `${m.from}:${m.start}:${m.target}:${m.impact}`;
 }
 
@@ -90,7 +98,7 @@ export function missileSystem(s: GameState): void {
   if (!s.missiles.length) return;
   const due: Missile[] = [];
   for (const m of s.missiles) {
-    const spec = KINDS[m.kind].salvo;
+    const spec = makerOf(s, m).salvo;
     if (spec) {
       if (m.start >= s.tick) {
         // Still in its tube: it leaves from where the launcher is now, or is lost with it.
@@ -107,7 +115,7 @@ export function missileSystem(s: GameState): void {
   }
   s.missiles = s.missiles.filter((m) => m.impact > s.tick);
   for (const m of due) {
-    const def = KINDS[m.kind];
+    const def = makerOf(s, m);
     const by = alive(s, m.from) ? m.from : 0;
     const near = m.blast ? s.entities.filter((id) => id !== m.target && caught(s, m, def, id)) : [];
     if (alive(s, m.target) && s.c.inside[m.target] === undefined) damage(s, by, m.target, powerAgainst(s, m.power, m.kind, m.player, m.target));

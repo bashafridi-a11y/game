@@ -50,9 +50,9 @@ import { becameField } from '../engine/world';
 import { Biome } from '../entities/maptypes';
 import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
-import type { EntityId, GameState } from '../engine/state';
+import { defOf, type EntityId, type GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
-import { KINDS, STRIKE, flightAlt, isVehicle, type EntityKind } from '../entities/types';
+import { KINDS, STRIKE, flightAlt, isSiege, isVehicle, type EntityKind } from '../entities/types';
 import { dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { DIG, gunsWhenDug } from '../entities/digin';
 import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
@@ -646,7 +646,7 @@ export class Renderer3D {
       if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
       alive.add(id);
       const kind = s.c.kind[id];
-      const def = KINDS[kind];
+      const def = defOf(s, id);
       const pos = s.c.position[id];
       const owner = s.players[s.c.owner[id]];
       // Soldiers wear the gear of their line's refit era.
@@ -663,17 +663,17 @@ export class Renderer3D {
       const gun = !def.isBuilding && dugGun(s, id);
       if (cb && !def.missile && !def.salvo && (def.attack!.range >= 2 || def.heal || def.winged || gun)) {
         const age = s.tick - cb.lastShot + interp.alpha;
-        const dur = shotTicks(kind, era);
+        const dur = shotTicks(kind, era, def.fires);
         if (age >= 0 && age < dur) {
           const sx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
           const sy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-          const style = shotStyle(kind, era);
+          const style = shotStyle(kind, era, def.fires);
           const g0 = gy(sx, sy);
           const g1 = gy(cb.shotX, cb.shotY);
-          const h0 = def.naval ? 0.35 : g0 + (def.flying ? flightAlt(kind) + 0.12 : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'flaktrack' ? 0.6 : kind === 'tank' || kind === 'siege' ? 0.4 : gun ? 0.27 : 0.45);
+          const h0 = def.naval ? 0.35 : g0 + (def.flying ? flightAlt(kind) + 0.12 : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'flaktrack' ? 0.6 : kind === 'tank' || isSiege(kind) ? 0.4 : gun ? 0.27 : 0.45);
           // Shots at aircraft end up in the sky.
           const h1 = cb.shotAlt ? g1 + cb.shotAlt + 0.15 : g1 + 0.3;
-          const arc = cb.shotAlt ? 0 : style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
+          const arc = cb.shotAlt ? 0 : style === 'stone' || style === 'shell' ? (isSiege(kind) || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'bolt' ? 0.18 : style === 'greatshot' ? 0.9 : style === 'firepot' ? 1.4 : style === 'rocket' ? 0.35 : 0;
           shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: style === 'bomb' ? g1 : h1, t: age / dur, arc, style });
           for (let k = 0; k < (cb.extra?.length ?? 0); k += 2) {
             const [ex, ey] = [cb.extra![k], cb.extra![k + 1]];
@@ -681,12 +681,17 @@ export class Renderer3D {
           }
           // Muzzle flash as a gun fires; impact effects once, when the shot lands.
           const key = `${id}:${cb.lastShot}`;
-          if (age < 1 && (style === 'bullet' || style === 'flak' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
+          if (age < 1 && (style === 'bullet' || style === 'flak' || style === 'shell' || style === 'rocket' || style === 'greatshot') && !this.impacts.has(key + 'm')) {
             this.impacts.add(key + 'm');
             // A machine gun flashes at its muzzle, out over the cover.
             const out = gun ? 0.58 / Math.max(0.6, Math.hypot(cb.shotX - sx, cb.shotY - sy)) : 0.08;
-            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * out, h0, sy + (cb.shotY - sy) * out, 1, style === 'bullet' ? 0.6 : 1.3);
-            if (style !== 'bullet') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
+            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * out, h0, sy + (cb.shotY - sy) * out, 1, style === 'greatshot' ? 3 : style === 'bullet' ? 0.6 : 1.3);
+            if (style === 'greatshot') {
+              // The great gun wraps itself in white smoke and shakes the dust from the ground.
+              for (let g = 0; g < 4; g++) this.fx3.emit('smoke', sx + (cb.shotX - sx) * (out + g * 0.03), h0, sy + (cb.shotY - sy) * (out + g * 0.03), 3, 1.1);
+              this.fx3.emit('dust', sx, g0, sy, 6, 1.1);
+              this.fx3.light(sx, h0 + 0.4, sy, 0.3, 20);
+            } else if (style !== 'bullet' || def.fires === 'organ') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
             const ship = this.ents.get(id);
             if (ship?.mu?.broadside) {
               // The whole gun deck speaks: flashes and smoke along the engaged side.
@@ -709,7 +714,7 @@ export class Renderer3D {
               this.fx3.emit('flash', bx, by, bz, 1, 0.55);
               this.fx3.emit('spark', bx, by, bz, 5, 0.6);
               this.fx3.emit('blacksmoke', bx, by, bz, style === 'rocket' ? 5 : 3, 0.45);
-            } else if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' || kind === 'bombard' ? 0.8 : 0.55, g1);
+            } else if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, isSiege(kind) || kind === 'bombard' ? 0.8 : 0.55, g1);
             else if (style === 'stone') {
               this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 8, 1.2);
               this.fx3.emit('debris', cb.shotX, g1 + 0.1, cb.shotY, 8, 0.6);
@@ -719,7 +724,19 @@ export class Renderer3D {
               this.fx3.emit('smoke', cb.shotX, g1 + 0.3, cb.shotY, 1, 0.5);
               this.fx3.light(cb.shotX, g1 + 0.6, cb.shotY, 0.4, 12);
             } else if (style === 'plasma') this.fx3.emit('plasma', cb.shotX, g1 + 0.1, cb.shotY, 14, 2);
-            else if (style === 'heal') this.fx3.emit('heal', cb.shotX, g1 + 0.2, cb.shotY, 6);
+            else if (style === 'greatshot') this.fx3.explode(cb.shotX, cb.shotY, 1.25, g1);
+            else if (style === 'bolt') {
+              this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 5, 0.8);
+              this.fx3.emit('debris', cb.shotX, h1, cb.shotY, 5, 0.45);
+            } else if (style === 'firepot') {
+              this.fx3.emit('fire', cb.shotX, g1 + 0.1, cb.shotY, 24, 2.6);
+              this.fx3.emit('spark', cb.shotX, g1 + 0.2, cb.shotY, 8, 0.6);
+              this.fx3.emit('blacksmoke', cb.shotX, g1 + 0.3, cb.shotY, 2, 0.5);
+              this.fx3.light(cb.shotX, g1 + 0.6, cb.shotY, 0.6, 18);
+            } else if (style === 'sunbeam') {
+              this.fx3.emit('fire', cb.shotX, h1 - 0.15, cb.shotY, 6, 1);
+              this.fx3.emit('smoke', cb.shotX, h1, cb.shotY, 1, 0.4);
+            } else if (style === 'heal') this.fx3.emit('heal', cb.shotX, g1 + 0.2, cb.shotY, 6);
             else if (style === 'beam') this.fx3.emit('spark', cb.shotX, h1, cb.shotY, 5, 0.6);
           }
         }
@@ -832,7 +849,7 @@ export class Renderer3D {
         const ringAt = e?.ringAt ?? -1e9;
         const cover = e?.cover;
         if (e) this.scene.remove(e.obj);
-        const big = isVehicle(kind) || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
+        const big = isVehicle(kind) || !!def.flying || def.role === 'cavalry';
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);

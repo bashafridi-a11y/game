@@ -7,8 +7,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { COUNTERS, KINDS, STRIKE, flightAlt, kindDef, type EntityKind } from '../entities/types';
 import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, keepHealthRatio, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
-import { eraName } from '../entities/eras';
-import { factionOf } from '../entities/factions';
+import { displayName, factionOf } from '../entities/factions';
 import { orderPath, passFor } from './movement';
 import { ahead } from './flight';
 import { throughCover } from './digin';
@@ -168,7 +167,7 @@ export function gainXp(s: GameState, id: EntityId, amount: number): void {
   if (r === MAX_RANK) {
     const pl = s.players[s.c.owner[id]];
     const kind = s.c.kind[id];
-    say(s, -1, pl.id, `A ${eraName(kind, unitEra(pl, kind), KINDS[kind].name)} has become ${RANKS[r].name}!`);
+    say(s, -1, pl.id, `A ${displayName(kind, unitEra(pl, kind), pl.faction)} has become ${RANKS[r].name}!`);
   }
 }
 
@@ -202,11 +201,11 @@ export function besides(s: GameState, attacker: EntityId, target: EntityId, radi
 export const SPLASH = 0.6;
 
 /**
- * A tower or castle fires: its shots go to different enemies in reach (spare
+ * A tower, castle or many-barrelled engine fires: its shots go to different enemies in reach (spare
  * shots pile onto the first), and each blast also burns whoever stands close.
  */
 function volley(s: GameState, id: EntityId, target: EntityId): void {
-  const def = KINDS[s.c.kind[id]];
+  const def = defOf(s, id);
   const lvl = levelOf(s, id);
   const own = def.shots?.[lvl - 1] ?? 1;
   const crew = crewShots(s, id);
@@ -240,12 +239,21 @@ function volley(s: GameState, id: EntityId, target: EntityId): void {
 
 /** Blast radius of a unit that drops bombs (0 = none). */
 function blastOf(s: GameState, id: EntityId): number {
-  return KINDS[s.c.kind[id]].splash?.[0] ?? 0;
+  return defOf(s, id).splash?.[0] ?? 0;
 }
 
 /** One attack from `id` on `target`, including offensive battle moves. */
 function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
-  const kd = KINDS[s.c.kind[id]];
+  const kd = defOf(s, id);
+  if (!kd.isBuilding && (kd.salvo || kd.shots)) {
+    // Launchers and many-barrelled guns; the bombard move lets them fire twice at once.
+    const fire = kd.salvo ? salvo : volley;
+    fire(s, id, target);
+    if (!moveReady(s, id, 'bombard')) return;
+    useMove(s, id, 'bombard');
+    if (alive(s, target) && alive(s, id)) fire(s, id, target);
+    return;
+  }
   if (kd.salvo) return salvo(s, id, target);
   if (kd.isBuilding) return kd.missile ? launch(s, id, target) : volley(s, id, target);
   let dmg = hitDamage(s, id, target);
@@ -294,7 +302,7 @@ function scan(s: GameState, id: EntityId, radius: number): EntityId {
   let best = 0;
   let bestScore = Infinity;
   const naval = !!KINDS[s.c.kind[id]].naval;
-  const near = KINDS[s.c.kind[id]].minRange ?? 0;
+  const near = defOf(s, id).minRange ?? 0;
   const eyes = defOf(s, id).sight;
   // Fighters and flak vehicles go for aircraft first.
   const hunter = (defOf(s, id).bonus?.air ?? 0) >= 2;
@@ -360,7 +368,7 @@ export function kill(s: GameState, target: EntityId): void {
   const ai = owner ? s.ai[owner.id] : undefined;
   if (ai && KINDS[kind].isBuilding && s.c.construction[target] === undefined && s.tick - ai.lastGrumble > 20 * 20) {
     ai.lastGrumble = s.tick;
-    const name = eraName(kind, owner.era, KINDS[kind].name);
+    const name = displayName(kind, owner.era, owner.faction);
     say(s, owner.id, -1, factionOf(owner.faction).taunts.lostBuilding.replaceAll('{building}', name));
   }
   removeEntity(s, target);

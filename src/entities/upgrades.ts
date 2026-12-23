@@ -138,7 +138,7 @@ export const MORALE = {
 
 /** Kinds that never rout (heroes are fearless; vehicle and aircraft crews are sealed in). */
 export function fearless(kind: EntityKind): boolean {
-  return kind === 'hero' || kind === 'tank' || kind === 'aircraft' || kind === 'fighter' || kind === 'bomber' || kind === 'flaktrack' || ['salvotruck', 'missiletruck', 'warship', 'siegeship', 'submarine', 'destroyer', 'missileship'].includes(kind);
+  return kind === 'hero' || kind === 'tank' || kind === 'aircraft' || kind === 'fighter' || kind === 'bomber' || kind === 'flaktrack' || ['signature', 'salvotruck', 'missiletruck', 'warship', 'siegeship', 'submarine', 'destroyer', 'missileship'].includes(kind);
 }
 
 export function moraleState(morale: number, routing: boolean): 'Steady' | 'Wavering' | 'Routing' {
@@ -172,7 +172,7 @@ export const LINES: LineDef[] = [
   { id: 'foot', name: 'Foot', kinds: ['melee', 'unique'], building: 'barracks', minEra: 0, stats: ['attack', 'armour', 'vitality'], costMul: 1 },
   { id: 'missile', name: 'Missile', kinds: ['ranged'], building: 'barracks', minEra: 0, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1 },
   { id: 'mounted', name: 'Mounted', kinds: ['cavalry'], building: 'stable', minEra: 1, stats: ['attack', 'armour', 'vitality'], costMul: 1.2 },
-  { id: 'siege', name: 'Siege', kinds: ['siege'], building: 'workshop', minEra: 2, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.3 },
+  { id: 'siege', name: 'Siege', kinds: ['siege', 'signature'], building: 'workshop', minEra: 2, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.3 },
   { id: 'vehicle', name: 'Vehicle', kinds: ['tank', 'flaktrack', 'salvotruck', 'missiletruck'], building: 'factory', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.6 },
   { id: 'air', name: 'Air', kinds: ['aircraft', 'fighter', 'bomber'], building: 'airfield', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.8 },
   { id: 'naval', name: 'Naval', kinds: ['warship', 'siegeship', 'submarine', 'destroyer', 'carrier', 'missileship'], building: 'dock', minEra: 1, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.4 },

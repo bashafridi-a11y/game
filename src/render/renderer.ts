@@ -8,10 +8,10 @@ import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
-import type { EntityId, GameState } from '../engine/state';
+import { defOf, type EntityId, type GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { DIG, coverOf, type CoverStyle } from '../entities/digin';
-import { KINDS, STRIKE, type EntityKind } from '../entities/types';
+import { KINDS, STRIKE, isSiege, type EntityKind } from '../entities/types';
 import { dugGun, maxHpFor, unitEra } from '../engine/stats';
 import { buildingSprite, finishBuilding, footprintSprite, type BuildingArt } from './buildings';
 import { bakeGround, drawWaterGlints, type Ground } from './ground';
@@ -230,14 +230,14 @@ export class Renderer {
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
       const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
-      if (cb && !KINDS[kind].missile && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal || KINDS[kind].winged || dugGun(s, id))) {
+      if (cb && !KINDS[kind].missile && !defOf(s, id).salvo && (defOf(s, id).attack!.range >= 2 || KINDS[kind].heal || KINDS[kind].winged || dugGun(s, id))) {
         const age = s.tick - cb.lastShot + interp.alpha;
-        const dur = shotTicks(kind, era);
+        const dur = shotTicks(kind, era, defOf(s, id).fires);
         if (age >= 0 && age < dur) {
           const sx = KINDS[kind].isBuilding ? pos.x + KINDS[kind].size / 2 : pos.x;
           const sy = KINDS[kind].isBuilding ? pos.y + KINDS[kind].size / 2 : pos.y;
           const at = [cb.shotX, cb.shotY, ...(cb.extra ?? [])];
-          for (let k = 0; k < at.length; k += 2) shots.push({ x0: sx, y0: sy, x1: at[k], y1: at[k + 1], t: age / dur, style: shotStyle(kind, era), alt: KINDS[kind].flying ? ALTITUDE : 0, alt1: cb.shotAlt ? ALTITUDE : 0 });
+          for (let k = 0; k < at.length; k += 2) shots.push({ x0: sx, y0: sy, x1: at[k], y1: at[k + 1], t: age / dur, style: shotStyle(kind, era, defOf(s, id).fires), alt: KINDS[kind].flying ? ALTITUDE : 0, alt1: cb.shotAlt ? ALTITUDE : 0 });
         }
       }
       const owner = s.players[s.c.owner[id]];
@@ -315,14 +315,14 @@ export class Renderer {
         });
         const fly = def.flying ? ALTITUDE : 0;
         seen.set(id, { x: ix, y: iy, t0: 0, building: false, size: 1, sprite: sp });
-        const tall = kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') ? 42 : kind === 'hero' ? 40 : kind === 'tank' || kind === 'siege' ? 32 : 34;
+        const tall = defOf(s, id).role === 'cavalry' ? 42 : kind === 'hero' ? 40 : kind === 'tank' || isSiege(kind) ? 32 : 34;
         drawables.push({
           depth: fly ? 1e6 + ix + iy : ix + iy, sprite: sp, sx: c.x, sy: c.y, selected: selected.has(id),
-          ringR: kind === 'tank' || kind === 'siege' || kind === 'cavalry' ? 13 : 8,
+          ringR: kind === 'tank' || isSiege(kind) || kind === 'cavalry' ? 13 : 8,
           hp: selected.has(id) || hpRatio < 1 ? hpRatio : undefined,
           carry: w && w.carry > 0 && w.carryKind ? w.carryKind : undefined,
           barY: c.y - tall - fly,
-          barW: kind === 'tank' || kind === 'siege' || kind === 'cavalry' ? 22 : 16,
+          barW: kind === 'tank' || isSiege(kind) || kind === 'cavalry' ? 22 : 16,
           cover: s.c.dug[id] >= 0 ? { style: coverOf(era).style, up: Math.min(1, (s.tick - s.c.dug[id]) / DIG.ticks) } : undefined,
         });
       }
