@@ -13,13 +13,13 @@ import { DARK, STONE, STONE_DARK, WOOD, WOOD_DARK, type Kit } from './fortKit';
 
 const TAU = Math.PI * 2;
 /** Dressed limestone: string courses, window frames, capstones. */
-const TRIM = '#e2dccb';
+export const TRIM = '#e2dccb';
 
 /**
  * A spot on a wall: `out` points away from the masonry, `along` runs beside
  * it. `yaw` turns the outward direction from +X (toward +Z when negative).
  */
-class Face {
+export class Face {
   constructor(private k: Kit, private x: number, private z: number, private yaw: number) {}
   private at(out: number, y: number, along: number): Vector3 {
     const c = Math.cos(this.yaw);
@@ -55,16 +55,16 @@ function archPath<T extends Path>(p: T, w: number, h: number): T {
   p.closePath();
   return p;
 }
-const flat = (s: Shape, depth: number): BufferGeometry => new ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 5 });
-const arch = (w: number, h: number, depth: number): BufferGeometry => flat(archPath(new Shape(), w, h), depth);
-function archFrame(w: number, h: number, rim: number, depth: number): BufferGeometry {
+export const flat = (s: Shape, depth: number): BufferGeometry => new ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 5 });
+export const arch = (w: number, h: number, depth: number): BufferGeometry => flat(archPath(new Shape(), w, h), depth);
+export function archFrame(w: number, h: number, rim: number, depth: number): BufferGeometry {
   const s = archPath(new Shape(), w + rim * 2, h + rim * 1.5);
   s.holes.push(archPath(new Path(), w, h));
   return flat(s, depth);
 }
 
 /** Lamplit pointed window in a dressed stone frame, with a mullion when wide enough. */
-function gothicWindow(f: Face, out: number, y: number, along: number, w: number, h: number): void {
+export function gothicWindow(f: Face, out: number, y: number, along: number, w: number, h: number): void {
   f.relief('glass', arch(w, h, 0.012), out, y, along);
   f.relief(TRIM, archFrame(w, h, 0.028, 0.045), out, y, along);
   f.box(TRIM, out + 0.03, y - 0.035, along, 0.07, 0.035, w + 0.1);
@@ -74,14 +74,14 @@ function gothicWindow(f: Face, out: number, y: number, along: number, w: number,
 }
 
 /** Cross-shaped arrow loop. */
-function arrowLoop(f: Face, out: number, y: number, along = 0): void {
+export function arrowLoop(f: Face, out: number, y: number, along = 0): void {
   f.box(TRIM, out, y - 0.015, along, 0.018, 0.16, 0.045);
   f.box(DARK, out, y, along, 0.026, 0.13, 0.018);
   f.box(DARK, out, y + 0.07, along, 0.026, 0.018, 0.052);
 }
 
 /** Bell-curved conical roof with a lead collar and a finial. Returns its top. */
-function spire(k: Kit, x: number, y: number, z: number, r: number, h: number, gilded: boolean, seg = 24): number {
+export function spire(k: Kit, x: number, y: number, z: number, r: number, h: number, gilded: boolean, seg = 24): number {
   const pts = [[0.02, -0.02], [1.16, 0], [1.13, 0.025], [0.93, 0.13], [0.72, 0.3], [0.47, 0.54], [0.22, 0.79], [0.03, 1]];
   k.add(new LatheGeometry(pts.map(([a, b]) => new Vector2(a * r, b * h)), seg), 'team', new Vector3(x, y, z));
   k.cyl(TRIM, x, y - 0.035, z, r * 1.08, r, 0.035, seg);
@@ -93,7 +93,7 @@ function spire(k: Kit, x: number, y: number, z: number, r: number, h: number, gi
 }
 
 /** A ribbed lead dome with a lantern (Gunpowder Era turrets). Returns its top. */
-function cupola(k: Kit, x: number, y: number, z: number, r: number, gilded: boolean): number {
+export function cupola(k: Kit, x: number, y: number, z: number, r: number, gilded: boolean): number {
   const pts = [[1.12, 0], [1.1, 0.06], [1.02, 0.35], [0.8, 0.72], [0.45, 1], [0.24, 1.12], [0.2, 1.2]];
   k.add(new LatheGeometry(pts.map(([a, b]) => new Vector2(a * r, b * r)), 20), 'team', new Vector3(x, y, z));
   k.cyl(TRIM, x, y - 0.035, z, r * 1.12, r, 0.04, 20);
@@ -106,7 +106,7 @@ function cupola(k: Kit, x: number, y: number, z: number, r: number, gilded: bool
 }
 
 /** A pitched or hipped roof on a rectangle; the ridge runs along X. `ridge` = `l` gives gables. */
-function pitched(l: number, w: number, h: number, ridge: number): BufferGeometry {
+export function pitched(l: number, w: number, h: number, ridge: number): BufferGeometry {
   const [a, b, r] = [l / 2, w / 2, ridge / 2];
   const v = { a: [-a, 0, b], b: [a, 0, b], c: [a, 0, -b], d: [-a, 0, -b], e: [-r, h, 0], f: [r, h, 0] };
   const tris = [v.a, v.b, v.f, v.a, v.f, v.e, v.c, v.d, v.e, v.c, v.e, v.f, v.b, v.c, v.f, v.d, v.a, v.e];
@@ -117,7 +117,7 @@ function pitched(l: number, w: number, h: number, ridge: number): BufferGeometry
 }
 
 /** Merlon with a sloping capstone and, on every other one, an arrow slit. */
-function merlon(f: Face, out: number, y: number, along: number, w: number, loop: boolean): void {
+export function merlon(f: Face, out: number, y: number, along: number, w: number, loop: boolean): void {
   f.box(STONE, out, y, along, 0.085, 0.13, w);
   f.box(TRIM, out, y + 0.13, along, 0.115, 0.025, w + 0.03);
   f.box(TRIM, out, y + 0.155, along, 0.06, 0.018, w);
@@ -147,7 +147,7 @@ interface DrumOptions {
 }
 
 /** Round tower: battered foot, string courses, windows, machicolated parapet and a flared roof. Returns its top. */
-function drum(k: Kit, x: number, z: number, r: number, h: number, o: DrumOptions): number {
+export function drum(k: Kit, x: number, z: number, r: number, h: number, o: DrumOptions): number {
   const foot = [[r * 1.42, 0], [r * 1.38, 0.06], [r * 1.16, 0.3], [r * 1.03, 0.48], [r, 0.5]].map(([a, b]) => new Vector2(a, b));
   k.add(new LatheGeometry(foot, 28), STONE_DARK, new Vector3(x, 0, z));
   k.cyl(TRIM, x, 0.48, z, r * 1.05, r * 1.07, 0.035, 28);
@@ -223,7 +223,7 @@ function curtain(k: Kit, x: number, z: number, yaw: number, len: number, h: numb
 }
 
 /** A buttress stepping back twice, with sloped weatherings. */
-function buttress(h: number, w: number): BufferGeometry {
+export function buttress(h: number, w: number): BufferGeometry {
   const s = new Shape();
   s.moveTo(-0.02, 0);
   for (const [a, b] of [[0.2, 0], [0.17, h * 0.5], [0.11, h * 0.6], [0.1, h * 0.88], [0, h], [-0.02, h]]) s.lineTo(a, b);
@@ -234,7 +234,7 @@ function buttress(h: number, w: number): BufferGeometry {
 }
 
 /** A long heraldic banner: team cloth, gilt border and a sun over a chevron. */
-function herald(f: Face, out: number, top: number, along: number, w: number, h: number): void {
+export function herald(f: Face, out: number, top: number, along: number, w: number, h: number): void {
   const s = new Shape();
   s.moveTo(-w / 2, 0);
   for (const [a, b] of [[w / 2, 0], [w / 2, -h], [w / 4, -h + w * 0.28], [0, -h], [-w / 4, -h + w * 0.28], [-w / 2, -h]]) s.lineTo(a, b);
@@ -261,7 +261,7 @@ function herald(f: Face, out: number, top: number, along: number, w: number, h: 
 }
 
 /** Flagpole with a rippling swallow-tailed flag. */
-function flag(k: Kit, x: number, y: number, z: number, h: number, size = 0.36): void {
+export function flag(k: Kit, x: number, y: number, z: number, h: number, size = 0.36): void {
   k.cyl('iron', x, y, z, 0.009, 0.015, h, 6);
   k.ball('gold', x, y + h + 0.015, z, 0.024);
   const g = new PlaneGeometry(size, size * 0.5, 14, 2);
@@ -280,7 +280,7 @@ function flag(k: Kit, x: number, y: number, z: number, h: number, size = 0.36): 
 }
 
 /** Ivy climbing a wall face from the ground. */
-function ivy(f: Face, out: number, along: number, w: number, h: number, seed: number): void {
+export function ivy(f: Face, out: number, along: number, w: number, h: number, seed: number): void {
   for (let i = 0; i < 170; i++) {
     const v = hash2(i, seed, 5) ** 1.5;
     const u = (hash2(i, seed, 6) - 0.5) * w * (1.05 - v * 0.75) + Math.sin(v * 7 + seed) * w * 0.13;
@@ -397,7 +397,7 @@ function greatHall(k: Kit, x: number, z: number): void {
 }
 
 /** The keep: tall, buttressed, with traceried windows, a machicolated crown and turrets under spires. Returns its roof line and top. */
-function keep(k: Kit, x: number, z: number, r: number, kh: number, guns: boolean, level: number): number {
+export function keep(k: Kit, x: number, z: number, r: number, kh: number, guns: boolean, level: number): number {
   const gilded = level >= 3;
   k.cyl(STONE_DARK, x, 0, z, r * 1.44, r * 1.75, 0.55, 4, Math.PI / 4);
   k.box(STONE, x, 0.4, z, r * 2, kh - 0.4, r * 2);
