@@ -37,7 +37,7 @@ export interface Page {
 
 const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
 const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
-const ROLE_NAME: Record<UnitRole, string> = {
+export const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
 
@@ -339,6 +339,7 @@ export function manualPages(): Page[] {
             ['Shift + place', 'Keep placing the same building'],
             ['Esc', 'Cancel placement or targeting, or clear the selection; closes windows'],
             [k('help'), 'Open or close this manual'],
+            [k('techTree'), 'Open or close the tech tree: what every building unlocks in every era'],
             [k('menu'), 'Game menu (also Esc with nothing selected): pause, save, load, help, controls'],
             ['F5 / F9', 'Quick save / quick load (the game also autosaves every few minutes)'],
           ],
@@ -398,6 +399,7 @@ export function manualPages(): Page[] {
       blocks: [
         { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
         { p: 'Soldiers do not change by themselves: refit their line at the building that trains them to bring them into the new era. See Upgrades.' },
+        { p: `The tech tree (${k('techTree')}, or the button at the top) shows all of this in pictures: every building, and what it unlocks in each era.` },
         erasTable(),
         { h: 'Strikes' },
         { p: `In the final era a Strike Silo charges a strike (${costText(STRIKE.cost)}, ${STRIKE.time}s). Launch it anywhere (L): after a 3 second warning it hits everything within ${STRIKE.radius} tiles, friend and foe.` },

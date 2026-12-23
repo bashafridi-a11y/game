@@ -23,10 +23,12 @@ import { installTextures } from './ui/textures';
 import { installAudio } from './audio';
 
 import { FACTIONS } from './entities/factions';
+import { KINDS } from './entities/types';
 import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
 import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './ui/menu';
 import { modalOpen } from './ui/modal';
 import { openManual, toggleManual } from './ui/manual';
+import { openTechTree, setTechTreeSource, toggleTechTree } from './ui/techTree';
 import { openControls } from './ui/controls';
 import { confirmQuit } from './ui/quit';
 import { ControlGroups } from './ui/groups';
@@ -206,6 +208,7 @@ hud.onFilter = (kind, remove) => selection.filterKind(kind, remove);
 // The game menu is the save/load screen, with Help, Controls and (in training) Skip training added.
 const gameMenu = () => saves.toggle();
 saves.addMenuAction('Help', () => openManual());
+saves.addMenuAction('Tech tree', () => openTechTree());
 saves.addMenuAction('Controls', () => openControls());
 saves.addMenuAction('Skip training', () => {
   tutorial?.end();
@@ -230,6 +233,13 @@ registerSaveExtra('controlGroups', {
 });
 if (loaded) applyMenuExtras(loaded); // after every UI extra (camera, control groups) is registered
 hud.onHelp = () => toggleManual();
+hud.onTechTree = toggleTechTree;
+setTechTreeSource({
+  state,
+  player: LOCAL_PLAYER,
+  picture: renderer instanceof Renderer3D ? renderer.picture : null,
+  focus: () => [...selected].map((id) => state.c.kind[id]).find((k) => k && KINDS[k].isBuilding),
+});
 hud.onMenu = gameMenu;
 hud.onIdle = () => groups.nextIdle();
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
@@ -259,6 +269,11 @@ window.addEventListener('keydown', (e) => {
   if (isKey(e, 'help')) {
     e.preventDefault();
     toggleManual();
+    return;
+  }
+  if (isKey(e, 'techTree') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    toggleTechTree();
     return;
   }
   if (isKey(e, 'menu')) {

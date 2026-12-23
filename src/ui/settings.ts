@@ -10,7 +10,7 @@ export type KeyAction =
   | 'attackMove' | 'stop' | 'cancel' | 'strike' | 'upgrades' | 'shelter' | 'alarm'
   | 'panUp' | 'panDown' | 'panLeft' | 'panRight' | 'zoomIn' | 'zoomOut'
   | 'idleWorker' | 'allArmy' | 'formation'
-  | 'help' | 'menu' | 'mute';
+  | 'help' | 'techTree' | 'menu' | 'mute';
 
 export interface Settings {
   scheme: Scheme;
@@ -59,6 +59,7 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
   ['allArmy', 'Select all military'],
   ['formation', 'Toggle formation march'],
   ['help', 'Help manual'],
+  ['techTree', 'Tech tree'],
   ['menu', 'Game menu (pause)'],
   ['mute', 'Mute sound'],
 ];
@@ -68,7 +69,7 @@ export const DEFAULT_KEYS: Record<KeyAction, string> = {
   attackMove: 'f', stop: 'h', cancel: 'x', strike: 'l', upgrades: 'b', shelter: 'u', alarm: 'o',
   panUp: 'w', panDown: 's', panLeft: 'a', panRight: 'd', zoomIn: '=', zoomOut: '-',
   idleWorker: '.', allArmy: ',', formation: 'k',
-  help: 'f1', menu: 'f10', mute: 'j',
+  help: 'f1', techTree: "'", menu: 'f10', mute: 'j',
 };
 
 export const SCHEMES: Array<{ id: Scheme; name: string; text: string }> = [
