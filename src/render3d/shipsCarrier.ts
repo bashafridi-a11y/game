@@ -46,8 +46,8 @@ function jet(c: Craft, x: number, y: number, z: number, yaw: number, folded: boo
 /** A pilotless delta of the Nuclear Era. */
 function delta(c: Craft, x: number, y: number, z: number, yaw: number): void {
   c.within(x, y, z, { yaw }, () => {
-    c.body('ceramic', [[4.4, 0.05, 0.05, 1.1], [1.5, 0.6, 0.42, 1.2, 2.4], [-2.4, 0.8, 0.46, 1.2, 2.6], [-3.4, 0.5, 0.3, 1.2]], 14);
-    c.wing('ceramic', [[0.4, 1.15, 2.6, 5.8, 0.26], [3.7, 1.15, -1.8, 1.7, 0.08]]);
+    c.body('shell', [[4.4, 0.05, 0.05, 1.1], [1.5, 0.6, 0.42, 1.2, 2.4], [-2.4, 0.8, 0.46, 1.2, 2.6], [-3.4, 0.5, 0.3, 1.2]], 14);
+    c.wing('shell', [[0.4, 1.15, 2.6, 5.8, 0.26], [3.7, 1.15, -1.8, 1.7, 0.08]]);
     c.wing('owner', [[2.7, 1.15, -0.45, 2.95, 0.14], [3.74, 1.15, -1.84, 1.66, 0.09]]);
     c.box('glow', 0, 1.62, 0.2, 0.3, 0.06, 1.8);
     c.turn('glow', 0, 1.2, -3.44, [[0, 0], [0.02, 0.26]], 'z', 10);
@@ -158,7 +158,7 @@ export function carrierNuclear(): Group {
   for (const s of [1, -1]) {
     c.body('night', [[-44, 2.4, 2.8, 1.8, 3.2], [-30, 3.4, 3.8, 2.0, 3.2], [8, 3.2, 3.8, 2.0, 2.8], [28, 1.7, 3.2, 2.6, 2.3], [40, 0.06, 2.0, 3.6, 2]], 24, s * 7.2);
     c.rod('glow', [s * 10.62, 2.0, -38], [s * 10.42, 2.0, 9], 0.12, 0.12, 5);
-    c.box('ceramic', s * 10.5, 3.9, -12, 0.35, 1.2, 42);
+    c.box('shell', s * 10.5, 3.9, -12, 0.35, 1.2, 42);
     c.box('owner', s * 10.72, 3.9, -12, 0.12, 0.6, 26);
     c.turn('gunmetal', s * 7.2, 1.6, -45, [[0, 1.6], [2, 2.0], [2, 0]], 'z', 20);
     c.turn('glow', s * 7.2, 1.6, -45, [[0.15, 0], [0.15, 1.3]], 'z', 18);
@@ -170,14 +170,14 @@ export function carrierNuclear(): Group {
   flatDeck(c, 'greyDark', 'night', deck, y, 0.7);
   for (let i = 0; i + 1 < deck.length; i++) for (const e of [1, 2]) {
     const [a, b, s] = [deck[i], deck[i + 1], e === 1 ? -1 : 1];
-    c.beam('ceramic', [a[e] - s * 0.3, y + 0.08, a[0]], [b[e] - s * 0.3, y + 0.08, b[0]], 0.7, 0.2);
+    c.beam('shell', [a[e] - s * 0.3, y + 0.08, a[0]], [b[e] - s * 0.3, y + 0.08, b[0]], 0.7, 0.2);
     c.beam('glow', [a[e] - s * 0.8, y + 0.05, a[0]], [b[e] - s * 0.8, y + 0.05, b[0]], 0.14, 0.08);
   }
   // Two launch rails, a landing ring, the owner's chevrons.
   for (const x of [-4.4, 0.6]) {
     c.box('gunmetal', x, y + 0.06, 14, 1.3, 0.12, 44);
     for (const s of [1, -1]) c.box('glow', x + s * 0.42, y + 0.13, 14, 0.12, 0.05, 43);
-    for (let i = 0; i < 9; i++) c.box('ceramic', x, y + 0.1, -5 + i * 4.8, 1.7, 0.14, 0.4);
+    for (let i = 0; i < 9; i++) c.box('shell', x, y + 0.1, -5 + i * 4.8, 1.7, 0.14, 0.4);
   }
   c.ring('glow', -4.0, y + 0.08, -29, 5.4, 0.13, 'y', 48);
   c.ring('owner', -4.0, y + 0.08, -29, 4.2, 0.4, 'y', 40);
@@ -185,8 +185,8 @@ export function carrierNuclear(): Group {
   for (let i = 0; i < 3; i++) for (const s of [1, -1]) c.beam('owner', [0, y + 0.05, 43 - i * 1.7], [s * 2.6, y + 0.05, 39.8 - i * 1.7], 0.6, 0.06);
   // Island: a ceramic blade with a glass band, rings and a pulse mount on its shoulder.
   c.within(9.8, y, -9, {}, () => {
-    c.slab('ceramic', [[8.4, 0], [5.4, 4.2], [-7.4, 4.2], [-9.4, 0]], 5.0, 0, { y: 1.4, by: 0.6 });
-    c.slab('ceramic', [[4.6, 4.1], [2.6, 7.8], [-3.6, 7.8], [-5.2, 4.1]], 3.6, 0, { y: 6, by: 0.4 });
+    c.slab('shell', [[8.4, 0], [5.4, 4.2], [-7.4, 4.2], [-9.4, 0]], 5.0, 0, { y: 1.4, by: 0.6 });
+    c.slab('shell', [[4.6, 4.1], [2.6, 7.8], [-3.6, 7.8], [-5.2, 4.1]], 3.6, 0, { y: 6, by: 0.4 });
     sheet(c, 'glass', (x, t) => [x * mix(1.5, 1.3, t), mix(5.6, 7.2, t), mix(3.79, 2.92, t) + 0.06], [-1, 1], [0, 1]);
     for (const s of [1, -1]) {
       sheet(c, 'glass', (z, t) => [s * (mix(1.52, 1.36, t) + 0.06), mix(5.7, 7.1, t), z], [-2.8, 2.7], [0, 1]);
@@ -194,12 +194,12 @@ export function carrierNuclear(): Group {
       for (let i = 0; i < 5; i++) c.box('dark', s * 2.3, 2.2, -5 - i * 0.55, 0.2, 1.1, 0.26, 0, 0, s * 0.16);
     }
     c.box('glow', 0, 4.35, 4.5, 3.2, 0.1, 0.1);
-    c.slab('ceramic', [[0.6, 7.7], [-0.4, 13.6], [-1.5, 13.6], [-2.4, 7.7]], 1.3, 0, { y: 9, by: 0.3 });
+    c.slab('shell', [[0.6, 7.7], [-0.4, 13.6], [-1.5, 13.6], [-2.4, 7.7]], 1.3, 0, { y: 9, by: 0.3 });
     for (let i = 0; i < 4; i++) c.ring('glow', 0, 9.2 + i * 1.1, -0.95 - i * 0.02, 1.5 - i * 0.24, 0.08, 'y', 28);
     c.ball('glow', 0, 14.0, -0.95, 0.38);
     pulseTurret(c, 0, 4.2, -6.0, 0.5, 2, Math.PI);
   });
   for (const [x, z, a] of [[8.6, 12.6, -0.7], [9.4, 5.2, -0.7], [-10.0, 8.4, 0.7], [-11.0, 0.6, 0.7], [-11.4, -7.2, 0.7], [-11.6, -15, 0.7], [-4.4, -9.4, 0], [0.6, -9.4, 0], [9.6, -25.4, -0.7], [9.8, -33.2, -0.7]]) delta(c, x, y, z, a);
-  for (const [x, z] of [[-1.9, -14.6], [4.2, -3.2], [-7.8, -11.8], [5.4, 9.2]]) sailor(c, x, y, z, x, { coat: 'owner', legs: 'greyDark', hat: 'ceramic', scale: 1.25 });
+  for (const [x, z] of [[-1.9, -14.6], [4.2, -3.2], [-7.8, -11.8], [5.4, 9.2]]) sailor(c, x, y, z, x, { coat: 'owner', legs: 'greyDark', hat: 'shell', scale: 1.25 });
   return c.build();
 }

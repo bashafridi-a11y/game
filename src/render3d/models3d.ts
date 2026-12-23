@@ -13,6 +13,7 @@ import { type Action, makeAction } from './action';
 import { fitTrim, hasTrim } from './trims3d';
 import { makeTown } from './town3d';
 import { craftPaint, repaint } from './craftKit';
+import { type Waterline, waterline } from './wake';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import type { Anim3, Tool3 } from './units3d';
 
@@ -39,12 +40,19 @@ export interface ModelUnit {
   height: number;
   /** Turrets, barrels and throwing arms, for machines that have them. */
   action: Action | null;
+  /** Ships: the hull at the waterline, in tiles. */
+  hull?: Waterline;
+  /** Ships that fight with guns along their sides turn a flank to the enemy. */
+  broadside?: boolean;
+  /** Ships: where funnels smoke. */
+  funnels: Object3D[];
   update: (anim: Anim3, dt: number, tool: Tool3, load?: Load | null, speed?: number) => void;
   die: () => void;
   /** Flyers: tip the craft about its own middle (after `update`). `bank` rolls into a turn, `pitch` raises the nose. */
   lean?: (yaw: number, bank: number, pitch: number) => void;
 }
 
+const hulls = new Map<string, Waterline>();
 const ownerCache = new Map<string, MeshStandardMaterial>();
 /**
  * Owner-colour parts of the realistic rigs: their texture is a lifted grey whose alpha is 0 where
@@ -216,6 +224,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   let folkDress: ReturnType<typeof dressFolk> | null = null;
   let poser: Poser | null = null;
   let gait: GaitRig | null = null;
+  let hull: Waterline | undefined;
   {
     const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
@@ -279,7 +288,12 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     // Ships float: the model's own y = 0 is its waterline, so the hull below it sinks out of sight.
     const draught = spec.float ? Math.min(0, b.min.y) * k : 0;
     v.position.y = hover + draught;
-    if (spec.float) rideTop += draught;
+    if (spec.float) {
+      rideTop += draught;
+      let w = hulls.get(spec.ride);
+      if (!w) hulls.set(spec.ride, (w = waterline(assets.gltf(spec.ride)!.scene)));
+      hull = { len: w.len * k, beam: w.beam * k, mid: w.mid * k };
+    }
     if (spec.deck) {
       const d = assets.fitted(spec.deck.model, { length: spec.deck.len });
       if (d) {
@@ -353,6 +367,15 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   body.traverse((o) => {
     if (o.name === 'rotor') rotors.push(o);
   });
+  // Banks of oars pull together; funnels mark where their smoke rises.
+  const oars: Array<{ o: Object3D; z: number; y: number }> = [];
+  const funnels: Object3D[] = [];
+  body.traverse((o) => {
+    if (o.name === 'stroke') oars.push({ o, z: o.position.z, y: o.position.y });
+    else if (o.name === 'smoke') funnels.push(o);
+  });
+  let pull = 0;
+  let beat = Math.random() * 6;
   const mounted = !gait && /rider-|horse/.test(spec.ride);
   let dead = false;
   // Random phase so crowds do not move in lockstep.
@@ -367,6 +390,9 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     body,
     height,
     action,
+    hull,
+    broadside: spec.broadside,
+    funnels,
     lean: hover ? (yaw, bank, pitch) => {
       body.rotation.set(bank, yaw, pitch, 'YXZ');
       body.position.add(swung.copy(pivot).applyEuler(body.rotation).negate().add(pivot));
@@ -378,6 +404,15 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
         for (const [o, axis, rate] of spinners) o.rotation[axis] += rate * s;
         for (const r of rotors) r.rotation.y += s * 34;
+        if (oars.length) {
+          pull += ((anim === 'walk' ? 1 : 0) - pull) * (1 - Math.exp(-s / 0.35));
+          beat += s * 3.6;
+          // Blades drive aft in the water, then lift and swing forward.
+          for (const r of oars) {
+            r.o.position.z = r.z + Math.cos(beat) * 0.62 * pull;
+            r.o.position.y = r.y + Math.max(-0.12, -Math.sin(beat) * 0.6) * pull;
+          }
+        }
         if (hover) body.position.set(0, Math.sin(performance.now() / 450 + offset * 3) * 0.04, 0);
       }
       if (first && rideMixer) {

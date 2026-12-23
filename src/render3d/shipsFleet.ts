@@ -101,9 +101,9 @@ export function subNuclear(): Group {
     c.turn('gunmetal', s * 1.7, 0.4, -23.6, [[0, 0.7], [2.4, 0.9], [2.4, 0]], 'z', 16);
     c.turn('glow', s * 1.7, 0.4, -23.6, [[0.12, 0], [0.12, 0.55]], 'z', 16);
   }
-  c.slab('ceramic', [[12, 1.7], [10.6, 2.25], [-15, 2.25], [-17, 1.4], [0, 1.5]], 2.6, 0, { y: 2, by: 0.4 });
+  c.slab('shell', [[12, 1.7], [10.6, 2.25], [-15, 2.25], [-17, 1.4], [0, 1.5]], 2.6, 0, { y: 2, by: 0.4 });
   for (let i = 0; i < 5; i++) for (const s of [1, -1]) c.box(i % 2 ? 'greyDark' : 'owner', s * 0.5, 2.29, -5.4 - i * 1.7, 0.8, 0.08, 1.3);
-  c.fin('ceramic', [[2.0, 0, 6.8, 9.0, 1.9], [4.4, 0, 4.6, 6.0, 1.4], [5.2, 0, 3.4, 3.8, 0.7]]);
+  c.fin('shell', [[2.0, 0, 6.8, 9.0, 1.9], [4.4, 0, 4.6, 6.0, 1.4], [5.2, 0, 3.4, 3.8, 0.7]]);
   c.fin('glass', [[3.5, 0, 5.52, 2.2, 1.75], [4.3, 0, 4.76, 1.9, 1.55]]);
   c.rod('gunmetal', [0, 5.0, 1.4], [0, 8.4, 1.0], 0.14, 0.08, 8);
   c.ball('glow', 0, 8.5, 1.0, 0.2);
@@ -154,7 +154,7 @@ function lightGun(c: Craft, y: number, z: number, yaw = 0): void {
 
 /** Industrial Era: a lean four-funnelled torpedo-boat hunter with a turtleback bow. */
 export function escortIndustrial(): Group {
-  const c = afloat();
+  const c = afloat(1.15);
   const h = steelHull(c, { len: 42, beam: 5.4, free: 2.3, deck: 2.25, bowRise: 0.3, sternRise: -0.1, entry: 1.7, transom: 0.5, rake: 0.2, waist: 0.86, mid: -0.1, castles: [[0.5, 1, 1.1]] }, 'greyDark', { deck: 'deckGrey', lanes: 1 });
   // Turtleback: a rounded steel hood over the bow that throws the sea aside.
   sheet(c, 'greyLight', (u, t) => { const a = (t * 2 - 1) * Math.PI / 2; const w = h.half(u, h.rail(u)); return [Math.sin(a) * w, h.rail(u) - 0.05 + Math.cos(a) * Math.min(0.75, w * 0.6), h.z(u, h.rail(u))]; }, h.us(0.5, 0.995, 12), steps(0, 1, 10));
@@ -205,17 +205,17 @@ export function escortIndustrial(): Group {
 
 /** Modern Era: a small faceted submarine hunter, dark and low, with a rocket thrower forward. */
 export function escortModern(): Group {
-  const c = afloat();
-  const h = steelHull(c, { len: 40, beam: 6.8, free: 2.7, deck: 2.65, bowRise: 1.7, sternRise: 0, entry: 1.65, transom: 0.8, rake: 4.0, waist: 0.8, mid: -0.3 }, 'greyDark', { band: false, deck: 'deckGrey', lanes: 1 });
+  const c = afloat(1.15);
+  const h = steelHull(c, { len: 40, beam: 6.8, free: 2.7, deck: 2.65, bowRise: 1.7, sternRise: 0, entry: 1.65, transom: 0.8, rake: 4.0, waist: 0.8, mid: -0.3 }, 'hullGrey', { band: false, deck: 'deckGrey', lanes: 1 });
   // Splinter camouflage in the owner's colour.
-  const splinters: Array<[number, number, Paint]> = [[0.5, 0.09, 'owner'], [0.62, 0.025, 'white'], [-0.12, 0.13, 'nightDark'], [-0.62, 0.12, 'owner']];
+  const splinters: Array<[number, number, Paint]> = [[0.44, 0.17, 'owner'], [0.635, 0.03, 'white'], [-0.12, 0.13, 'nightDark'], [-0.7, 0.24, 'owner']];
   for (const s of [1, -1]) for (const [a, w, p] of splinters) sheet(c, p, (u, t) => h.at(u - t * 0.06, mix(0.5, h.rail(u - t * 0.06) - 0.12, t), s, 0.03), [a, a + w], steps(0, 1, 4));
   h.wale(c, 'black', (u) => h.rail(u) - 0.12, 0.12, 0.05);
   h.railing(c, 0.2, 0.96, { h: 1.0, gap: 1.8, r: 0.045 });
   h.railing(c, -0.99, -0.5, { h: 1.0, gap: 1.8, r: 0.045 });
   for (const s of [1, -1]) { const q = h.at(0.78, 3.0, s, 0.05); anchor(c, q[0], q[1], q[2], s, 1.0); }
   const y = 2.65;
-  navalGun(c, h.deck(0.5), 10.4, 0.88);
+  navalGun(c, h.deck(0.5), 10.6, 1.12);
   // Anti-submarine rockets: a round mount with a ring of tubes.
   c.turn('greyDark', 0, h.deck(0.3), 6.2, [[0, 1.0], [0.5, 0.7], [0.6, 0.7]], 'y', 18);
   c.within(0, h.deck(0.3) + 1.2, 6.2, { pitch: 0.5 }, () => {
@@ -237,6 +237,7 @@ export function escortModern(): Group {
     c.within(s * 2.4, y + 0.55, -9.9, { yaw: s * 0.5 }, () => { for (const k of [-0.3, 0.3]) c.turn('greyLight', k, 0, 0, [[-1.6, 0], [-1.6, 0.26], [1.5, 0.26], [1.6, 0]], 'z', 12); });
   }
   c.box('owner', 0, y + 6.4, -0.32, 1.1, 1.1, 0.1, -0.2);
+  c.box('owner', 0, y + 4.56, 0.0, 3.0, 0.08, 1.9);
   c.rod('greyLight', [0, y + 8, -1.2], [0, y + 10.6, -1.3], 0.13, 0.05, 6);
   searchRadar(c, 0, y + 8.1, -1.2, 1.7, 0.6);
   c.box('dark', 0, y + 2.85, -6.4, 2.6, 0.4, 2.4);
@@ -272,15 +273,15 @@ export function escortNuclear(): Group {
     c.rod('glow', [s * 2.62, y + 0.95, 4], [s * 1.16, y + 1.05, 14], 0.07, 0.07, 5);
     c.box('owner', s * 2.95, y + 1.5, -8, 0.16, 0.5, 6, 0, s * -0.02, s * 0.35);
     // Swept tail fins, drives.
-    c.fin('ceramic', [[y + 1.6, s * 2.2, -11.4, 4.6, 0.4], [y + 5.0, s * 3.1, -14.8, 2.2, 0.2]]);
+    c.fin('shell', [[y + 1.6, s * 2.2, -11.4, 4.6, 0.4], [y + 5.0, s * 3.1, -14.8, 2.2, 0.2]]);
     c.fin('owner', [[y + 4.0, s * 2.84, -13.8, 2.9, 0.28], [y + 5.06, s * 3.12, -14.84, 2.18, 0.22]]);
     c.turn('gunmetal', s * 1.3, y + 1.0, -17.0, [[0, 0.62], [1.4, 0.75], [1.4, 0]], 'z', 16);
     c.turn('glow', s * 1.3, y + 1.0, -17.0, [[0.1, 0], [0.1, 0.5]], 'z', 14);
   }
   // Cockpit bridge.
-  c.slab('ceramic', [[5.2, y + 1.7], [2.2, y + 3.6], [-6.6, y + 3.6], [-9.6, y + 1.8]], 3.9, 0, { y: y + 2.2, by: 0.75 });
+  c.slab('shell', [[5.2, y + 1.7], [2.2, y + 3.6], [-6.6, y + 3.6], [-9.6, y + 1.8]], 3.9, 0, { y: y + 2.2, by: 0.75 });
   sheet(c, 'glass', (x, t) => [x * mix(1.55, 1.15, t), y + mix(2.45, 3.45, t), mix(4.02, 2.44, t) + 0.06], [-1, 1], [0, 1]);
-  c.slab('ceramic', [[-1.6, y + 3.5], [-2.8, y + 6.3], [-3.5, y + 6.3], [-4.2, y + 3.5]], 0.8, 0, { y: y + 4.6, by: 0.2 });
+  c.slab('shell', [[-1.6, y + 3.5], [-2.8, y + 6.3], [-3.5, y + 6.3], [-4.2, y + 3.5]], 0.8, 0, { y: y + 4.6, by: 0.2 });
   for (let i = 0; i < 2; i++) c.ring('glow', 0, y + 4.8 + i * 0.7, -3.0 - i * 0.1, 0.8 - i * 0.15, 0.05, 'y', 22);
   c.ball('glow', 0, y + 6.5, -3.2, 0.2);
   pulseTurret(c, 0, y + 1.85, 8.6, 0.5, 2);
@@ -321,10 +322,10 @@ function launchPack(c: Craft, y: number, z: number, o: { r: number; len: number;
 
 /** Modern Era: a broad missile ship, tower forward, two raised packs of heavy tubes behind it. */
 export function missileshipModern(): Group {
-  const c = afloat();
-  const h = steelHull(c, { len: 60, beam: 13.4, free: 3.7, deck: 3.65, bowRise: 2.4, sternRise: 0, entry: 2.3, transom: 0.86, rake: 3.6, waist: 0.9, mid: -0.3 }, 'greyDark', { band: false, deck: 'deckGrey', lanes: 1 });
-  h.wale(c, 'owner', (u) => h.rail(u) - 1.0, 0.7, 0.06, -0.99, 0.96);
-  h.wale(c, 'white', (u) => h.rail(u) - 1.18, 0.12, 0.05, -0.99, 0.96);
+  const c = afloat(1.15);
+  const h = steelHull(c, { len: 60, beam: 13.4, free: 3.7, deck: 3.65, bowRise: 2.4, sternRise: 0, entry: 2.3, transom: 0.86, rake: 3.6, waist: 0.9, mid: -0.3 }, 'hullGrey', { band: false, deck: 'deckGrey', lanes: 1 });
+  h.wale(c, 'owner', (u) => h.rail(u) - 1.35, 1.05, 0.06, -0.99, 0.96);
+  h.wale(c, 'white', (u) => h.rail(u) - 1.52, 0.16, 0.05, -0.99, 0.96);
   h.wale(c, 'greyDark', (u) => h.rail(u) - 0.1, 0.12, 0.06);
   h.railing(c, -0.99, 0.97, { h: 1.1, gap: 2.0 });
   const y = 3.65;
@@ -342,6 +343,7 @@ export function missileshipModern(): Group {
   sheet(c, 'glass', (x, t) => [x * 2.55, y + mix(7.1, 7.95, t), mix(13.1, 12.84, t) + 0.05], [-1, 1], [0, 1]);
   for (const x of steps(-2.2, 2.2, 6)) c.box('navy', x, y + 7.52, 13.02, 0.13, 0.95, 0.1, -0.28);
   c.box('greyDark', 0, y + 8.48, 10.6, 6.6, 0.16, 5.2);
+  c.box('owner', 0, y + 8.58, 12.0, 6.2, 0.06, 2.0);
   for (const s of [1, -1]) {
     sheet(c, 'glass', (z, t) => [s * (mix(2.92, 2.76, t) + 0.05), y + mix(7.1, 7.95, t), z], [9.2, 12.6], [0, 1]);
     c.box('navy', s * 4.0, y + 6.25, 11.4, 2.4, 0.16, 2.2);
@@ -386,18 +388,18 @@ export function missileshipNuclear(): Group {
   const y = 4.4;
   c.slab('night', [[16, 2.6], [19, y - 0.3], [18.4, y], [-27.5, y], [-28.4, y - 0.4], [-27, 2.4]], 14.2, 0, { y: 3.4, by: 0.25 });
   c.box('greyDark', 0, y + 0.03, -5, 13.0, 0.08, 44);
-  for (const s of [1, -1]) { c.box('ceramic', s * 6.7, y + 0.35, -6, 0.5, 0.7, 40); c.box('glow', s * 6.42, y + 0.4, -6, 0.06, 0.1, 38); }
+  for (const s of [1, -1]) { c.box('shell', s * 6.7, y + 0.35, -6, 0.5, 0.7, 40); c.box('glow', s * 6.42, y + 0.4, -6, 0.06, 0.1, 38); }
   // Bridge forward: a low ceramic wedge.
-  c.slab('ceramic', [[17.4, y], [12.6, y + 3.4], [6.6, y + 3.4], [4.4, y]], 9.4, 0, { y: y + 1, by: 1.3 });
-  c.slab('ceramic', [[12.0, y + 3.3], [10.2, y + 5.6], [7.4, y + 5.6], [6.6, y + 3.3]], 5.0, 0, { y: y + 4.4, by: 0.6 });
+  c.slab('shell', [[17.4, y], [12.6, y + 3.4], [6.6, y + 3.4], [4.4, y]], 9.4, 0, { y: y + 1, by: 1.3 });
+  c.slab('shell', [[12.0, y + 3.3], [10.2, y + 5.6], [7.4, y + 5.6], [6.6, y + 3.3]], 5.0, 0, { y: y + 4.4, by: 0.6 });
   sheet(c, 'glass', (x, t) => [x * mix(2.35, 1.95, t), y + mix(3.75, 5.2, t), mix(11.65, 10.52, t) + 0.07], [-1, 1], [0, 1]);
   c.box('glow', 0, y + 3.55, 12.0, 4.6, 0.08, 0.08);
   c.box('owner', 0, y + 1.85, 14.98, 3.0, 0.08, 2.6, 0.616);
-  c.slab('ceramic', [[8.8, y + 5.5], [8.0, y + 10.2], [7.1, y + 10.2], [6.6, y + 5.5]], 1.1, 0, { y: y + 7, by: 0.26 });
+  c.slab('shell', [[8.8, y + 5.5], [8.0, y + 10.2], [7.1, y + 10.2], [6.6, y + 5.5]], 1.1, 0, { y: y + 7, by: 0.26 });
   for (let i = 0; i < 3; i++) c.ring('glow', 0, y + 7.0 + i * 0.95, 7.7 - i * 0.06, 1.1 - i * 0.2, 0.06, 'y', 26);
   c.ball('glow', 0, y + 10.5, 7.55, 0.3);
   for (const s of [1, -1]) { dome(c, s * 1.9, y + 5.6, 8.4, 0.5); c.box('dark', s * 3.6, y + 1.8, 9.4, 0.4, 0.9, 3.4, 0, 0, s * 0.6); }
-  for (const z of [-3.6, -17.0]) launchPack(c, y, z, { r: 1.45, len: 12, pitch: 0.82, cols: 3, rows: 1, shell: 'ceramic', glow: true });
+  for (const z of [-3.6, -17.0]) launchPack(c, y, z, { r: 1.45, len: 12, pitch: 0.82, cols: 3, rows: 1, shell: 'shell', glow: true });
   pulseTurret(c, 0, y, -25.2, 0.55, 2, Math.PI);
   return c.build();
 }

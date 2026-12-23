@@ -80,12 +80,15 @@ const FINISHES = {
   tar: { color: '#33271e', rough: 0.8, metal: 0, kind: WOOD },
   deckWood: { color: '#b99c74', rough: 0.85, metal: 0, kind: WOOD },
   skin: { color: '#b98360', rough: 0.7, metal: 0, kind: PLAIN },
+  /** Pale smooth plating of Nuclear Era ships. */
+  shell: { color: '#b9bfbb', rough: 0.45, metal: 0.15, kind: PANEL },
   black: { color: '#25282b', rough: 0.6, metal: 0.2, kind: PANEL },
   buff: { color: '#c39a5c', rough: 0.6, metal: 0.05, kind: PANEL },
   cream: { color: '#ddd5bf', rough: 0.6, metal: 0.03, kind: PANEL },
   antifoul: { color: '#7c3326', rough: 0.75, metal: 0.05, kind: PANEL },
   deckGrey: { color: '#5d6569', rough: 0.85, metal: 0.05, kind: PANEL },
-  navy: { color: '#8b959c', rough: 0.55, metal: 0.2, kind: PANEL },
+  hullGrey: { color: '#69757d', rough: 0.55, metal: 0.25, kind: PANEL },
+  navy: { color: '#aab4b9', rough: 0.55, metal: 0.2, kind: PANEL },
   netOrange: { color: '#b0602e', rough: 0.95, metal: 0, kind: CLOTH },
   dark: { color: '#15171a', rough: 0.7, metal: 0.2, kind: PLAIN },
   tyre: { color: '#232221', rough: 0.95, metal: 0, kind: PLAIN },
@@ -225,7 +228,10 @@ const FRAG_BUMP = `{
   vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
   float det = dot(sx, r1);
   vec3 grad = sign(det) * (dFdx(gRise) * r1 + dFdy(gRise) * r2) * unit;
-  normal = normalize(abs(det) * normal - grad * 0.8);
+  vec3 bent = abs(det) * normal - grad * 0.8;
+  // Edge-on or tiny faces have no slope to read: keep the plain normal rather than divide by zero.
+  float len = length(bent);
+  if (len > 1e-10 && len < 1e10) normal = bent / len;
 }`;
 
 /** Corners get little of the sky and less of the sun's bounce. */
@@ -388,8 +394,8 @@ export class Craft {
   private subs: Group[] = [];
   private frame = new Matrix4();
 
-  /** `dust` is how high road dust climbs up a ground vehicle, in metres; `afloat` hulls get no shade from the ground at y = 0; `stout` widens the whole craft. */
-  constructor(private dust = 0, private o: { afloat?: boolean; stout?: number } = {}) {
+  /** `dust` is how high road dust climbs up a ground vehicle, in metres; `afloat` hulls get no shade from the ground at y = 0; `stout` widens the whole craft; `ink` is the least breadth, in metres, of a part that gets an outline. */
+  constructor(private dust = 0, private o: { afloat?: boolean; stout?: number; ink?: number } = {}) {
     if (o.stout) this.frame.makeScale(o.stout, 1, 1);
   }
 
@@ -414,7 +420,9 @@ export class Craft {
     if (turn) m.multiply(turn);
     g.applyMatrix4(m.premultiply(this.frame));
     // Fine detail (wires, ribs, louvres) and doped canvas get no outline: it would only clutter them.
-    const inked = f.kind !== CLOTH && Math.min(...span) > 0.1 && Math.max(...span) > 0.3 ? 1 : 0;
+    // A big, busy hull is outlined only round its `ink`-sized masses.
+    const mid = span[b] + span[c] - Math.min(span[b], span[c]);
+    const inked = f.kind !== CLOTH && Math.min(...span) > (this.o.ink ? 0.5 : 0.1) && Math.max(...span) > 0.3 && mid > (this.o.ink ?? 0) ? 1 : 0;
     const col = new Color(f.color);
     const tone = new Float32Array(count * 3);
     const surf = new Float32Array(count * 4);
@@ -592,7 +600,7 @@ export class Craft {
    * round Y toward the target, `recoil` kicks back along its own Z when the gun fires.
    */
   sub(name: string, make: (c: Craft) => void): void {
-    const c = new Craft(0, { afloat: true });
+    const c = new Craft(0, { afloat: true, ink: this.o.ink });
     make(c);
     const g = c.build();
     g.name = name;

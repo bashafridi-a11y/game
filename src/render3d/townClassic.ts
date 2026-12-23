@@ -4,6 +4,7 @@ import {
   FRONT, TAU, archway, barrel, cart, casement, chimney, column, crate, door, dummy, fence, framing, gable, gableEnds, logPile, pediment, sacks, shieldOn, spearRack, target, tent, washing,
   type TownKit,
 } from './townKit';
+import { signalMast, stocks, timberStack, yardAnchor } from './yard3d';
 
 /**
  * Town buildings of the Medieval and Gunpowder Eras: half-timbered cottages
@@ -534,37 +535,36 @@ function crane(k: TownKit, x: number, z: number, yaw: number, h: number): void {
 }
 
 function dock(k: TownKit, era: number, roof: string): void {
-  k.box('ashlar', 0, 0, 0, 2.7, 0.07, 2.7);
-  k.box('slab', 0, 0.02, 0, 2.6, 0.06, 2.6);
+  k.box('ashlar', 0, 0, 0, 2.74, 0.07, 2.74);
+  k.box('slab', 0, 0.02, 0, 2.62, 0.06, 2.62);
   k.lift = 0.08;
-  if (era === 3) {
-    k.within(-0.36, 0, -0.42, 0, () => timberHouse(k, roof, 1.5, 0.92, { rise: 0.7, dormers: 2 }));
-    chimney(k, 'rubble', -1.0, 0.9, -0.42, 0.9, 0.18, 0.16, 1);
-  } else {
-    k.within(-0.36, 0, -0.42, PI / 2, () => steppedHouse(k, roof, 'brick', 1.5, 1.1, 0.96, 0.66));
-    chimney(k, 'brickDark', -0.9, 1.3, -0.6, 0.5, 0.12, 0.18, 2);
-    // Frames of a ship on the slip.
-    k.within(-0.4, 0, 0.78, 0, () => {
-      k.box('beam', 0, 0.03, 0, 1.3, 0.05, 0.05);
-      for (let i = 0; i < 8; i++) {
-        const u = -0.56 + i * 0.16;
-        const r = 0.24 * (1 - Math.abs(u / 0.75) ** 2.4);
-        for (const s of [-1, 1]) {
-          k.tube('plank', u, 0.06, 0, r * 1.05, 0.016, 0.014, 0.45, s * (PI / 2));
-          k.tube('plank', u, 0.06 + r * 0.45, s * r * 0.92, 0.2, 0.014, 0.011, 1.4, s * (PI / 2));
-        }
-      }
-    });
-  }
-  crane(k, 0.92, 0.35, 0.5, 1.02);
-  barrel(k, 0.5, 0.86);
-  barrel(k, 0.64, 0.92);
-  barrel(k, 0.57, 0.89, 1, 0.17);
-  crate(k, 1.0, -0.62, 0.22, 0.2);
-  crate(k, 1.02, -0.36, 0.17, 0.7);
-  sacks(k, 0.62, -0.98, 5, 4);
-  if (era === 3) for (let i = 0; i < 3; i++) k.tube('plank', -1.05, 0.06 + i * 0.05, 0.92 - i * 0.03, 0.9, 0.028, 0.02);
-  flag(k, 1.18, 0, -1.18, 1.6, 0.42);
+  k.within(-0.42, 0, -0.68, 0, () => {
+    if (era === 3) {
+      timberHouse(k, roof, 1.5, 0.92, { rise: 0.7, dormers: 2 });
+      chimney(k, 'rubble', -0.64, 0.9, 0, 0.9, 0.18, 0.16, 1);
+    } else {
+      k.within(0, 0, 0, PI / 2, () => steppedHouse(k, roof, 'brick', 1.5, 1.1, 0.96, 0.66));
+      chimney(k, 'brickDark', -0.54, 1.3, -0.18, 0.5, 0.12, 0.18, 2);
+    }
+  }, era === 3 ? 0.84 : 0.8);
+  // The ship on the slip, with its timber, crane, ironwork and signal mast round it.
+  stocks(k, era, -0.12, 0.7);
+  crane(k, 0.78, -0.1, 0.35, 0.98);
+  timberStack(k, 0.72, -1.08, 0.05);
+  signalMast(k, 1.14, -0.66, 1.75);
+  yardAnchor(k, 1.14, 0.42, 0.9, 0.9);
+  yardAnchor(k, 1.2, 0.68, 0.8, 0.7);
+  barrel(k, 0.3, -0.42);
+  barrel(k, 0.44, -0.38);
+  barrel(k, 0.37, -0.4, 1, 0.17);
+  crate(k, 0.34, -0.66, 0.18, 0.2);
+  sacks(k, 0.36, -0.9, 5, 4);
+  if (era === 4) {
+    // New guns waiting to go aboard, shot stacked by them.
+    for (let i = 0; i < 4; i++) k.within(1.08, 0, 0.9 + i * 0.1, 0, () => { k.box('beam', 0, 0, 0, 0.24, 0.02, 0.05); k.tube('black', -0.13, 0.045, 0, 0.3, 0.028, 0.018); k.ball('black', -0.14, 0.045, 0, 0.018); });
+    for (let i = 0; i < 6; i++) k.ball('black', 1.05 + (i % 3) * 0.045 + (i > 2 ? 0.02 : 0), i > 2 ? 0.062 : 0.025, 0.16 + (i > 2 ? 0.01 : 0), 0.024);
+  } else for (let i = 0; i < 3; i++) k.tube('plank', 0.92, 0.03 + (i >> 1) * 0.05, 1.0 + (i % 2) * 0.07, 0.36, 0.028, 0.024);
+  flag(k, 1.2, 0, -1.2, 1.6, 0.42);
   k.lift = 0;
 }
 

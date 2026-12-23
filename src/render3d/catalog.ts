@@ -94,6 +94,8 @@ export interface UnitSpec {
   tack?: Tack;
   /** Ship: sits with its waterline (the model's y = 0) on the water, hull below. */
   float?: boolean;
+  /** Ship: its guns fire from the sides, so it turns a flank to the enemy. */
+  broadside?: boolean;
   /** Ship: a model carried on deck (siege engine), fitted to `len` tiles, `y` tiles above the waterline and `z` ahead of the middle. */
   deck?: { model: string; len: number; y: number; z: number };
   /** Rocket pods on the roof (rocket artillery). */
@@ -205,6 +207,7 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
     case 'fisher':
       return era === 0 ? ship('raft', 0.78) : era <= 2 ? ship('skiff', 0.95) : era <= 4 ? ship('smack', 1.15) : era === 5 ? ship('steam-trawler', 1.35) : era === 6 ? ship('stern-trawler', 1.4) : ship('harvester', 1.35);
     case 'warship':
+      if (era === 4) return { ...ship('frigate', 2.2), broadside: true };
       return ship((['war-galley', 'war-galley', 'trireme', 'war-cog', 'frigate', 'ironclad', 'destroyer', 'storm-cutter'] as const)[era], [1.8, 1.8, 2.1, 1.7, 2.2, 2.3, 2.5, 2.4][era]);
     case 'siegeship':
       return era <= 2 ? { ...ship('catapult-barge', 1.9), deck: { model: 'proc/catapult', len: 0.5, y: 0.14, z: 0.3 } }
