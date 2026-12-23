@@ -3,7 +3,7 @@ import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, describeLev
 import { ERAS } from '../entities/eras';
 import { displayName } from '../entities/factions';
 import { STUDY_LEVELS, studiesAt, studyCost, type StudyId } from '../entities/studies';
-import { COUNTERS, KINDS, STRIKE, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { COUNTERS, KINDS, SCAN, STRIKE, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { LINES, STATS, TECH_LEVELS, techCost, techEra, type TechStat } from '../entities/upgrades';
 import { costOf } from '../systems/production';
 
@@ -65,6 +65,7 @@ const GROUPS = Object.keys(GROUP_NAME) as TreeGroup[];
 /** Words for the special jobs. One without an entry still appears, under its own id. */
 const POWERS: Record<string, { name: string; text: string; cost: Partial<Resources> }> = {
   strike: { name: 'Strike', text: `Charges a strike that hits everything within ${STRIKE.radius} tiles, friend and foe.`, cost: STRIKE.cost },
+  scan: { name: 'Satellite scan', text: `Shows everything within ${SCAN.radius} tiles of any spot for ${SCAN.seconds} seconds.`, cost: SCAN.cost },
 };
 
 const opensIn = (kind: EntityKind, faction: string): number => kindDef(kind, faction).minEra ?? 0;
