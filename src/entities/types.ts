@@ -103,6 +103,8 @@ export interface KindDef {
   fortification?: boolean;
   /** Sails: moves only on open water (see isSailable). */
   naval?: boolean;
+  /** A finished building of this kind the owner must have before it can be trained. */
+  needs?: EntityKind;
   /** Can travel under water, out of sight (engine/depth.ts). */
   dives?: boolean;
   /** Hears submarines this close (tiles). Before the Industrial Era half as far. */
@@ -177,15 +179,15 @@ export const KINDS: Record<EntityKind, KindDef> = {
   tank: { name: 'Tank', size: 1, maxHp: 120, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 1.3, cost: { wood: 100, gold: 150, stone: 50 }, buildTime: 30, attack: { damage: 16, range: 4, cooldown: 2.5 }, vsBuildings: 1.5, minEra: 5, role: 'vehicle' },
   // Ships sail on open water only (see isSailable in engine/map.ts).
   fisher: { name: 'Fishing Boat', size: 1, maxHp: 40, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.7, cost: { wood: 60 }, buildTime: 14, naval: true, role: 'civilian' },
-  warship: { name: 'Warship', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 8, speed: 1.9, cost: { wood: 140, gold: 40 }, buildTime: 26, attack: { damage: 7, range: 5, cooldown: 2 }, antiAir: true, naval: true, sonar: 4, depth: 1, minEra: 1, role: 'naval' },
+  warship: { name: 'Warship', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 8, speed: 1.9, cost: { wood: 140, gold: 40 }, buildTime: 26, attack: { damage: 7, range: 5, cooldown: 2 }, antiAir: true, naval: true, sonar: 3, depth: 0.5, minEra: 1, role: 'naval' },
   siegeship: { name: 'Siege Ship', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.3, cost: { wood: 180, gold: 90 }, buildTime: 34, attack: { damage: 18, range: 7, cooldown: 4.5 }, vsBuildings: 3, naval: true, minEra: 2, role: 'siege' },
   transport: { name: 'Transport', size: 1, maxHp: 140, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2, cost: { wood: 120 }, buildTime: 22, garrison: 8, naval: true, minEra: 1, role: 'naval' },
   // The modern fleet. Submarines slip past anyone without sonar; destroyers hunt them; a carrier is an airfield at sea, helpless
   // without escort; missile ships outrange everything but need others to see for them.
   submarine: { name: 'Submarine', size: 1, maxHp: 70, isBuilding: false, popCap: 0, pop: 2, sight: 6, speed: 2, cost: { wood: 110, gold: 110 }, buildTime: 30, attack: { damage: 26, range: 5.5, cooldown: 5 }, missile: { speed: 5, under: true }, seaOnly: true, dives: true, naval: true, sonar: 4, depth: 1, minEra: 5, role: 'naval' },
   destroyer: { name: 'Destroyer', size: 1, maxHp: 80, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.4, cost: { wood: 120, gold: 70 }, buildTime: 24, attack: { damage: 4, range: 4.5, cooldown: 1.2 }, antiAir: true, naval: true, sonar: 8, depth: 2.2, minEra: 5, role: 'naval' },
-  carrier: { name: 'Aircraft Carrier', size: 1, maxHp: 260, isBuilding: false, popCap: 0, pop: 4, sight: 10, speed: 1.2, cost: { wood: 260, gold: 300 }, buildTime: 55, trains: ['fighter', 'bomber'], deck: true, naval: true, minEra: 6, role: 'naval' },
-  missileship: { name: 'Missile Cruiser', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.4, cost: { wood: 160, gold: 220 }, buildTime: 42, attack: { damage: 30, range: 12, cooldown: 7 }, missile: { speed: 9 }, minRange: 4, splash: [1.2], vsBuildings: 2, naval: true, minEra: 6, role: 'siege' },
+  carrier: { name: 'Aircraft Carrier', size: 1, maxHp: 260, isBuilding: false, popCap: 0, pop: 4, sight: 10, speed: 1.2, cost: { wood: 260, gold: 300 }, buildTime: 55, trains: ['fighter', 'bomber'], deck: true, naval: true, needs: 'airfield', minEra: 6, role: 'naval' },
+  missileship: { name: 'Missile Cruiser', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.4, cost: { wood: 160, gold: 220 }, buildTime: 42, attack: { damage: 30, range: 12, cooldown: 7 }, missile: { speed: 9 }, minRange: 4, splash: [1.2], vsBuildings: 2, naval: true, needs: 'academy', minEra: 6, role: 'siege' },
   aircraft: { name: 'Aircraft', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, depth: 1, alt: 1.1, minEra: 6, role: 'air' },
   // Aeroplanes: fighters rule the sky but barely scratch the ground; bombers flatten towns but can't defend themselves.
   fighter: { name: 'Fighter', size: 1, maxHp: 75, isBuilding: false, popCap: 0, pop: 2, sight: 10, speed: 3.8, cost: { wood: 80, gold: 130 }, buildTime: 24, attack: { damage: 5, range: 3, cooldown: 0.6 }, flying: true, winged: 2.8, alt: 1.9, antiAir: true, vsBuildings: 0.3, bonus: { air: 3, naval: 0.6, vehicle: 0.5, siege: 0.6 }, minEra: 5, role: 'air' },

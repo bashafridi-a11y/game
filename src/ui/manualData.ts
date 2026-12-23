@@ -462,10 +462,10 @@ export function manualPages(): Page[] {
         {
           list: [
             `Submarines (from the ${ERAS[KINDS.submarine.minEra!].name}) travel under water, where the enemy cannot see them, and torpedo ships and docks. Firing gives one away for a few seconds. ${k('dive')} brings it to the surface: faster, sees further, but in plain sight.`,
-            `Sonar finds them: a destroyer hears ${KINDS.destroyer.sonar} tiles around it, a dock ${KINDS.dock.sonar}, warships, drones and other submarines ${KINDS.warship.sonar}. Satellites and lookouts see nothing below the water.`,
-            'Once found, only destroyers, warships, submarines, bombers and gunships can hit a submarine under water. Destroyers do it best by far.',
-            'An aircraft carrier is an airfield at sea. Aeroplanes built on it circle it, follow it and are mended beside it, and come back after an attack. Right-click your carrier with other aeroplanes to base them there; send them anywhere else and they leave it. It has no guns: escort it.',
-            `Missile ships reach ${KINDS.missileship.attack!.range} tiles, further than they can see. They fire by themselves at whatever your other units have in sight, but at nothing closer than ${KINDS.missileship.minRange} tiles.`,
+            `Sonar finds them: a destroyer hears ${KINDS.destroyer.sonar} tiles around it, a dock ${KINDS.dock.sonar}, drones and other submarines ${KINDS.submarine.sonar}, warships ${KINDS.warship.sonar}. Satellites and lookouts see nothing below the water.`,
+            'Once found, only destroyers, warships, submarines, bombers and gunships can hit a submarine under water. Destroyers do it best by far, warships poorly.',
+            'An aircraft carrier is an airfield at sea. Aeroplanes built on it circle it, follow it and are mended beside it, and come back after an attack. Right-click your carrier with other aeroplanes to base them there; send them anywhere else and they leave it. It has no guns: escort it. The dock can lay one down once you have an airfield.',
+            `Missile ships reach ${KINDS.missileship.attack!.range} tiles, further than they can see. They fire by themselves at whatever your other units have in sight, but at nothing closer than ${KINDS.missileship.minRange} tiles. They need an academy first.`,
           ],
         },
       ],

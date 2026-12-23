@@ -80,7 +80,7 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
   const lv = difficulty(ai.level);
   const pl = s.players[p];
   const { home, toFoe, saving, build } = ctx;
-  const own = (kind: EntityKind) => s.entities.filter((id) => s.c.owner[id] === p && s.c.kind[id] === kind);
+  const own = (kind: EntityKind) => s.entities.filter((id) => s.c.owner[id] === p && s.c.kind[id] === kind && s.c.base[id] === undefined);
   const seen = ai.intel.air ?? 0;
 
   // --- Flak: one battery on the enemy's side of town, more when their aircraft have been seen.
@@ -123,7 +123,7 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
 function flyWing(s: GameState, p: number, home: [number, number]): void {
   const ai = s.ai[p];
   const lv = difficulty(ai.level);
-  const wing = s.entities.filter((id) => s.c.owner[id] === p && WING_KINDS.includes(s.c.kind[id]));
+  const wing = s.entities.filter((id) => s.c.owner[id] === p && WING_KINDS.includes(s.c.kind[id]) && s.c.base[id] === undefined); // a carrier's planes have their own work
   if (!wing.length) return;
   const issue = (cmd: Parameters<typeof applyCommand>[1]) => applyCommand(s, cmd);
   const bombers = wing.filter((id) => s.c.kind[id] === 'bomber');
