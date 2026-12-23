@@ -140,7 +140,7 @@ describe('tower and castle levels', () => {
       s.players[0].era = defenceEra(k, 2);
       expect(blockReason(s, t, 'fortify')).toBeNull();
       setLevel(s, t, 2);
-      expect(blockReason(s, t, 'fortify')).toMatch(/^Requires/);
+      if (defenceEra(k, 3) > defenceEra(k, 2)) expect(blockReason(s, t, 'fortify')).toMatch(/^Requires/); // the last era has room for both
       s.players[0].era = defenceEra(k, 3);
       expect(blockReason(s, t, 'fortify')).toBeNull();
       setLevel(s, t, 3);

@@ -60,6 +60,8 @@ import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
+import { Missiles3D } from './missiles3d';
+import { underwater } from '../engine/depth';
 import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
 import { SoftFog } from '../render/fog';
@@ -100,6 +102,9 @@ type OverlayState = {
 };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
 
+/** Share of a submarine's height above the water that goes under when it dives. */
+const DIVE_DEPTH = 0.72;
+
 interface Ent {
   key: string;
   obj: Group;
@@ -128,6 +133,8 @@ interface Ent {
   /** Out of the player's sight: kept, not drawn. */
   hidden: boolean;
   /** Flyers: eased ground height under them, roll and pitch. */
+  /** Submarine: how far down it is, 0 (surface) to 1. */
+  dive?: number;
   air?: { y: number; bank: number; pitch: number };
 }
 
@@ -319,6 +326,7 @@ export class Renderer3D {
   private ents = new Map<EntityId, Ent>();
   private dying: Dying[] = [];
   private fx3 = new Effects3D();
+  private missiles = new Missiles3D();
   /** Shots whose impact effect has played (shooter id : shot tick). */
   private impacts = new Set<string>();
   private blastsSeen = new Set<string>();
@@ -396,7 +404,7 @@ export class Renderer3D {
     this.smaa = new SMAAPass();
     this.composer.addPass(this.smaa);
 
-    this.scene.add(this.fx3.root);
+    this.scene.add(this.fx3.root, this.missiles.root);
     registerNavy(this.assets);
     registerAir(this.assets);
     registerArms(this.assets);
@@ -803,7 +811,7 @@ export class Renderer3D {
         const a = (e.air ??= { y: gy(ix, iz), bank: 0, pitch: 0 });
         a.y += (gy(ix, iz) - a.y) * (1 - Math.exp(-dt / 0.5));
       }
-      const uy = def.flying ? e.air!.y : def.naval ? 0.02 : gy(ix, iz);
+      const uy = def.flying ? e.air!.y : def.naval ? 0.02 - this.sink(s, e, id, dt) : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
       // Off screen: neither drawn nor animated.
       const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
@@ -869,7 +877,7 @@ export class Renderer3D {
         const heavy = isVehicle(kind) || kind === 'cavalry';
         if (def.naval) {
           // A wake of white water astern.
-          if (Math.random() < dt * 6) this.fx3.emit('steam', ix - (pos.x - pr!.x) * 8, 0.05, iz - (pos.y - pr!.y) * 8, 1, 0.25);
+          if (Math.random() < dt * (underwater(s, id) ? 1.5 : 6)) this.fx3.emit('steam', ix - (pos.x - pr!.x) * 8, 0.05, iz - (pos.y - pr!.y) * 8, 1, 0.25);
         } else if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
       }
       let tool: Tool3 = 'none';
@@ -1050,6 +1058,7 @@ export class Renderer3D {
     }
     if (this.impacts.size > 4000) this.impacts.clear();
     this.fx3.projectiles(shots3);
+    this.missiles.update(s, interp.alpha, dt, this.fx3, gy, (x, y) => !vis.fog || vis.fog[Math.floor(y) * s.map.width + Math.floor(x)] === 2);
     this.fx3.update(dt);
 
     // Camera and the sun's shadow frustum follow the view.
@@ -1127,6 +1136,17 @@ export class Renderer3D {
   }
 
   /** Selection ring (with a quick pop when it appears), hover ring, and the flash on an order's target. */
+  /** How far below its waterline a ship sits: submarines slide under and up again, only the periscope staying out. */
+  private sink(s: GameState, e: Ent, id: EntityId, dt: number): number {
+    if (!s.c.sub[id]) return 0;
+    const want = underwater(s, id) ? 1 : 0;
+    e.dive = e.dive === undefined ? want : e.dive + Math.max(-dt / 1.6, Math.min(dt / 1.6, want - e.dive));
+    const k = e.dive * e.dive * (3 - 2 * e.dive);
+    const depth = k * e.height * DIVE_DEPTH;
+    e.ring.position.y = 0.03 + depth;
+    return depth;
+  }
+
   private showRing(s: GameState, e: Ent, id: EntityId, sel: boolean): void {
     const flash = this.order.target === id && this.time - this.order.at < 500 && Math.floor((this.time - this.order.at) / 125) % 2 === 0;
     const show = sel || flash || this.hoverId === id;

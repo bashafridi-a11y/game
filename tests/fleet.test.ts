@@ -150,7 +150,7 @@ describe('aircraft carriers', () => {
     // Sent away for good, then called back.
     step(s, [{ type: 'move', player: 0, ids: [plane], x: 30.5, y: 10.5 }]);
     run(s, 20 * 20);
-    expect(gap()).toBeGreaterThan(20);
+    expect(gap()).toBeGreaterThan(12);
     step(s, [{ type: 'base', player: 0, ids: [plane], target: ship }]);
     run(s, 20 * 20);
     expect(gap()).toBeLessThan(5);

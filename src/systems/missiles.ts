@@ -79,6 +79,13 @@ function seek(s: GameState, m: Missile, reach: number): EntityId {
   return best;
 }
 
+/** Names one missile, for whoever draws it or plays its sounds. */
+export function missileKey(m: Missile): string {
+  // A salvo rocket may change its target on the way, but never leaves together with another.
+  if (KINDS[m.kind].salvo) return `${m.from}:${m.start}`;
+  return `${m.from}:${m.start}:${m.target}:${m.impact}`;
+}
+
 export function missileSystem(s: GameState): void {
   if (!s.missiles.length) return;
   const due: Missile[] = [];

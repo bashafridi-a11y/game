@@ -6,6 +6,7 @@ All unit lines in `public/audio/voice` are original to Epochs (`src/audio/lines.
 - **Sound effects** (`audio/sfx/*.mp3`): generated with ElevenLabs text-to-sound (model `eleven_text_to_sound_v3`) from original text prompts. Sound effects: ElevenLabs.
 - **Alarm bell** (`audio/sfx/bell.mp3`): original, synthesised by `tools/audio/bell.py`. Free of the licence note below.
 - **Fire tower** (`audio/sfx/fire.mp3`): synthesised by `tools/audio/fire.py`, no samples.
+- **Submarine war** (`audio/sfx/torpedo.mp3`, `waterblast.mp3`, `sonar.mp3`): synthesised by `tools/audio/sea.py`, no samples.
 
 Licence note: these clips were made on the ElevenLabs free plan. The free plan requires attribution to ElevenLabs and does not grant a commercial licence. Before selling or publicly releasing Epochs, regenerate them on a paid plan or replace them with CC0 recordings.
 

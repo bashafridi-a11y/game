@@ -1,6 +1,7 @@
 import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
-import { garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
+import { SURFACE_SIGHT, garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
+import { hiddenFrom, sonarOf } from '../engine/depth';
 import { canAfford, distToEntity } from '../engine/world';
 import { alarmWorkers, calledIn, shelterRoom } from '../systems/alarm';
 import { canShelter } from '../systems/commands';
@@ -12,7 +13,7 @@ import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, study
 import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, damageFor, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
-import { studyIcon } from '../render/studyIcons';
+import { diveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
@@ -43,7 +44,7 @@ const BUILDS: [EntityKind, number, string][] = [
   ['quarry', 5, 'drop-off for stone and gold, worth 10% more here; researches picks, mining and ore carts'],
   ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
   ['academy', 6, 'researches sciences: masonry, engineering, ballistics, medicine, logistics, scholarship'],
-  ['dock', 10, 'on the shore: fishing boats, warships and transports; drop-off for food'],
+  ['dock', 10, 'on the shore: fishing boats, warships and transports, later submarines, destroyers, aircraft carriers and missile ships; hears submarines nearby; drop-off for food'],
 ];
 /** The Military page: one building for each arm. */
 const MILITARY: [EntityKind, number, string][] = [
@@ -55,6 +56,13 @@ const MILITARY: [EntityKind, number, string][] = [
   ['silo', 5, 'charges and launches area strikes'],
   ['satstation', 6, 'flies recon drones and scans any spot on the map from orbit'],
 ];
+/** What the ships of the modern fleet are for. */
+const SHIP_BLURB: Partial<Record<EntityKind, string>> = {
+  submarine: 'Travels unseen under water and torpedoes ships and docks. Destroyers, warships, docks and drones can find it; firing gives it away',
+  destroyer: 'Fast escort: hears submarines from afar and sinks them with depth charges; also shoots at aircraft',
+  carrier: 'A floating airfield: builds fighters and bombers that circle it, follow it and mend beside it. Unarmed: give it an escort',
+  missileship: 'Homing missiles with the longest reach of all, but needs others to see the target. Helpless up close',
+};
 const MILITARY_SLOT = 11;
 /** The Defences page of the worker's build menu. Walls and gates keep their keys on the main page too. */
 const DEFENCES: [EntityKind, number, string][] = [
@@ -268,7 +276,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.survey[id] ? 1 : 0}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.survey[id] ? 1 : 0}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.base[id]}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -318,13 +326,14 @@ export class Hud {
       else if (item === 'strike') blurb = ' · Charges one strike; launch it at any spot on the map';
       else if (item === 'scan') blurb = ` · Readies one scan: see everything within ${scanRadius(s, this.player)} tiles of any spot for ${SCAN.seconds}s`;
       else if (item === 'drone') blurb = ' · Unarmed, fast, sees far. Patrols on its own; only anti-air weapons can hit it';
+      else if (SHIP_BLURB[item as EntityKind]) blurb = ` · ${SHIP_BLURB[item as EntityKind]}`;
       else if (item === 'healer') blurb = ' · Heals nearby wounded units';
       return {
         key,
         tag: item,
         label,
         cost,
-        hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' || item === 'scan' ? label : `${KINDS[item].flying ? 'Build' : 'Train'} ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
+        hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' || item === 'scan' ? label : `${KINDS[item].flying || KINDS[item].naval ? 'Build' : 'Train'} ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
         enabled: !reason,
         icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : item === 'scan' ? portrait('satstation', pl.era, pl.faction, pl.color, 30) : portrait(item, unitEra(pl, item), pl.faction, pl.color, 30),
         run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
@@ -488,6 +497,15 @@ export class Hud {
         hint: 'Fly over the map on their own: new ground first, then whatever nobody has seen lately, keeping clear of the anti-air guns you know about. Any other order ends it.',
         run: () => this.cmds.push({ type: 'survey', player: this.player, ids: drones }),
       });
+    const subs = own.filter((id) => s.c.sub[id]);
+    if (subs.length) {
+      const down = subs.some((id) => s.c.sub[id].up);
+      out.push({
+        key: keyOf('dive'), tag: 'dive', label: down ? 'Dive' : 'Surface', enabled: true, icon: diveIcon(down),
+        hint: down ? 'Go under water: slower, but out of sight until something with sonar comes near' : `Come up: a third faster and sees ${SURFACE_SIGHT} tiles further, but everyone can see and shoot at it`,
+        run: () => this.cmds.push({ type: 'dive', player: this.player, ids: subs, down }),
+      });
+    }
     if (own.some((id) => KINDS[s.c.kind[id]].speed > 0))
       out.push({ key: keyOf('stop'), tag: 'stop', label: 'Stop', hint: 'Stop current orders', enabled: true, run: () => this.cmds.push({ type: 'stop', player: this.player, ids: own }) });
     return out;
@@ -555,7 +573,7 @@ export class Hud {
       run,
       hint: done
         ? `${r.line.name} ${st.label.toLowerCase()} fully upgraded (${st.describe(have * st.perLevel)})`
-        : `${st.names[lvl - 1]} (${r.line.name} ${st.label} ${ROMAN[lvl]}): ${st.describe(lvl * st.perLevel)} in total for ${r.line.kinds.map((k) => displayName(k, unitEra(pl, k), pl.faction)).join(' and ')} · ${costText(cost)} · ${time}s${reason ? ` (${reason})` : ''}`,
+        : `${st.names[lvl - 1]} (${r.line.name} ${st.label} ${ROMAN[lvl]}): ${st.describe(lvl * st.perLevel)} in total for ${r.line.kinds.filter((k) => unlocked(k, pl.era)).map((k) => displayName(k, unitEra(pl, k), pl.faction)).join(' and ')} · ${costText(cost)} · ${time}s${reason ? ` (${reason})` : ''}`,
     };
   }
 
@@ -646,6 +664,7 @@ export class Hud {
       if (arm > 0) bits.push(`Armour ${Math.round(arm * 100)}%`);
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
+      if (def.sonar) bits.push(`Sonar ${sonarOf(s, id)}`);
       bits.push(`Sight ${sightOf(s, id)}`);
       if (def.popCap) bits.push(`Housing +${def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[s.c.owner[id]], 'homes') : 0)}`);
       if (def.accepts) bits.push(`Takes ${def.accepts.join(' and ')}, +${Math.round((YARD_BONUS - 1) * 100)}% a load`);
@@ -680,6 +699,13 @@ export class Hud {
       }
       const pr = s.c.production[id];
       if (s.c.survey[id]) this.status.append(el('div', 'status-stats', 'On patrol'));
+      const dive = s.c.sub[id];
+      if (dive) this.status.append(el('div', 'status-stats', dive.up ? 'On the surface' : owner.id !== this.player ? 'Under water, spotted' : s.players.some((q) => q.id !== owner.id && !hiddenFrom(s, id, q.id)) ? 'Under water, but the enemy knows where' : 'Under water, unseen'));
+      if (def.deck) {
+        const wing = s.entities.filter((o) => s.c.base[o] === id).length;
+        this.status.append(el('div', 'status-stats', `Aircraft based here: ${wing}`));
+      }
+      if (s.c.base[id]) this.status.append(el('div', 'status-stats', 'Based on a carrier'));
       if (kind === 'satstation' && pr) this.status.append(el('div', 'status-stats', `Scans ready: ${pr.ready}`));
       if (kind === 'silo' && pr) this.status.append(el('div', 'status-stats', `Strikes ready: ${pr.ready}`));
       if (pr && pr.queue.length) {

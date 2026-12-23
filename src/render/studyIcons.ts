@@ -196,3 +196,16 @@ export function studyIcon(id: StudyId, level: number, size = 60): HTMLCanvasElem
   }
   return c;
 }
+
+/** Submarine button: the boat at the waterline with an arrow down (dive) or up (surface). */
+export function diveIcon(down: boolean, size = 60): HTMLCanvasElement {
+  const key = `dive|${down}|${size}`;
+  const c = cache.get(key) ?? glyphCanvas((g) => {
+    shape(g, 'M3 12.4C3 10.6 6 9.8 9 9.7L9.6 6.4L13.6 6.4L14.2 9.7C18 9.8 21 11 21 12.4C21 14 17.6 15 12 15C6.4 15 3 14.2 3 12.4Z', IRON, [12, 6], [12, 15]);
+    stroke(g, 'M12.6 6.4L12.6 3.6L14.4 3.6', 0.9, '#3a4046');
+    stroke(g, 'M2 11.4C4 10.4 5.4 12.4 7.4 11.4M16.6 11.4C18.6 10.4 20 12.4 22 11.4', 0.9, 'rgba(150, 215, 235, 0.95)');
+    stroke(g, down ? 'M12 16.6L12 21.4M9.8 19.4L12 21.6L14.2 19.4' : 'M12 21.8L12 17M9.8 19L12 16.8L14.2 19', 1.5, '#f0d48a');
+  }, size);
+  cache.set(key, c);
+  return c;
+}
