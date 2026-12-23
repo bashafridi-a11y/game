@@ -315,13 +315,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .tt-cost > span { display: inline-flex; align-items: center; gap: 3px; margin-right: 3px; white-space: nowrap; }
 .tt-group { background: rgba(214, 184, 120, 0.1); border-bottom: 1px solid rgba(214, 184, 120, 0.12); }
 .tt-group span { position: sticky; left: 0; display: inline-block; padding: 5px 12px; font-size: 13px; font-weight: 600; color: #e9d29a; }
-.tt-cell { padding: 8px; border-left: 1px solid rgba(214, 184, 120, 0.12); display: flex; flex-direction: column; gap: 6px; }
+.tt-cell { padding: 8px 5px; border-left: 1px solid rgba(214, 184, 120, 0.12); display: flex; flex-direction: column; gap: 6px; }
 .tt-cell.now { background: rgba(241, 210, 122, 0.06); }
 /* Not open yet: a line that runs to the era where the building arrives. */
 .tt-wait { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 14px 0 12px; font-size: 12px; color: #9d9480; border-left: 1px solid rgba(214, 184, 120, 0.12); }
 .tt-wait::before { content: ''; flex: 1; border-top: 1px dashed rgba(214, 184, 120, 0.3); }
 .tt-wait::after { content: ''; border: 5px solid transparent; border-left: 7px solid rgba(241, 210, 122, 0.7); border-right: 0; }
-.tt-makes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tt-makes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .tt-card { font-family: var(--ui-font); color: #d9cfb8; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(214, 184, 120, 0.16); border-radius: 7px; padding: 0; overflow: hidden; display: flex; flex-direction: column; text-align: center; cursor: default; min-width: 0; }
 .tt-card.new { border-color: rgba(241, 210, 122, 0.75); color: #fbeec6; }
 .tt-card.building { flex-direction: row; align-items: center; text-align: left; }
@@ -333,7 +333,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .tt-pic.glyph { background: radial-gradient(circle at 50% 40%, #4a4334, #24211b); }
 .tt-pic.glyph img { padding: 5px; }
 .tt-card.building .tt-pic { width: 66px; flex-shrink: 0; }
-.tt-name { font-size: 10.8px; letter-spacing: -0.2px; line-height: 1.2; padding: 4px 1px 5px; min-height: 35px; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere; }
+.tt-name { font-size: 10.5px; letter-spacing: -0.2px; line-height: 1.2; padding: 4px 1px 5px; min-height: 35px; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere; }
 .tt-card.building .tt-name { flex: 1; justify-content: flex-start; padding: 3px 7px; font-size: 12.5px; }
 .later .tt-pic { filter: grayscale(0.4) brightness(0.78); }
 .tt-card.later { color: #a79f8c; }
