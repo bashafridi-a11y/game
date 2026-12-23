@@ -62,6 +62,7 @@ import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
 import { Missiles3D } from './missiles3d';
 import { underwater } from '../engine/depth';
+import { diveShade } from './diveShade';
 import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
 import { SoftFog } from '../render/fog';
@@ -136,6 +137,8 @@ interface Ent {
   /** Flyers: eased ground height under them, roll and pitch. */
   /** Submarine: how far down it is, 0 (surface) to 1. */
   dive?: number;
+  /** Its dark shape seen through the water while it is down. */
+  shade?: Mesh;
   air?: { y: number; bank: number; pitch: number };
 }
 
@@ -399,6 +402,9 @@ export class Renderer3D {
       this.composer.addPass(this.gtao);
     }
     this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.14, 0.5, 0.95);
+    // One broken pixel (not a number, or absurdly bright) would spread through the blur over half the screen: tame it.
+    const glow = this.bloom.materialHighPassFilter;
+    glow.fragmentShader = glow.fragmentShader.replace(/(vec4 texel = [^;]+;)/, '$1\n float sum = dot(texel, vec4(1.0));\n if (isnan(sum) || isinf(sum)) texel = vec4(0.0);\n texel = min(texel, vec4(40.0));');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new ShaderPass(GradeShader));
     this.composer.addPass(new OutputPass());
@@ -1146,6 +1152,13 @@ export class Renderer3D {
     const k = e.dive * e.dive * (3 - 2 * e.dive);
     const depth = k * e.height * DIVE_DEPTH;
     e.ring.position.y = 0.03 + depth;
+    if (k > 0 && !e.shade) e.obj.add((e.shade = diveShade()));
+    if (e.shade) {
+      e.shade.visible = k > 0.05;
+      e.shade.position.y = 0.02 + depth;
+      e.shade.rotation.y = e.mo.yaw;
+      e.shade.scale.set(1.9, 1, 0.5);
+    }
     return depth;
   }
 
