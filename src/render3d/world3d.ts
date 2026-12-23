@@ -757,11 +757,11 @@ export class Renderer3D {
         const fort = isFort(kind);
         const level = levelOf(s, id);
         const mask = kind === 'wall' || kind === 'gate' ? wallMask(s.map, pos.x, pos.y, (o) => s.c.owner[o] === s.c.owner[id] && isFort(s.c.kind[o])) : 0;
-        const key = fort ? `f|${kind}|${era}|${team}|${mask}|${level}` : models ? `m|${kind}|${era}|${team}|${variant}` : `b|${kind}|${style}|${owner.color}`;
+        const key = fort ? `f|${kind}|${era}|${team}|${mask}|${level}` : models ? `m|${kind}|${era}|${team}|${variant}|${owner.faction}` : `b|${kind}|${style}|${owner.color}`;
         let e = this.ents.get(id);
         if (!e || e.key !== key) {
           if (e) this.scene.remove(e.obj);
-          const mb = fort ? makeFort(kind, era, team, mask, id, level) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant) : null;
+          const mb = fort ? makeFort(kind, era, team, mask, id, level) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant, owner.faction) : null;
           if (mb) {
             e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
             e.mb = mb;
@@ -1169,11 +1169,11 @@ export class Renderer3D {
       const owner = s.players[g.player];
       const style = eraStyle(owner.era);
       const size = KINDS[g.kind].size;
-      const key = `${models}|${g.kind}|${owner.era}|${owner.color}`;
+      const key = `${models}|${g.kind}|${owner.era}|${owner.color}|${owner.faction}`;
       if (!this.ghost || this.ghost.key !== key) {
         if (this.ghost) this.scene.remove(this.ghost.obj);
         const fortKind = isFort(g.kind);
-        const mb = fortKind ? makeFort(g.kind, owner.era, teamOf(owner.color), 0b00010001, 0) : models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0) : null;
+        const mb = fortKind ? makeFort(g.kind, owner.era, teamOf(owner.color), 0b00010001, 0) : models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0, owner.faction) : null;
         let obj: Object3D;
         if (mb) {
           obj = mb.root;
@@ -1249,7 +1249,7 @@ export class Renderer3D {
           const def = KINDS[kind];
           if (!def.isBuilding || isFort(kind) || (def.minEra ?? 0) > era) continue;
           // The solid building with its scaffolding, then the see-through copy shown while placing it.
-          const make = () => makeModelBuilding(this.assets, kind, era, def.size, team, 0)?.root;
+          const make = () => makeModelBuilding(this.assets, kind, era, def.size, team, 0, p.faction)?.root;
           this.warming.push(make, () => {
             const o = make();
             if (o) ghostly(o);

@@ -5,6 +5,8 @@ import { classicTown } from './townClassic';
 import { earlyTown } from './townEarly';
 import { TownKit } from './townKit';
 import { modernTown, stationDish } from './townModern';
+import { nationTown } from './townNations';
+import { TOWN_STYLES } from './townStyle';
 
 /**
  * The town: houses, stores, barracks, capitals, factories, airfields, silos
@@ -30,15 +32,16 @@ const cache = new Map<string, TownModel | null>();
 
 /** Draw a building into the kit; false when towns have no design for the kind. */
 export function drawTown(k: TownKit, kind: EntityKind, era: number, v: number, team: Team): boolean {
+  if (k.style && nationTown(k, kind, era, v, k.style)) return true;
   return era <= 2 ? earlyTown(k, kind, era, v) : era <= 4 ? classicTown(k, kind, era, v, team === 'blue') : modernTown(k, kind, era, v);
 }
 
-export function makeTown(kind: EntityKind, era: number, size: number, team: Team, variant: number): TownModel | null {
+export function makeTown(kind: EntityKind, era: number, size: number, team: Team, variant: number, faction = ''): TownModel | null {
   const v = kind === 'house' ? variant % HOUSES[era] : 0;
-  const key = `${kind}|${era}|${team}|${v}`;
+  const key = `${kind}|${era}|${team}|${v}|${faction}`;
   let t = cache.get(key);
   if (t === undefined) {
-    const k = new TownKit();
+    const k = new TownKit(TOWN_STYLES[faction]);
     if (!drawTown(k, kind, era, v, team)) t = null;
     else {
       const model = k.build(era, team, TEAM_COLOR[team], GLOW[team]);

@@ -33,6 +33,7 @@ import type { Team } from './catalog';
 import { CONCRETE, DARK, Kit, METAL, STONE, STONE_DARK, WOOD, WOOD_DARK, plainMaterial } from './fortKit';
 import { pbrTex } from './pbr';
 import { Face, TRIM, flat } from './stoneCastle';
+import type { TownStyle } from './townStyle';
 
 /**
  * Parts and materials for the town buildings (townEarly, townClassic, townModern).
@@ -82,6 +83,32 @@ const PHOTO: Record<string, Photo> = {
   brick: { tex: '@brick', scale: 2.3, tint: '#b0705a', gain: 1.15, sat: 1, wear: 0.6 },
   brickDark: { tex: '@brick', scale: 2.3, tint: '#8a5444', gain: 1.1, sat: 1, wear: 0.7 },
   brickPale: { tex: '@brick', scale: 2.3, tint: '#d2ac7e', gain: 1.15, sat: 1, wear: 0.6 },
+  // Roofs and walls of the nations (townStyle.ts).
+  shingle: { tex: 'wood_planks', scale: 2.4, tint: '#9a7a60', gain: 1.9, sat: 0.4, wear: 0.7 },
+  seaSlate: { tex: 'roof_slate', scale: 2.2, tint: '#7ea3c4', gain: 2.1, sat: 0.4, wear: 0.4 },
+  forgeSlate: { tex: 'roof_slate', scale: 2.2, tint: '#7c838e', gain: 2.0, sat: 0.3, wear: 0.5 },
+  amberTile: { tex: 'roof_clay', scale: 2.2, tint: '#dc9a4e', gain: 1.75, sat: 0.4, wear: 0.4 },
+  romanTile: { tex: 'roof_clay', scale: 2.2, tint: '#d59168', gain: 1.75, sat: 0.4, wear: 0.45 },
+  jadeTile: { tex: 'roof_clay', scale: 2.4, tint: '#74bda6', gain: 1.95, sat: 0.12, wear: 0.35, rough: 0.75 },
+  goldTile: { tex: 'roof_clay', scale: 2.4, tint: '#f0bd48', gain: 2.1, sat: 0.15, wear: 0.3, rough: 0.65 },
+  oliveTile: { tex: 'roof_clay', scale: 2.4, tint: '#8cb884', gain: 1.8, sat: 0.12, wear: 0.35, rough: 0.75 },
+  turquoise: { tex: 'roof_clay', scale: 3, tint: '#4dbcc4', gain: 1.9, sat: 0.08, wear: 0.25, rough: 0.65 },
+  lead: { tex: 'metal_painted', scale: 1.4, tint: '#8c9aa6', gain: 1.4, sat: 0.1, wear: 0.4, metal: 0.25, rough: 0.5 },
+  lacquer: { tex: 'wood_dark', scale: 1.8, tint: '#b5402c', gain: 1.9, sat: 0.2, wear: 0.15, rough: 0.6 },
+  whitewash: { tex: 'plaster', scale: 0.9, tint: '#f3ecdc', gain: 1.25, sat: 0.2, wear: 0.5 },
+  cream: { tex: 'plaster', scale: 0.9, tint: '#f0dfbb', gain: 1.22, sat: 0.3, wear: 0.55 },
+  sandWash: { tex: 'plaster', scale: 0.9, tint: '#e6c794', gain: 1.2, sat: 0.3, wear: 0.65 },
+  redEarth: { tex: 'plaster', scale: 0.9, tint: '#c98d62', gain: 1.15, sat: 0.3, wear: 0.7 },
+  roseWash: { tex: 'plaster', scale: 0.9, tint: '#d99a7c', gain: 1.18, sat: 0.3, wear: 0.55 },
+  pompeii: { tex: 'plaster', scale: 0.9, tint: '#b5533a', gain: 1.12, sat: 0.3, wear: 0.55 },
+  honey: { tex: 'stone_block', scale: 1.4, tint: '#deb878', gain: 2.4, sat: 0.3, wear: 0.55 },
+  sandstone: { tex: 'stone_block', scale: 1.4, tint: '#dcc194', gain: 2.4, sat: 0.3, wear: 0.55 },
+  travertine: { tex: 'stone_block', scale: 1.3, tint: '#e4dac4', gain: 2.4, sat: 0.2, wear: 0.5 },
+  ashlarPale: { tex: 'stone_block', scale: 1.4, tint: '#ccc8bc', gain: 2.35, sat: 0.2, wear: 0.6 },
+  ashlarWarm: { tex: 'stone_block', scale: 1.4, tint: '#b39a80', gain: 2.2, sat: 0.35, wear: 0.65 },
+  mudBrick: { tex: '@brick', scale: 2.6, tint: '#d6a970', gain: 1.15, sat: 1, wear: 0.65 },
+  brickRoman: { tex: '@brick', scale: 2.6, tint: '#c47c58', gain: 1.15, sat: 1, wear: 0.55 },
+  greyBrick: { tex: '@brick', scale: 2.4, tint: '#a3a39b', gain: 1.1, sat: 1, wear: 0.6 },
   copper: { tex: 'metal_painted', scale: 1.4, tint: '#7fb09a', gain: 1.35, sat: 0.1, wear: 0.6, rough: 0.7 },
   sheet: { tex: '@ribbed', scale: 2.2, tint: '#a9adad', gain: 1.0, sat: 1, wear: 0.7, metal: 0.25, rough: 0.6 },
   sheetRust: { tex: '@ribbed', scale: 2.2, tint: '#9a7a62', gain: 1.0, sat: 1, wear: 1, metal: 0.15, rough: 0.75 },
@@ -251,7 +278,17 @@ vec2 gTop;`)
   float foot = smoothstep(0.34, 0.0, vTUp + (streak - 0.45) * 0.5) * side;
   c *= mix(1.0, 0.62 + patchy * 0.8, wear);
   c *= 1.0 - wear * (0.34 * smoothstep(0.52, 0.34, streak) * side + 0.38 * foot);
+  // Roofs: odd replaced tiles, sun-bleached and damp patches, and moss where the damp stays.
+  float slope = smoothstep(0.2, 0.45, abs(n.y)) * (1.0 - smoothstep(0.965, 0.995, abs(n.y))) * step(0.2, wear);
+  float odd = fract(sin(dot(floor(gTop * vec2(5.0, 7.0)), vec2(12.9898, 78.233))) * 43758.5453);
+  float damp = texture2D(tGrime, vTPos.xz * 0.47 + 0.31).g;
+  c *= 1.0 + slope * (odd - 0.5) * 0.3;
+  c *= mix(vec3(1.0), mix(vec3(1.12, 1.02, 0.9), vec3(0.84, 0.92, 0.98), smoothstep(0.32, 0.62, damp)), slope);
+  // Walls catch light toward the eaves.
+  c *= mix(0.88, 1.06, smoothstep(0.0, 1.1, vTUp));
   diffuseColor.rgb *= vS0.rgb * c;
+  float moss = slope * wear * smoothstep(0.46, 0.62, damp) * smoothstep(0.35, 0.6, texture2D(tGrime, vTPos.zx * 1.9).g);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.125, 0.04), moss * 0.7);
 }`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vS2.x;')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vS2.y;')
@@ -357,6 +394,10 @@ let surface: TownSurface | null = null;
 /** A Kit with the town materials and a movable origin, so whole sub-buildings can be placed and turned. */
 export class TownKit extends Kit {
   private frame: Matrix4 | null = null;
+  /** The nation whose surfaces and roof shapes the building takes. */
+  constructor(readonly style?: TownStyle) {
+    super();
+  }
   /** Points smoke rises from, in building space. */
   readonly smoke: Vector3[] = [];
 
@@ -386,7 +427,7 @@ export class TownKit extends Kit {
     surface ??= new TownSurface();
     const all: BufferGeometry[] = [];
     for (const [color, list] of this.parts) {
-      const row = surface.row(color, teamColor, glow);
+      const row = surface.row(this.style?.paint[color] ?? color, teamColor, glow);
       for (const geo of list) {
         geo.setAttribute('surf', new BufferAttribute(new Uint8Array(geo.attributes.position.count).fill(row), 1));
         all.push(geo);
@@ -411,9 +452,16 @@ export function gable(k: Kit, mat: string, x: number, y: number, z: number, l: n
   s.moveTo(-b, -drop);
   s.lineTo(0, h);
   s.lineTo(b, -drop);
-  s.lineTo(b, -drop + thick);
-  s.lineTo(0, h + thick * 1.25);
-  s.lineTo(-b, -drop + thick);
+  if (k instanceof TownKit && k.style?.swept) {
+    // Eastern slopes flatten toward eaves that turn up.
+    s.lineTo(b * 1.1, -drop + thick + h * 0.14);
+    s.quadraticCurveTo(b * 0.55, h * 0.3 + thick, 0, h + thick * 2);
+    s.quadraticCurveTo(-b * 0.55, h * 0.3 + thick, -b * 1.1, -drop + thick + h * 0.14);
+  } else {
+    s.lineTo(b, -drop + thick);
+    s.lineTo(0, h + thick * 1.25);
+    s.lineTo(-b, -drop + thick);
+  }
   s.closePath();
   const g = new ExtrudeGeometry(s, { depth: l + eave * 2, bevelEnabled: false });
   g.translate(0, 0, -l / 2 - eave).rotateY(Math.PI / 2);

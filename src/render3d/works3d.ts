@@ -7,6 +7,8 @@ import type { Team } from './catalog';
 import { DARK } from './fortKit';
 import { GLOW, TEAM_COLOR, scaffolding } from './town3d';
 import { TownKit, thatchRoof } from './townKit';
+import { nationWorks } from './townNations';
+import { TOWN_STYLES, type TownStyle } from './townStyle';
 
 /**
  * The buildings of the trades and arms: lumber yard, quarry, stables, siege
@@ -51,8 +53,8 @@ function lookOf(name: string, era: number, team: Team): string {
 
 /** The town kit with those names. */
 export class WorksKit extends TownKit {
-  constructor(readonly era: number, readonly team: Team) {
-    super();
+  constructor(readonly era: number, readonly team: Team, style?: TownStyle) {
+    super(style);
   }
   override add(geo: BufferGeometry, color: string, pos: Vector3, rot?: Euler, scale?: Vector3): void {
     super.add(geo, lookOf(color, this.era, this.team), pos, rot, scale);
@@ -1080,13 +1082,13 @@ export interface WorksModel {
 }
 
 /** The finished building; geometry is shared between copies of the same look. */
-export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: number, team: Team): WorksModel {
-  const key = `${kind}|${era}|${team}`;
+export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: number, team: Team, faction = ''): WorksModel {
+  const key = `${kind}|${era}|${team}|${faction}`;
   let c = cache.get(key);
   if (!c) {
-    const k = new WorksKit(era, team);
+    const k = new WorksKit(era, team, TOWN_STYLES[faction]);
     const props: Prop[] = [];
-    const height = WORKS[kind](k, era, props);
+    const height = nationWorks(k, kind, era, props) ?? WORKS[kind](k, era, props);
     const group = k.build(era, team, TEAM_COLOR[team], GLOW[team]);
     cache.set(key, (c = { group, scaffold: scaffolding(size, Math.min(height, size * 0.75), era, team), props, height, smoke: k.smoke }));
   }

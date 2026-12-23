@@ -1,0 +1,33 @@
+/**
+ * How each nation builds. `paint` swaps the common surfaces for the nation's own (names from
+ * townKit.ts), so every building on its towns shares one set of roofs, walls and timbers. `own` picks
+ * the nation's own designs for its main buildings (townNations.ts); the others keep the common shapes.
+ */
+export interface TownStyle {
+  paint: Record<string, string>;
+  own?: 'rome' | 'east' | 'desert';
+  /** Roof slopes curve up toward the eaves. */
+  swept?: boolean;
+  /** Tiles of the great roofs and domes. */
+  dome: string;
+  /** Desert nations: the shape of their domes. */
+  shape?: 'onion' | 'pointed' | 'round';
+}
+
+const roofs = (r: string): Record<string, string> => ({ slates: r, tiles: r, team: r });
+
+export const TOWN_STYLES: Record<string, TownStyle> = {
+  // Highland clans: tarred shingles over red-ochre walls.
+  ashen: { paint: { ...roofs('shingle'), lime: 'redEarth', ochre: 'redEarth', ashlar: 'ashlarWarm' }, dome: 'shingle' },
+  // Sea people: blue slate and whitewash.
+  tide: { paint: { ...roofs('seaSlate'), ochre: 'whitewash', lime: 'whitewash', ashlar: 'ashlarPale' }, dome: 'seaSlate' },
+  // Sun kingdom: honey stone under amber tiles.
+  sun: { paint: { ...roofs('amberTile'), ashlar: 'honey', rubble: 'honey', lime: 'cream', brick: 'brickPale', brickDark: 'brickPale' }, dome: 'amberTile' },
+  // Forge towns: near-black slate, dark brick and grey stone.
+  iron: { paint: { ...roofs('forgeSlate'), lime: 'brickDark', ochre: 'brickDark', ashlar: 'ashlarDark' }, dome: 'forgeSlate' },
+  rome: { paint: { ...roofs('romanTile'), ashlar: 'travertine', rubble: 'ashlarPale', lime: 'cream', ochre: 'pompeii', brick: 'brickRoman', brickDark: 'brickRoman' }, own: 'rome', dome: 'romanTile' },
+  china: { paint: { ...roofs('jadeTile'), beam: 'lacquer', ochre: 'whitewash', lime: 'whitewash', ashlar: 'greyBrick', rubble: 'greyBrick', brick: 'greyBrick', brickDark: 'greyBrick' }, own: 'east', swept: true, dome: 'goldTile' },
+  persia: { paint: { ...roofs('turquoise'), ashlar: 'mudBrick', rubble: 'mudBrick', lime: 'sandWash', ochre: 'sandWash', brick: 'mudBrick', brickDark: 'mudBrick' }, own: 'desert', dome: 'turquoise', shape: 'onion' },
+  saracen: { paint: { ...roofs('oliveTile'), ashlar: 'sandstone', rubble: 'sandstone', lime: 'whitewash', ochre: 'cream', brick: 'sandstone', brickDark: 'sandstone' }, own: 'desert', dome: 'oliveTile', shape: 'pointed' },
+  ottoman: { paint: { ...roofs('romanTile'), ashlar: 'travertine', rubble: 'ashlarPale', lime: 'cream', ochre: 'roseWash', brick: 'brickPale', brickDark: 'brickRoman' }, own: 'desert', dome: 'lead', shape: 'round' },
+};

@@ -113,7 +113,13 @@ export interface UnitSpec {
   held?: Weapon;
 }
 
-const H = 0.62; // a person stands about 0.62 tiles tall
+/**
+ * A person stands this many tiles tall: larger than life beside the houses, so that faces, arms and
+ * colours can be told apart at playing distance.
+ */
+const H = 0.8;
+/** Riders grow with the people on foot. */
+const RIDER = 1.2;
 
 /** A sculpted, rigged CC0 figure with its own idle/move/fight/die clips and owner-colour mask. */
 const rig = (name: string, h = H): UnitSpec => ({ ride: `real/${name}`, rigH: h, rideYaw: FACE_Z, team: true });
@@ -144,7 +150,7 @@ function nationSpec(kind: EntityKind, era: number, faction: string): UnitSpec | 
     if ('folk' in champion) return folk(champion.folk, champion.woman, H * champion.size);
     if ('rig' in champion) return { ...rig(champion.rig, H * champion.size), hat: champion.hat, dye: champion.dye };
     const { rider, len, hat, dye, tack, bow, minRank } = champion;
-    return { ride: `real/${rider}`, rideLen: len, rideYaw: FACE_Z, team: true, hat, dye, tack, bow, minRank };
+    return { ride: `real/${rider}`, rideLen: len * RIDER, rideYaw: FACE_Z, team: true, hat, dye, tack, bow, minRank };
   }
   const look = LOOKS[faction];
   if (!look) return undefined;
@@ -204,7 +210,7 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
       // Stone and Bronze: the sculpted warrior on a bay horse (tools/assets/recipes/rider-warrior.json).
       if (era <= 5) {
         const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
-        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
+        return { ride: `real/${r}`, rideLen: 0.86 * RIDER, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
       return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : engine('proc/scoutcar', 1.25);
     case 'siege':
@@ -261,12 +267,12 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
     case 'unique':
       if (faction === 'ashen') return folk({ dress: { coat: '#7a3420', legs: '#4a2f1e', shirt: '#a05a34', finish: 'hide', hat: 'band', fur: '#5a3a26', skirt: 'team', bareShins: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.08);
       if (faction === 'tide') return folk({ dress: { coat: '#3d5568', legs: '#2f3d4a', shirt: '#e8e2d0', hat: 'cowl', back: 'satchel', skirt: '#35495a' }, stance: 'throw', right: 'harpoon' });
-      if (faction === 'sun') return { ride: 'real/rider-crusader', rideLen: 0.88, rideYaw: FACE_Z, team: true, minRank: 1 };
+      if (faction === 'sun') return { ride: 'real/rider-crusader', rideLen: 0.88 * RIDER, rideYaw: FACE_Z, team: true, minRank: 1 };
       return folk({ dress: { coat: '#5c5148', legs: '#3d3a38', shirt: '#d8cdb8', hat: 'goggles', back: 'satchel', apron: '#7b4d28' }, stance: 'throw', right: 'bomb' });
     case 'hero':
       if (faction === 'ashen') return folk({ dress: { coat: '#5e2b1c', legs: '#3f291b', shirt: '#8a4a2a', finish: 'plate', hat: 'crown', fur: '#6b4a30', skirt: 'team', cape: true, pauldrons: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.22);
       if (faction === 'tide') return { ...rig('inf-musketman', H * 1.18), minRank: 3 };
-      if (faction === 'sun') return { ride: 'real/rider-knight', rideLen: 0.98, rideYaw: FACE_Z, team: true, minRank: 3 };
+      if (faction === 'sun') return { ride: 'real/rider-knight', rideLen: 0.98 * RIDER, rideYaw: FACE_Z, team: true, minRank: 3 };
       return folk({ dress: { coat: '#6a4a32', legs: '#3f3a36', shirt: '#efe6cf', hat: 'goggles', back: 'boiler', apron: '#8a5528' }, stance: 'heavy', right: 'wrench' }, false, H * 1.18);
     default:
       return gatherer(era, false);
