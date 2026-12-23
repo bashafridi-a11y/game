@@ -138,7 +138,7 @@ export const LOOKS: Record<string, NationLook> = {
     ranged: { 1: bow(SARACEN), 2: bow({ ...SARACEN, finish: 'mail' }, 'compbow'), 3: bow({ ...SARACEN, finish: 'mail', hat: 'turbanhelm' }, 'compbow') },
     hats: { 4: 'turban', 5: 'keffiyeh', 6: 'keffiyeh', 7: 'neckveil' },
     riderHats: { 1: 'turban', 2: 'turban', 3: 'turbanhelm', 4: 'turban', 5: 'keffiyeh' },
-    dye: '#d8ccac',
+    dye: '#c9b083',
     livery: { coat: '#e0d2ac', mark: '#4f8078', pattern: 'star' },
   },
   ottoman: {
@@ -176,7 +176,7 @@ export const CHAMPIONS: Record<string, Partial<Record<EntityKind, Champion>>> = 
     hero: { rider: 'rider-knight', hat: 'crown', len: 0.98, dye: '#c79a58', minRank: 3 },
   },
   saracen: {
-    unique: { rider: 'rider-warrior', hat: 'turban', len: 0.86, dye: '#e4d8b8', tack: 'saddle', bow: 'compbow' },
+    unique: { rider: 'rider-warrior', hat: 'turban', len: 0.86, dye: '#c0a070', tack: 'saddle', bow: 'compbow' },
     hero: { rider: 'rider-knight', hat: 'turbanhelm', len: 0.98, dye: '#efe6cc', minRank: 3 },
   },
   ottoman: {

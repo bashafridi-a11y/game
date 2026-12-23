@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityKind } from '../src/entities/types';
+import { FACTIONS as PEOPLES } from '../src/entities/factions';
 import { allModels, unitSpec } from '../src/render3d/catalog';
 import { poseFor, type FolkAnim, type Stance } from '../src/render3d/folk';
 import type { Tool } from '../src/render3d/props';
 
-const FACTIONS = ['ashen', 'tide', 'sun', 'iron'];
+const FACTIONS = PEOPLES.map((f) => f.id);
 const BADGE = { hats: ['straw', 'hardhat'], backs: ['basket', 'toolpack'] };
 
 describe('people', () => {
@@ -32,7 +33,7 @@ describe('people', () => {
   });
 
   it('keeps every hand target within reach and every value finite', () => {
-    const stances: Stance[] = ['worker', 'staff', 'medic', 'bow', 'sling', 'throw', 'sword', 'spear', 'pike', 'heavy'];
+    const stances: Stance[] = ['worker', 'staff', 'medic', 'bow', 'sling', 'throw', 'sword', 'spear', 'pike', 'heavy', 'aim'];
     const anims: FolkAnim[] = ['idle', 'walk', 'attack', 'work'];
     const tools: Array<Tool | 'none'> = ['none', 'axe', 'pick', 'hammer', 'basket', 'hoe'];
     for (const s of stances) for (const a of anims) for (const tool of tools) for (let t = 0; t < 3; t += 0.07) {

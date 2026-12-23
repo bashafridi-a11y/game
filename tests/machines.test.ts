@@ -1,16 +1,18 @@
 import { Mesh, type BufferGeometry, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
+import { FACTIONS } from '../src/entities/factions';
 import { KINDS, type EntityKind } from '../src/entities/types';
 import { registerAir } from '../src/render3d/air3d';
 import { kickAt, makeAction, swingAt } from '../src/render3d/action';
 import { registerArms, towerGun } from '../src/render3d/arms3d';
 import type { Assets } from '../src/render3d/assets';
 import { unitSpec } from '../src/render3d/catalog';
+import { registerEngines } from '../src/render3d/engines3d';
 import { registerLaunchers } from '../src/render3d/launchers3d';
 import { hasTrim, makeTrim } from '../src/render3d/trims3d';
 import { registerVehicles } from '../src/render3d/vehicles3d';
 
-const MACHINES: EntityKind[] = ['siege', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'fighter', 'bomber', 'aircraft', 'cavalry'];
+const MACHINES: EntityKind[] = ['siege', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'fighter', 'bomber', 'aircraft', 'cavalry', 'signature'];
 
 /** Every vertex must be a real number: one bad ring or angle would make the whole craft vanish. */
 function sound(o: Object3D): number {
@@ -31,11 +33,13 @@ describe('aircraft, guns and vehicles', () => {
   registerArms(assets);
   registerVehicles(assets);
   registerLaunchers(assets);
+  registerEngines(assets);
 
   for (const kind of MACHINES) {
     it(`has a sound model of the ${kind} in every era, with parts for each upgrade and rank`, () => {
       for (let era = KINDS[kind].minEra ?? 0; era < 8; era++) {
-        const { ride } = unitSpec(kind, era, 'ashen', 0) as { ride: string };
+      for (const f of kind === 'signature' ? FACTIONS.map((x) => x.id) : ['ashen']) {
+        const { ride } = unitSpec(kind, era, f, 0) as { ride: string };
         if (!ride.startsWith('proc/')) {
           expect(kind, `${ride} is ridden, not built`).toBe('cavalry');
           continue;
@@ -48,6 +52,7 @@ describe('aircraft, guns and vehicles', () => {
         }, 0);
         const sizes = [[1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3]].map(([gear, rank]) => parts(gear, rank));
         for (let i = 1; i < sizes.length; i++) expect(sizes[i], `${ride} step ${i}`).toBeGreaterThan(sizes[i - 1]);
+      }
       }
     });
   }

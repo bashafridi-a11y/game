@@ -70,3 +70,44 @@ it('unique units vs the basic lines (era 4)', () => {
   }
   console.log(rows.join('\n'));
 });
+
+it('war engines vs the basic lines (BUDGET each)', () => {
+  const foes: EntityKind[] = ['melee', 'ranged', 'cavalry', 'siege'];
+  for (const era of [3, 5]) {
+    const rows = [`engine ${era}`.padEnd(10) + foes.map((k) => k.padStart(9)).join('')];
+    for (const f of FACTIONS) rows.push(f.id.padEnd(10) + foes.map((b) => (((duel('signature', b, era, [f.id, 'x']) - duel(b, 'signature', era, ['x', f.id])) / 2) * 100).toFixed(0).padStart(9)).join(''));
+    console.log(rows.join('\n'));
+  }
+});
+
+/** The same mixed army of two nations at equal cost: half foot, a third missile, riders and engines behind. */
+export function clash(a: string, b: string, era: number): number {
+  const s = arena(era, [a, b]);
+  const ids: number[][] = [[], []];
+  const parts: Array<[EntityKind, number]> = [['melee', 0.3], ['ranged', 0.25], ['cavalry', 0.15], ['unique', 0.15], ['signature', 0.15]];
+  [a, b].forEach((f, side) => {
+    parts.forEach(([k, share], row) => {
+      const n = Math.max(1, Math.round((share * 4000) / value(k, f)));
+      for (let i = 0; i < n; i++) ids[side].push(spawn(s, k, side, side ? 38 + row * 1.4 : 26 - row * 1.4, 32 + (i - n / 2) * 0.9));
+    });
+  });
+  step(s, [
+    { type: 'attackMove', player: 0, ids: ids[0], x: 40, y: 32 },
+    { type: 'attackMove', player: 1, ids: ids[1], x: 24, y: 32 },
+  ]);
+  const left = (side: number) => ids[side].reduce((n, id) => n + (s.c.kind[id] !== undefined ? value(s.c.kind[id], [a, b][side]) : 0), 0) / ids[side].length;
+  const [l0, l1] = [left(0), left(1)];
+  for (let t = 0; t < 20 * 180 && left(0) > 0 && left(1) > 0; t++) step(s, []);
+  return left(0) / l0 - left(1) / l1;
+}
+
+it('mixed armies, nation against nation', () => {
+  for (const era of (process.env.ERAS ?? '3,4,6').split(',').map(Number)) {
+    const rows = [`clash ${era}`.padEnd(10) + FACTIONS.map((f) => f.id.slice(0, 7).padStart(8)).join('') + '     mean'];
+    for (const f of FACTIONS) {
+      const cells = FACTIONS.map((g) => (f === g ? 0 : ((clash(f.id, g.id, era) - clash(g.id, f.id, era)) / 2) * 100));
+      rows.push(f.id.padEnd(10) + cells.map((c) => c.toFixed(0).padStart(8)).join('') + (cells.reduce((x, y) => x + y, 0) / (cells.length - 1)).toFixed(0).padStart(9));
+    }
+    console.log(rows.join('\n'));
+  }
+});

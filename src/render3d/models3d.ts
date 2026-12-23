@@ -248,8 +248,18 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (spec.visor) makeVisor(rigScene, color);
     if (spec.hat) wearHat(rigScene, spec.hat, color, spec.visor ? 1.26 : 1.12);
     if (spec.bow) {
-      const hand = boneOf(rigScene, 'hand.L');
-      if (hand) hand.add(makeProp(spec.bow, color));
+      // Upright in the left hand, held clear of the horse's neck.
+      const hand = boneOf(rigScene, 'hand.L') ?? boneOf(rigScene, 'forearm.L');
+      if (hand) {
+        const bow = makeProp(spec.bow, color);
+        rigScene.updateMatrixWorld(true);
+        bow.position.copy(rigScene.worldToLocal(hand.getWorldPosition(new Vector3()))).add(new Vector3(0.12, 0.08, 0.16));
+        bow.rotation.set(0.15, 0.35, -0.15);
+        bow.scale.setScalar(1.35);
+        rigScene.add(bow);
+        bow.updateMatrixWorld(true);
+        hand.attach(bow);
+      }
     }
     if (spec.team || spec.rack) {
       v.traverse((o) => {
@@ -273,7 +283,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           m.color.set(color).multiplyScalar(0.85);
           mesh.material = m;
         } else if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
-        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12), spec.tint ?? spec.dye, spec.tint ? 0.85 : 0.42);
+        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12), spec.tint ?? spec.dye, spec.tint ? 0.85 : 0.3);
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);

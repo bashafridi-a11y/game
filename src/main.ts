@@ -32,6 +32,7 @@ import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
 import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './ui/menu';
 import { modalOpen } from './ui/modal';
 import { openManual, toggleManual } from './ui/manual';
+import { setPictureSource } from './ui/portrait';
 import { openTechTree, setTechTreeSource, toggleTechTree } from './ui/techTree';
 import { openControls } from './ui/controls';
 import { confirmQuit } from './ui/quit';
@@ -278,6 +279,7 @@ registerSaveExtra('controlGroups', {
 if (loaded) applyMenuExtras(loaded); // after every UI extra (camera, control groups) is registered
 hud.onHelp = () => toggleManual();
 hud.onTechTree = toggleTechTree;
+setPictureSource(renderer instanceof Renderer3D ? renderer.picture : null);
 setTechTreeSource({
   state,
   player: LOCAL_PLAYER,
