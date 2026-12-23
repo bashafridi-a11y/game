@@ -2,7 +2,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { SIM_DT, populationOf, say, spawn, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, pay, refund } from '../engine/world';
 import { ERAS, eraName } from '../entities/eras';
-import { factionOf } from '../entities/factions';
+import { displayName, factionOf } from '../entities/factions';
 import { decreeSpeed } from '../entities/decrees';
 import { ADVANCE_TIME, KINDS, SCAN, STRIKE, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
@@ -96,6 +96,12 @@ export function frontTime(s: GameState, building: EntityId): number {
 }
 
 /** Why an item can't be queued right now, or null if it can. */
+/** Does the player own the finished building this kind calls for (if any)? */
+export function hasNeeds(s: GameState, player: number, kind: EntityKind): boolean {
+  const need = KINDS[kind].needs;
+  return !need || s.entities.some((id) => s.c.owner[id] === player && s.c.kind[id] === need && s.c.construction[id] === undefined);
+}
+
 export function blockReason(s: GameState, building: EntityId, item: ProductionItem): string | null {
   const pr = s.c.production[building];
   if (!pr || s.c.construction[building] !== undefined) return 'Not ready';
@@ -119,6 +125,7 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
     if (player.era < era) return `Requires ${ERAS[era].name}`;
   } else if (isUnitItem(item)) {
     if (!unlocked(item, player.era)) return `Requires ${ERAS[KINDS[item].minEra ?? 0].name}`;
+    if (!hasNeeds(s, player.id, item)) return `Requires ${displayName(KINDS[item].needs!, player.era, player.faction)}`;
     if (KINDS[item].maxOne && mine((id) => s.c.kind[id] === item || !!s.c.production[id]?.queue.includes(item))) return 'Only one at a time';
   }
   const cost = itemCost(s, building, item);

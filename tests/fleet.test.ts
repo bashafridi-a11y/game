@@ -4,10 +4,14 @@ import { idx, ResourceKind, Terrain } from '../src/engine/map';
 import { createGame, deserialize, removeEntity, serialize, spawn, type GameState } from '../src/engine/state';
 import { maxHpFor, speedFor } from '../src/engine/stats';
 import { ERAS, eraName } from '../src/entities/eras';
+import { displayName } from '../src/entities/factions';
 import { KINDS, type EntityKind } from '../src/entities/types';
 import { normalizeState } from '../src/save/format';
 import { step } from '../src/systems';
 import { canHit } from '../src/systems/combat';
+import { findSpot } from '../src/systems/ai';
+import { coastNear, navyThink, nextShip } from '../src/systems/aiNavy';
+import { blockReason, costOf } from '../src/systems/production';
 import { Visibility } from '../src/ui/visibility';
 
 const run = (s: GameState, ticks: number) => {
@@ -45,6 +49,23 @@ describe('fleet: data', () => {
       const names = (['fisher', 'warship', 'siegeship', 'transport', ...NEW] as EntityKind[]).filter((k) => (KINDS[k].minEra ?? 0) <= e).map((k) => eraName(k, e, KINDS[k].name));
       expect(new Set(names).size, names.join()).toBe(names.length);
     }
+  });
+});
+
+describe('fleet: the biggest ships need a building first', () => {
+  it('an airfield for the carrier, an academy for the missile ship', () => {
+    const s = sea();
+    const dock = spawn(s, 'dock', 0, 21, 30);
+    spawn(s, 'house', 0, 1, 1);
+    Object.assign(s.players[0].resources, { wood: 3000, food: 3000, gold: 3000, stone: 3000 });
+    for (const [ship, need, x] of [['carrier', 'airfield', 10], ['missileship', 'academy', 5]] as const) {
+      expect(blockReason(s, dock, ship)).toBe(`Requires ${displayName(need, 6, s.players[0].faction)}`);
+      const b = spawn(s, need, 0, x, 40);
+      expect(blockReason(s, dock, ship)).toBeNull();
+      removeEntity(s, b);
+      expect(blockReason(s, dock, ship)).not.toBeNull();
+    }
+    expect(blockReason(s, dock, 'destroyer')).toBeNull();
   });
 });
 
@@ -227,5 +248,41 @@ describe('fleet: saves', () => {
     expect(s.missiles).toEqual([]);
     expect(s.c.sub).toEqual({});
     expect(s.c.base).toEqual({});
+  });
+});
+
+describe('fleet: the computer', () => {
+  it('mixes its fleet and answers submarines with destroyers', () => {
+    const fleet: Partial<Record<EntityKind, number>> = {};
+    const have = (k: EntityKind) => fleet[k] ?? 0;
+    for (let n = 0; n < 10; n++) {
+      const k = nextShip(6, have, n, false);
+      fleet[k] = have(k) + 1;
+    }
+    for (const k of ['destroyer', 'submarine', 'missileship', 'siegeship', 'warship'] as const) expect(have(k), k).toBeGreaterThan(0);
+    expect(nextShip(6, (k) => (k === 'destroyer' ? 2 : 1), 6, false)).not.toBe('destroyer');
+    expect(nextShip(6, (k) => (k === 'destroyer' ? 2 : 1), 6, true)).toBe('destroyer');
+    expect(['warship', 'siegeship']).toContain(nextShip(3, () => 0, 0, true));
+  });
+
+  it('builds a carrier once it has a fleet, and saves up for it when poor', () => {
+    const s = createGame(2, 64, { ai: [true, false], mapType: 'inlandsea' });
+    for (const p of s.players) p.era = 6;
+    const home = s.c.position[s.entities.find((id) => s.c.owner[id] === 0 && s.c.kind[id] === 'capital')!];
+    const foe = s.c.position[s.entities.find((id) => s.c.owner[id] === 1 && s.c.kind[id] === 'capital')!];
+    let at: [number, number] | null = null;
+    for (let r = 1; r < 24 && !at; r++) at = findSpot(s, 'dock', home.x + 1.5, home.y + 1.5, r, r);
+    const dock = spawn(s, 'dock', 0, at![0], at![1]);
+    spawn(s, 'airfield', 0, 20, 1);
+    const water = coastNear(s, at![0], at![1], 8)!;
+    for (let i = 0; i < 6; i++) spawn(s, 'house', 0, 1 + i * 2, 1);
+    for (let i = 0; i < 3; i++) spawn(s, 'destroyer', 0, water[0] + 0.5, water[1] + 0.5);
+    const think = () => navyThink(s, 0, { home: [home.x + 1.5, home.y + 1.5], workers: [], saving: false, foeHome: [foe.x + 1.5, foe.y + 1.5] });
+    Object.assign(s.players[0].resources, { wood: 100, food: 500, gold: 10 });
+    expect(think()?.gold).toBe(costOf('carrier', s.players[0].faction).gold);
+    expect(s.c.production[dock].queue).not.toContain('carrier');
+    Object.assign(s.players[0].resources, { wood: 2000, food: 2000, gold: 2000 });
+    think();
+    expect(s.c.production[dock].queue).toContain('carrier');
   });
 });
