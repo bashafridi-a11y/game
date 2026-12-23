@@ -678,6 +678,8 @@ export class Renderer3D {
           }
           if (Math.random() < dt * (2 + 4 * heat)) this.fx3.emit('blacksmoke', cx, top * 0.9, cz, 1, 0.6 + heat * 0.8);
           if (Math.random() < dt * 2) this.fx3.light(cx, top + 0.3, cz, 0.6, 6 + 10 * heat);
+        } else if (cons === undefined && e.mb?.smoke) {
+          for (const c of e.mb.smoke) if (Math.random() < dt * 1.6) this.fx3.emit('smoke', cx + c.x, by + c.y, cz + c.z, 1, 0.6);
         } else if (cons === undefined && eraStyle(era) <= 1 && (kind === 'house' || kind === 'capital') && Math.random() < dt * 1.5) {
           // Chimney smoke from lived-in houses.
           this.fx3.emit('smoke', cx + def.size * 0.18, top * 0.95, cz - def.size * 0.18, 1, 0.5 + def.size * 0.1);

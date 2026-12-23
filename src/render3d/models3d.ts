@@ -1,3 +1,4 @@
+import { isWorks, makeWorks, type WorksKind } from './works3d';
 import { youngField } from './fields';
 import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
@@ -409,6 +410,24 @@ export interface ModelBuilding {
   muzzle?: number;
   turret?: Object3D;
   flame?: number;
+  /** Chimney tops that puff smoke, in building space. */
+  smoke?: Vector3[];
+}
+
+/** The trade and arms buildings (works3d.ts), with scaffolding round them while they go up. */
+function worksBuilding(assets: Assets, kind: WorksKind, era: number, size: number, team: Team): ModelBuilding {
+  const teamColor = team === 'blue' ? '#3f6fb0' : '#b0402f';
+  const { model, props, height, smoke } = makeWorks(assets, kind, era, team, teamColor);
+  for (const p of props) if (p.name.startsWith('vehicles/')) reskin(p, 'building', era, team, teamColor);
+  const root = new Group();
+  root.add(model);
+  const scaffold = assets.fitted('hex/scaffolding', { footprint: size * 0.95 });
+  if (scaffold) {
+    reskin(scaffold, 'building', 1, team, teamColor);
+    scaffold.visible = false;
+    root.add(scaffold);
+  }
+  return { root, model, scaffold, height, smoke };
 }
 
 export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number): ModelBuilding | null {
@@ -419,6 +438,7 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
     root.add(bed, shoots);
     return { root, model: shoots, scaffold: null, height: 0.3 };
   }
+  if (isWorks(kind)) return worksBuilding(assets, kind, era, size, team);
   const spec = buildingSpec(kind, era, team, variant);
   const model = assets.fitted(spec.model, { footprint: size * spec.fill }, spec.yaw ?? 0);
   if (!model) return null;
