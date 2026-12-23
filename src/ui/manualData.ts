@@ -37,7 +37,7 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
 const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
@@ -342,6 +342,7 @@ export function manualPages(): Page[] {
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
             [k('strike'), 'Launch a strike from a charged silo, or aim a satellite scan from a satellite station'],
+            [k('dive'), 'Submarines: dive or come to the surface'],
             [k('survey'), 'Recon drones: patrol the map on their own'],
             ['Shift + place', 'Keep placing the same building'],
             ['Esc', 'Cancel placement or targeting, or clear the selection; closes windows'],
@@ -456,6 +457,16 @@ export function manualPages(): Page[] {
             'Flak vehicles march with your army; flak batteries (Defences page) guard your town. Both hit aircraft far harder than any tower does.',
             `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airfield once left alone for a few seconds.`,
             'The airfield studies heavier bombs, the flak battery studies radar.',
+          ],
+        },
+        { h: 'War at sea' },
+        {
+          list: [
+            `Submarines (from the ${ERAS[KINDS.submarine.minEra!].name}) travel under water, where the enemy cannot see them, and torpedo ships and docks. Firing gives one away for a few seconds. ${k('dive')} brings it to the surface: faster, sees further, but in plain sight.`,
+            `Sonar finds them: a destroyer hears ${KINDS.destroyer.sonar} tiles around it, a dock ${KINDS.dock.sonar}, drones and other submarines ${KINDS.submarine.sonar}, warships ${KINDS.warship.sonar}. Satellites and lookouts see nothing below the water.`,
+            'Once found, only destroyers, warships, submarines, bombers and gunships can hit a submarine under water. Destroyers do it best by far, warships poorly.',
+            'An aircraft carrier is an airfield at sea. Aeroplanes built on it circle it, follow it and are mended beside it, and come back after an attack. Right-click your carrier with other aeroplanes to base them there; send them anywhere else and they leave it. It has no guns: escort it. The dock can lay one down once you have an airfield.',
+            `Missile ships reach ${KINDS.missileship.attack!.range} tiles, further than they can see. They fire by themselves at whatever your other units have in sight, but at nothing closer than ${KINDS.missileship.minRange} tiles. They need an academy first.`,
           ],
         },
       ],

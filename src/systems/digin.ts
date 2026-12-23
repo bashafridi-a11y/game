@@ -1,9 +1,9 @@
 import { ResourceKind, Terrain, idx, inBounds, isPassable } from '../engine/map';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { defOf, type EntityId, type GameState } from '../engine/state';
-import { dugIn, dugGun, routing } from '../engine/stats';
+import { dugIn, routing } from '../engine/stats';
 import { COVER } from '../entities/digin';
-import { KINDS } from '../entities/types';
+import { KINDS, kindDef, type EntityKind } from '../entities/types';
 import { setPassive } from './combat';
 import { orderPath } from './movement';
 
@@ -77,11 +77,10 @@ export function digInSystem(s: GameState): void {
   }
 }
 
-/** Share of a hit by `a` that reaches `b` through its cover (1 = no cover). */
-export function throughCover(s: GameState, a: EntityId, b: EntityId): number {
+/** Share of a hit by a `player`'s `kind` (`gun`: from its own dug-in machine gun) that reaches `b` through its cover (1 = no cover). */
+export function throughCover(s: GameState, kind: EntityKind, player: number, b: EntityId, gun = false): number {
   if (!dugIn(s, b)) return 1;
-  const kind = s.c.kind[a];
-  const def = defOf(s, a);
+  const def = kindDef(kind, s.players[player].faction);
   if (def.isBuilding) return COVER.building[kind] ?? COVER.shot;
-  return (def.role && COVER.role[def.role]) ?? ((def.attack?.range ?? 0) < 2 && !dugGun(s, a) ? COVER.hand : COVER.shot);
+  return (def.role && COVER.role[def.role]) ?? ((def.attack?.range ?? 0) < 2 && !gun ? COVER.hand : COVER.shot);
 }

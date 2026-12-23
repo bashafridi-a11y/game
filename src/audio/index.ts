@@ -47,7 +47,7 @@ export function installAudio(d: AudioDeps): GameAudio {
       const rate = def.vary ? 1 + (Math.random() * 2 - 1) * def.vary : 1;
       mixer.play(sfxPath(id), { bus: 'sfx', gain: def.gain, at: { x, y }, rate, group: id, max: def.max });
     },
-  });
+  }, Math.random, d.player);
 
   // Orders: confirm commands the local player issues.
   const push = d.commands.push.bind(d.commands);

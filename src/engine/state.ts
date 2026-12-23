@@ -273,6 +273,39 @@ export interface Components {
   survey: Record<EntityId, Position>;
   /** Unit -> the place, building or unit it was told to guard. */
   guard: Record<EntityId, Guard>;
+  /** Submarine -> on the surface or under water, and who knows where it is (see engine/depth.ts). */
+  sub: Record<EntityId, Dive>;
+  /** Aeroplane -> the carrier it is based on (see systems/flight.ts). */
+  base: Record<EntityId, EntityId>;
+}
+
+export interface Dive {
+  /** Sailing on the surface: faster, sees further, plain to see. */
+  up: boolean;
+  /** Per player: the tick until which they know where it is while it is under water. */
+  seen: number[];
+}
+
+/** A missile or torpedo on its way (systems/missiles.ts). */
+export interface Missile {
+  player: number;
+  /** Who fired it, and that unit's kind and era then (it may be gone when this lands). */
+  from: EntityId;
+  kind: EntityKind;
+  era: number;
+  /** 0 = unguided: it comes down at (x, y). */
+  target: EntityId;
+  /** Launch point, and where it is heading: the target, or the last place it was. */
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  /** Launch tick (may lie ahead) and landing tick. */
+  start: number;
+  impact: number;
+  /** Damage before counters and armour, and blast radius in tiles (0 = only the target). */
+  power: number;
+  blast: number;
 }
 
 /** A satellite looking down on a spot until `until`. */
@@ -302,6 +335,8 @@ export interface GameState {
   blasts: Strike[];
   /** Satellite scans under way. */
   scans: Scan[];
+  /** Missiles and torpedoes in flight. */
+  missiles: Missile[];
   messages: Message[];
   /** Waystones and caches (skirmishes only). */
   frontier?: Frontier;
@@ -348,6 +383,7 @@ export function spawn(s: GameState, kind: EntityKind, owner: number, x: number, 
   if (!def.isBuilding && earnsXp(kind)) s.c.vet[id] = { xp: 0, rank: 0, cd: 0, active: 0, used: -999, morale: 100, rout: 0, hitAt: -999 };
   s.c.health[id] = maxHpFor(s, id);
   if (def.isBuilding) setOccupancy(s, id, id);
+  if (def.dives) s.c.sub[id] = { up: false, seen: s.players.map(() => 0) };
   if (def.trains) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   if (def.attack) s.c.combat[id] = { target: 0, cooldown: 0, amX: -1, amY: -1, passive: false, forced: false, lastShot: -999, shotX: 0, shotY: 0, repath: 0 };
   if (kind === 'worker' || kind === 'fisher') s.c.worker[id] = { task: 'idle', phase: 'toRes', resX: -1, resY: -1, resKind: 0, carryKind: null, carry: 0, work: 0, buildId: 0, stuck: 0 };
@@ -479,13 +515,14 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, sub: {}, base: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
     strikes: [],
     blasts: [],
     scans: [],
+    missiles: [],
     messages: [],
   };
   s.players.forEach((p) => {
@@ -548,9 +585,12 @@ export function deserialize(json: string): GameState {
 }
 
 /** How far an entity sees, in tiles from its edge: better optics help drones and their station. */
+/** How much further (tiles) a submarine sees on the surface than through its periscope. */
+export const SURFACE_SIGHT = 3;
+
 export function sightOf(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
-  return defOf(s, id).sight + (kind === 'drone' || kind === 'satstation' ? studyAdd(s.players[s.c.owner[id]], 'optics') : 0);
+  return defOf(s, id).sight + (s.c.sub[id]?.up ? SURFACE_SIGHT : 0) + (kind === 'drone' || kind === 'satstation' ? studyAdd(s.players[s.c.owner[id]], 'optics') : 0);
 }
 
 /** Radius a player's satellite scans uncover, in tiles. */

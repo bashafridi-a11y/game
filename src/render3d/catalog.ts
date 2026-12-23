@@ -94,8 +94,8 @@ export interface UnitSpec {
   tack?: Tack;
   /** Ship: sits with its waterline (the model's y = 0) on the water, hull below. */
   float?: boolean;
-  /** Ship: a model carried on deck (siege engine), fitted to `len` tiles at `y` tiles above the waterline. */
-  deck?: { model: string; len: number; y: number };
+  /** Ship: a model carried on deck (siege engine), fitted to `len` tiles, `y` tiles above the waterline and `z` ahead of the middle. */
+  deck?: { model: string; len: number; y: number; z: number };
   /** Rocket pods on the roof (rocket artillery). */
   rack?: boolean;
   /** Paint the model's owner-colour material (`baked-owner`) in the team colour. */
@@ -197,17 +197,26 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
       return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', 1.6);
     case 'drone':
       return flyer(kind, era >= 7 ? 'proc/drone-disc' : 'proc/drone', 0.92);
-    // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
-    // procedural hulls (navy3d.ts) for the raft, skiff, trawler, galley, destroyer and cruiser.
+    // Every ship is built in code (shipsSail.ts, shipsSteam.ts).
     case 'fisher':
-      return ship(era === 0 ? 'proc/raft' : era <= 4 ? 'proc/skiff' : 'proc/trawler', era === 0 ? 0.6 : era <= 4 ? 0.75 : 0.95);
+      return era === 0 ? ship('raft', 0.78) : era <= 2 ? ship('skiff', 0.95) : era <= 4 ? ship('smack', 1.15) : era === 5 ? ship('steam-trawler', 1.35) : era === 6 ? ship('stern-trawler', 1.4) : ship('harvester', 1.35);
     case 'warship':
-      return era <= 2 ? ship('proc/galley', 1.5) : era === 3 ? ship('real/ship-sail', 1.5) : era === 4 ? ship('real/ship-frigate', 1.8) : era === 5 ? ship('real/ship-ironclad', 1.9) : ship('proc/destroyer', 2.1);
+      return ship((['war-galley', 'war-galley', 'trireme', 'war-cog', 'frigate', 'ironclad', 'destroyer', 'storm-cutter'] as const)[era], [1.8, 1.8, 2.1, 1.7, 2.2, 2.3, 2.5, 2.4][era]);
     case 'siegeship':
-      return era <= 3 ? { ...ship('proc/galley', 1.6), deck: { model: era <= 2 ? 'proc/catapult' : 'proc/trebuchet', len: 0.45, y: 0.14 } }
-        : era === 4 ? ship('real/ship-frigate', 1.9) : era === 5 ? ship('real/ship-ironclad', 2.0) : ship('proc/cruiser', 2.3);
+      return era <= 2 ? { ...ship('catapult-barge', 1.9), deck: { model: 'proc/catapult', len: 0.5, y: 0.14, z: 0.3 } }
+        : era === 3 ? { ...ship('mangonel-hulk', 2.0), deck: { model: 'proc/trebuchet', len: 0.55, y: 0.18, z: 0.3 } }
+          : era === 4 ? ship('bomb-ketch', 2.0) : era === 5 ? ship('river-monitor', 2.2) : era === 6 ? ship('cruiser', 2.9) : ship('rail-dreadnought', 3.0);
     case 'transport':
-      return era <= 4 ? ship('real/ship-sail', 1.6) : ship('real/ship-transport', 2.2);
+      return era <= 2 ? ship('cargo-barge', 1.6) : era === 3 ? ship('troop-cog', 1.75) : era === 4 ? ship('troop-ship', 2.1) : era === 5 ? ship('steam-transport', 2.4) : era === 6 ? ship('landing-craft', 2.0) : ship('hover-lander', 1.8);
+    // The modern fleet (shipsFleet.ts, shipsCarrier.ts). Lengths in tiles.
+    case 'submarine':
+      return ship(`sub-${steelAge(era)}`, 1.7);
+    case 'destroyer':
+      return ship(`escort-${steelAge(era)}`, 1.9);
+    case 'carrier':
+      return ship(`carrier-${steelAge(Math.max(6, era))}`, 3.4);
+    case 'missileship':
+      return ship(`missileship-${steelAge(Math.max(6, era))}`, 2.6);
     case 'unique':
       if (faction === 'ashen') return folk({ dress: { coat: '#7a3420', legs: '#4a2f1e', shirt: '#a05a34', finish: 'hide', hat: 'band', fur: '#5a3a26', skirt: 'team', bareShins: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.08);
       if (faction === 'tide') return folk({ dress: { coat: '#3d5568', legs: '#2f3d4a', shirt: '#e8e2d0', hat: 'cowl', back: 'satchel', skirt: '#35495a' }, stance: 'throw', right: 'harpoon' });
@@ -232,8 +241,13 @@ function engine(model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true };
 }
 
+/** Which of the three steel navies an era sails. */
+function steelAge(era: number): string {
+  return era <= 5 ? 'industrial' : era === 6 ? 'modern' : 'nuclear';
+}
+
 function ship(model: string, len: number): UnitSpec {
-  return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, float: true };
+  return { ride: `proc/${model}`, rideLen: len, rideYaw: FACE_Z, team: true, float: true };
 }
 
 /** Every model the game may show, for preloading. */
@@ -250,7 +264,7 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone', 'submarine', 'destroyer', 'carrier', 'missileship'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {

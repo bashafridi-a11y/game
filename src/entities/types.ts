@@ -9,7 +9,7 @@ import type { ResearchItem } from './upgrades';
 export type EntityKind =
   | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero'
-  | 'fisher' | 'warship' | 'siegeship' | 'transport'
+  | 'fisher' | 'warship' | 'siegeship' | 'transport' | 'submarine' | 'destroyer' | 'carrier' | 'missileship'
   | 'fighter' | 'bomber' | 'flaktrack' | 'flak'
   | 'satstation' | 'drone';
 /** What a building can queue: units, era advancement, strikes, satellite scans, raising a tower or castle a level (`fortify`), and research (see upgrades.ts). */
@@ -96,6 +96,20 @@ export interface KindDef {
   fortification?: boolean;
   /** Sails: moves only on open water (see isSailable). */
   naval?: boolean;
+  /** A finished building of this kind the owner must have before it can be trained. */
+  needs?: EntityKind;
+  /** Can travel under water, out of sight (engine/depth.ts). */
+  dives?: boolean;
+  /** Hears submarines this close (tiles). Before the Industrial Era half as far. */
+  sonar?: number;
+  /** Carries depth charges or torpedoes: can hit submarines under water, with this multiplier (it holds on the surface too). */
+  depth?: number;
+  /** Its weapon runs through the water: hits only ships and docks. */
+  seaOnly?: boolean;
+  /** A flight deck: builds aeroplanes, which circle it, follow it and are mended beside it. */
+  deck?: boolean;
+  /** Shoots homing missiles that take time to arrive (systems/missiles.ts): tiles per second, `under` for torpedoes. */
+  missile?: { speed: number; under?: boolean };
   /** Building that must stand on the shore of open water (docks). */
   coastal?: boolean;
 }
@@ -139,7 +153,7 @@ export const KINDS: Record<EntityKind, KindDef> = {
   // Air defence: blind to anything on the ground.
   flak: { name: 'Flak Battery', size: 2, maxHp: 1000, isBuilding: true, popCap: 0, pop: 0, sight: 11, speed: 0, cost: { wood: 120, stone: 100, gold: 70 }, buildTime: 40, buildable: true, trains: ['fortify'], attack: { damage: 12, range: 9, cooldown: 1.5 }, shots: [1, 1, 2], splash: [1.2, 1.4, 1.7], antiAir: true, airOnly: true, bonus: { air: 1.8 }, garrison: 5, garrisonFire: 0.2, minEra: 5 },
   castle: { name: 'Castle', size: 4, maxHp: 4200, isBuilding: true, popCap: 10, pop: 0, sight: 11, speed: 0, cost: { wood: 200, stone: 500, gold: 100 }, buildTime: 110, buildable: true, trains: ['unique', 'cavalry', 'siege', 'hero', 'fortify'], attack: { damage: 7, range: 8, cooldown: 1.6 }, shots: [4, 5, 6], antiAir: true, garrison: 15, garrisonFire: 0.15, minEra: 3 },
-  dock: { name: 'Dock', size: 3, maxHp: 1500, isBuilding: true, popCap: 0, pop: 0, sight: 7, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['fisher', 'warship', 'siegeship', 'transport'], dropSite: true, buildable: true, coastal: true },
+  dock: { name: 'Dock', size: 3, maxHp: 1500, isBuilding: true, popCap: 0, pop: 0, sight: 7, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'], dropSite: true, buildable: true, coastal: true, sonar: 6 },
   farm: { name: 'Farm', size: 2, maxHp: 200, isBuilding: true, popCap: 0, pop: 0, sight: 1, speed: 0, cost: { wood: 60 }, buildTime: 10, buildable: true },
   // Placeholders: per-faction stats for these live in factions.ts.
   unique: { name: 'Unique Unit', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 1.4, cost: { food: 60, gold: 40 }, buildTime: 18, attack: { damage: 8, range: 0.7, cooldown: 1.5 }, minEra: 3, role: 'infantry' },
@@ -153,17 +167,23 @@ export const KINDS: Record<EntityKind, KindDef> = {
   tank: { name: 'Tank', size: 1, maxHp: 120, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 1.3, cost: { wood: 100, gold: 150, stone: 50 }, buildTime: 30, attack: { damage: 16, range: 4, cooldown: 2.5 }, vsBuildings: 1.5, minEra: 5, role: 'vehicle' },
   // Ships sail on open water only (see isSailable in engine/map.ts).
   fisher: { name: 'Fishing Boat', size: 1, maxHp: 40, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.7, cost: { wood: 60 }, buildTime: 14, naval: true, role: 'civilian' },
-  warship: { name: 'Warship', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 8, speed: 1.9, cost: { wood: 140, gold: 40 }, buildTime: 26, attack: { damage: 7, range: 5, cooldown: 2 }, antiAir: true, naval: true, minEra: 1, role: 'naval' },
+  warship: { name: 'Warship', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 8, speed: 1.9, cost: { wood: 140, gold: 40 }, buildTime: 26, attack: { damage: 7, range: 5, cooldown: 2 }, antiAir: true, naval: true, sonar: 3, depth: 0.5, minEra: 1, role: 'naval' },
   siegeship: { name: 'Siege Ship', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.3, cost: { wood: 180, gold: 90 }, buildTime: 34, attack: { damage: 18, range: 7, cooldown: 4.5 }, vsBuildings: 3, naval: true, minEra: 2, role: 'siege' },
   transport: { name: 'Transport', size: 1, maxHp: 140, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2, cost: { wood: 120 }, buildTime: 22, garrison: 8, naval: true, minEra: 1, role: 'naval' },
-  aircraft: { name: 'Aircraft', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, alt: 1.1, minEra: 6, role: 'air' },
+  // The modern fleet. Submarines slip past anyone without sonar; destroyers hunt them; a carrier is an airfield at sea, helpless
+  // without escort; missile ships outrange everything but need others to see for them.
+  submarine: { name: 'Submarine', size: 1, maxHp: 70, isBuilding: false, popCap: 0, pop: 2, sight: 6, speed: 2, cost: { wood: 110, gold: 110 }, buildTime: 30, attack: { damage: 26, range: 5.5, cooldown: 5 }, missile: { speed: 5, under: true }, seaOnly: true, dives: true, naval: true, sonar: 4, depth: 1, minEra: 5, role: 'naval' },
+  destroyer: { name: 'Destroyer', size: 1, maxHp: 80, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.4, cost: { wood: 120, gold: 70 }, buildTime: 24, attack: { damage: 4, range: 4.5, cooldown: 1.2 }, antiAir: true, naval: true, sonar: 8, depth: 2.2, minEra: 5, role: 'naval' },
+  carrier: { name: 'Aircraft Carrier', size: 1, maxHp: 260, isBuilding: false, popCap: 0, pop: 4, sight: 10, speed: 1.2, cost: { wood: 260, gold: 300 }, buildTime: 55, trains: ['fighter', 'bomber'], deck: true, naval: true, needs: 'airfield', minEra: 6, role: 'naval' },
+  missileship: { name: 'Missile Cruiser', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.4, cost: { wood: 160, gold: 220 }, buildTime: 42, attack: { damage: 30, range: 12, cooldown: 7 }, missile: { speed: 9 }, minRange: 4, splash: [1.2], vsBuildings: 2, naval: true, needs: 'academy', minEra: 6, role: 'siege' },
+  aircraft: { name: 'Aircraft', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, depth: 1, alt: 1.1, minEra: 6, role: 'air' },
   // Aeroplanes: fighters rule the sky but barely scratch the ground; bombers flatten towns but can't defend themselves.
   fighter: { name: 'Fighter', size: 1, maxHp: 75, isBuilding: false, popCap: 0, pop: 2, sight: 10, speed: 3.8, cost: { wood: 80, gold: 130 }, buildTime: 24, attack: { damage: 5, range: 3, cooldown: 0.6 }, flying: true, winged: 2.8, alt: 1.9, antiAir: true, vsBuildings: 0.3, bonus: { air: 3, naval: 0.6, vehicle: 0.5, siege: 0.6 }, minEra: 5, role: 'air' },
-  bomber: { name: 'Bomber', size: 1, maxHp: 150, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 2.3, cost: { wood: 150, gold: 240 }, buildTime: 36, attack: { damage: 34, range: 0.8, cooldown: 3 }, splash: [1.3], flying: true, winged: 1.6, alt: 1.6, vsBuildings: 3, minEra: 5, role: 'air' },
+  bomber: { name: 'Bomber', size: 1, maxHp: 150, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 2.3, cost: { wood: 150, gold: 240 }, buildTime: 36, attack: { damage: 34, range: 0.8, cooldown: 3 }, splash: [1.3], flying: true, winged: 1.6, alt: 1.6, vsBuildings: 3, depth: 1, minEra: 5, role: 'air' },
   flaktrack: { name: 'Flak Truck', size: 1, maxHp: 95, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 1.5, cost: { wood: 90, gold: 100, stone: 20 }, buildTime: 24, attack: { damage: 5, range: 6, cooldown: 0.6 }, antiAir: true, vsBuildings: 0.3, bonus: { air: 2.4, infantry: 0.3, archer: 0.4, cavalry: 0.25, vehicle: 0.4, siege: 0.5, naval: 0.5 }, minEra: 5, role: 'vehicle' },
   // Reconnaissance: an unarmed eye in the sky and the ground station that flies it (systems/recon.ts).
   satstation: { name: 'Satellite Station', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 13, speed: 0, cost: { wood: 200, gold: 250, stone: 150 }, buildTime: 45, trains: ['drone', 'scan'], buildable: true, minEra: 6 },
-  drone: { name: 'Recon Drone', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 10, speed: 3.2, cost: { wood: 60, gold: 60 }, buildTime: 15, flying: true, alt: 1, minEra: 6, role: 'air' },
+  drone: { name: 'Recon Drone', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 10, speed: 3.2, cost: { wood: 60, gold: 60 }, buildTime: 15, flying: true, sonar: 4, alt: 1, minEra: 6, role: 'air' },
 };
 
 /** Strike: cost and charge time of one silo launch, and its blast. */
@@ -186,7 +206,7 @@ export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'tank', 'ai
 /** Aeroplanes (the AI runs them as a separate wing, see systems/aiAir.ts). */
 export const WING_KINDS: EntityKind[] = ['fighter', 'bomber'];
 /** Fighting ships (the AI runs them as a separate fleet). */
-export const FLEET_KINDS: EntityKind[] = ['warship', 'siegeship'];
+export const FLEET_KINDS: EntityKind[] = ['warship', 'siegeship', 'submarine', 'destroyer', 'missileship'];
 
 /** Height of hovering flyers, in tiles above the ground. */
 export const HOVER_ALT = 0.75;

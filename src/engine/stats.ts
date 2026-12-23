@@ -5,6 +5,7 @@ import { decreeMul } from '../entities/decrees';
 import { studyAdd, studyMul } from '../entities/studies';
 import { DEFENCE_LEVELS } from '../entities/defences';
 import { DIG, gunsWhenDug } from '../entities/digin';
+import { underwater } from './depth';
 import type { EntityId, GameState, Player } from './state';
 
 /**
@@ -119,6 +120,9 @@ export function armourFor(s: GameState, id: EntityId): number {
 /** Speed multiplier while wading a ford. */
 export const FORD_SPEED = 0.6;
 
+/** Speed multiplier for a submarine under water. */
+export const DIVED_SPEED = 0.75;
+
 /** Movement speed in tiles per second (rank, overdrive, fords). */
 export function speedFor(s: GameState, id: EntityId): number {
   const base = kindDef(s.c.kind[id], owner(s, id).faction).speed;
@@ -127,7 +131,7 @@ export function speedFor(s: GameState, id: EntityId): number {
   const p = s.c.position[id];
   const wading = !KINDS[s.c.kind[id]].flying && !KINDS[s.c.kind[id]].naval && inBounds(s.map, Math.floor(p.x), Math.floor(p.y)) && s.map.terrain[idx(s.map, Math.floor(p.x), Math.floor(p.y))] === Terrain.Ford;
   const paths = s.c.kind[id] === 'worker' ? studyMul(owner(s, id), 'pace') : 1;
-  return base * paths * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1) * (wading ? FORD_SPEED : 1);
+  return base * paths * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1) * (wading ? FORD_SPEED : 1) * (underwater(s, id) ? DIVED_SPEED : 1);
 }
 
 /** Ticks between attacks (rank and rapid fire). */

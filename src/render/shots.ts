@@ -10,6 +10,7 @@ export function shotStyle(kind: EntityKind, era: number): ShotStyle {
     case 'bombard': return era <= 3 ? 'stone' : era >= 6 ? 'rocket' : 'shell';
     case 'castle': return era <= 3 ? 'arrow' : era >= 7 ? 'beam' : era === 6 ? 'rocket' : 'shell';
     case 'firetower': return era >= 7 ? 'plasma' : 'flame';
+    case 'destroyer':
     case 'warship': return era <= 3 ? 'arrow' : 'shell';
     case 'tank': return era >= 7 ? 'beam' : 'shell';
     case 'bomber': return 'bomb';
