@@ -6,6 +6,7 @@ import { FACTIONS } from '../entities/factions';
 import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
+import { MEND_RANGE } from '../systems/flight';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
 import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
@@ -35,7 +36,7 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'aircraft', 'fighter', 'bomber', 'fisher', 'warship', 'siegeship', 'transport'];
 const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
@@ -139,6 +140,7 @@ function defencesTable(): Block {
     repeater: 'foot soldiers, aircraft; weak against vehicles and siege',
     bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
     firetower: 'crowds of foot soldiers and riders up close',
+    flak: 'aircraft only: long reach, bursts hurt whole formations',
     castle: 'everything: fires at several enemies at once',
   };
   return {
@@ -433,8 +435,19 @@ export function manualPages(): Page[] {
         { p: 'Base stats in the first era they appear. Each era step adds 30% HP and damage once the line is refitted.' },
         unitsTable(),
         { h: 'Counters' },
-        { p: 'Mix your army: every class beats another. Missile units deal half damage to buildings; siege engines wreck them. Only units marked anti-air (missile units, heroes, aircraft and capitals) can hit aircraft.' },
+        { p: 'Mix your army: every class beats another. Missile units deal half damage to buildings; siege engines wreck them. Only units marked anti-air (missile units, heroes, gunships, fighters, flak vehicles, towers, flak batteries and capitals) can hit aircraft.' },
         countersTable(),
+        { h: 'War in the air' },
+        {
+          list: [
+            'Fighters and bombers are aeroplanes: they never stop. Send them somewhere and they circle there; order an attack and they make pass after pass. Gunships hover and fight like ground troops.',
+            'Fighters look for enemy aircraft first and hit them hardest. They hardly scratch the ground.',
+            'Bombers drop their load on whatever they fly over: devastating against buildings and packed troops, helpless against anything in the sky. Escort them.',
+            'Flak vehicles march with your army; flak batteries (Defences page) guard your town. Both hit aircraft far harder than any tower does.',
+            `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airfield once left alone for a few seconds.`,
+            'The airfield studies heavier bombs, the flak battery studies radar.',
+          ],
+        },
       ],
     },
     {

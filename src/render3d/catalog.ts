@@ -1,4 +1,4 @@
-import type { EntityKind } from '../entities/types';
+import { flightAlt, type EntityKind } from '../entities/types';
 import { eraStyle } from '../entities/eras';
 import type { Dress, FolkSpec } from './folk';
 import type { Weapon } from './props';
@@ -185,10 +185,15 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
     case 'tank':
       return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7, rideYaw: FACE_Z }
         : { ride: 'real/t12', rideLen: 1.5, rideYaw: FACE_Z };
+    // Gunships, aeroplanes and flak carriers: procedural models (air3d.ts), and the CC0 heavy bombers.
     case 'aircraft':
-      return era >= 7
-        ? { ride: 'real/stealth', rideLen: 2.1, rideYaw: FACE_Z, hover: 0.9, team: true }
-        : { ride: 'real/bomber', rideLen: 1.9, rideYaw: FACE_Z, hover: 0.8, team: true };
+      return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.35 : 1.6);
+    case 'fighter':
+      return era <= 5 ? flyer(kind, 'proc/biplane', 1.05) : era === 6 ? flyer(kind, 'proc/interceptor', 1.4) : flyer(kind, 'proc/arrowhead', 1.35);
+    case 'bomber':
+      return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'real/bomber', 2.2) : flyer(kind, 'real/stealth', 2.3);
+    case 'flaktrack':
+      return { ride: era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', rideLen: era <= 5 ? 1.3 : 1.35, rideYaw: FACE_Z, team: true };
     // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
     // procedural hulls (navy3d.ts) for the raft, skiff, trawler, galley, destroyer and cruiser.
     case 'fisher':
@@ -215,6 +220,10 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
   }
 }
 
+function flyer(kind: EntityKind, model: string, len: number): UnitSpec {
+  return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, hover: flightAlt(kind) };
+}
+
 function ship(model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, float: true };
 }
@@ -233,7 +242,7 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {

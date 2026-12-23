@@ -2,7 +2,7 @@ import { isWorks, makeWorks } from './works3d';
 import { youngField } from './fields';
 import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
-import type { EntityKind } from '../entities/types';
+import { KINDS, type EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { gaitFor, makeGait, type GaitRig } from './gait';
 import { buildingSpec, unitSpec, type Team } from './catalog';
@@ -37,6 +37,8 @@ export interface ModelUnit {
   height: number;
   update: (anim: Anim3, dt: number, tool: Tool3, load?: Load | null, speed?: number) => void;
   die: () => void;
+  /** Flyers: tip the craft about its own middle (after `update`). `bank` rolls into a turn, `pitch` raises the nose. */
+  lean?: (yaw: number, bank: number, pitch: number) => void;
 }
 
 const ownerCache = new Map<string, MeshStandardMaterial>();
@@ -281,7 +283,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       }
     }
     if (!spec.rigH && !/horse/i.test(spec.ride) && (rank > 0 || gear > 0)) {
-      const type = kind === 'tank' ? 'tank' : kind === 'aircraft' ? 'air' : /real\/(gaz|uaz)/.test(spec.ride) ? 'car' : kind === 'siege' ? 'siege' : null;
+      const type = kind === 'tank' ? 'tank' : KINDS[kind].flying ? 'air' : kind === 'flaktrack' || /real\/(gaz|uaz)/.test(spec.ride) ? 'car' : kind === 'siege' ? 'siege' : null;
       if (type) {
         // Bounds from the asset's own box (hidden helper meshes would skew a scene-graph box),
         // turned by rideYaw into body space: forward +X, centred, standing on the ground.
@@ -348,22 +350,35 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (prev) a.crossFadeFrom(prev, 0.2, false);
     rideCur = name;
   };
+  // Propellers, rotors and radars (air3d.ts) turn on their own axis.
+  const spinners: Array<[Object3D, 'x' | 'y' | 'z', number]> = [];
+  root.traverse((o) => {
+    if (/^spin-[xyz]$/.test(o.name)) spinners.push([o, o.name[5] as 'x' | 'y' | 'z', hover ? 26 : 1.6]);
+  });
   const mounted = !gait && /rider-|horse/.test(spec.ride);
   let dead = false;
   // Random phase so crowds do not move in lockstep.
   const offset = Math.random() * 2;
   let first = true;
 
+  // The craft hangs `hover` above its foot point; tipping must turn it there, not swing it like a bell.
+  const pivot = new Vector3(0, hover + rideTop * 0.4, 0);
+  const swung = new Vector3();
   return {
     root,
     body,
     height,
+    lean: hover ? (yaw, bank, pitch) => {
+      body.rotation.set(bank, yaw, pitch, 'YXZ');
+      body.position.add(swung.copy(pivot).applyEuler(body.rotation).negate().add(pivot));
+    } : undefined,
     update(anim, dt, tool, load = null, speed = 0) {
       const s = dt / 1000;
       const stride = anim === 'walk' ? gaitFor(speed, mounted) : { rate: 1, reach: 1 };
       if (!dead) {
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
-        if (hover) body.position.y = Math.sin(performance.now() / 450 + offset * 3) * 0.04;
+        for (const [o, axis, rate] of spinners) o.rotation[axis] += rate * s;
+        if (hover) body.position.set(0, Math.sin(performance.now() / 450 + offset * 3) * 0.04, 0);
       }
       if (first && rideMixer) {
         rideMixer.update(offset);

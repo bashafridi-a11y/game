@@ -218,14 +218,14 @@ export class Renderer {
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
       const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
-      if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal)) {
+      if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal || KINDS[kind].winged)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
           const sx = KINDS[kind].isBuilding ? pos.x + KINDS[kind].size / 2 : pos.x;
           const sy = KINDS[kind].isBuilding ? pos.y + KINDS[kind].size / 2 : pos.y;
           const at = [cb.shotX, cb.shotY, ...(cb.extra ?? [])];
-          for (let k = 0; k < at.length; k += 2) shots.push({ x0: sx, y0: sy, x1: at[k], y1: at[k + 1], t: age / dur, style: shotStyle(kind, era), alt: KINDS[kind].flying ? ALTITUDE : 0 });
+          for (let k = 0; k < at.length; k += 2) shots.push({ x0: sx, y0: sy, x1: at[k], y1: at[k + 1], t: age / dur, style: shotStyle(kind, era), alt: KINDS[kind].flying ? ALTITUDE : 0, alt1: cb.shotAlt ? ALTITUDE : 0 });
         }
       }
       const owner = s.players[s.c.owner[id]];
@@ -295,7 +295,7 @@ export class Renderer {
           }
         }
         const look = { kind, era, faction: owner.faction, color: owner.color, tool };
-        const flick = kind === 'aircraft' ? Math.floor(this.time / 60) % 2 : 0;
+        const flick = def.flying ? Math.floor(this.time / 60) % 2 : 0;
         const key = `f|${lookKey(look)}|${owner.color}|${anim}|${frame}|${face}|${flick}`;
         const sp = this.cached(key, () => {
           const base = this.cached(`f|${lookKey(look)}|${owner.color}|${anim}|${frame}|1|${flick}`, () => unitFrame(look, anim, frame, flick));

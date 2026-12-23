@@ -1,8 +1,9 @@
 import type { CommandQueue } from '../engine/commands';
-import { worldToScreen } from '../engine/iso';
+import { TILE_H, worldToScreen } from '../engine/iso';
 import type { EntityId, GameState } from '../engine/state';
-import { hasRally, KINDS } from '../entities/types';
+import { flightAlt, hasRally, KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
+import { HEIGHT_PX } from '../render3d/camera3d';
 import { settings } from './settings';
 import { idleWorkers } from './workers';
 
@@ -123,7 +124,9 @@ export class SelectionController {
         }
         continue;
       }
-      const d = Math.hypot(wx - p.x + 0.35, wy - p.y + 0.35); // the body stands above its foot point
+      // The body stands above its foot point; an aircraft well above it, and it is a bigger mark.
+      const up = 0.35 + (flightAlt(s.c.kind[id]) * HEIGHT_PX) / TILE_H / 2;
+      const d = Math.hypot(wx - p.x + up, wy - p.y + up) * (def.flying ? 0.75 : 1);
       if (d < bestD) {
         unit = id;
         bestD = d;
@@ -226,7 +229,7 @@ export class SelectionController {
       // Test the unit's on-screen body centre (a little above its feet, lifted with the ground).
       const sp = worldToScreen(p.x, p.y);
       const vx = (sp.x - this.cam.x) * this.cam.zoom + this.cam.viewW / 2;
-      const vy = (sp.y - 10 - (this.cam.liftAt?.(p.x, p.y) ?? 0) - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
+      const vy = (sp.y - 10 - flightAlt(s.c.kind[id]) * HEIGHT_PX - (this.cam.liftAt?.(p.x, p.y) ?? 0) - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
       if (vx >= minX && vx <= maxX && vy >= minY && vy <= maxY) hits.push(id);
     }
     if (!shift) this.selected.clear();

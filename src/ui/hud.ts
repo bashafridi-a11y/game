@@ -50,8 +50,8 @@ const MILITARY: [EntityKind, number, string][] = [
   ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
   ['stable', 0, 'trains and upgrades cavalry'],
   ['workshop', 1, 'builds and upgrades siege weapons'],
-  ['factory', 3, 'builds and upgrades armoured vehicles'],
-  ['airfield', 4, 'builds and upgrades aircraft'],
+  ['factory', 3, 'builds and upgrades armoured vehicles, and flak vehicles that shoot down aircraft'],
+  ['airfield', 4, 'fighters to rule the sky, bombers to wreck towns, gunships for the front; mends aircraft that circle nearby'],
   ['silo', 5, 'charges and launches area strikes'],
 ];
 const MILITARY_SLOT = 11;
@@ -61,6 +61,7 @@ const DEFENCES: [EntityKind, number, string][] = [
   ['repeater', 0, 'a stream of quick shots: cuts down foot soldiers and aircraft; weak against vehicles and siege'],
   ['bombard', 1, 'one heavy blast, longest reach: smashes groups, siege, vehicles and ships; cannot hit aircraft or anything right beside it'],
   ['firetower', 2, 'a wash of fire up close: burns whole groups of foot soldiers and riders; short reach'],
+  ['flak', 4, 'shoots only at aircraft: long reach, bursts that hurt whole formations; research radar here for more reach'],
   ['castle', 3, 'the strongest building: a volley at several enemies at once, shelters 15, houses 10, trains elite troops'],
   ['wall', 8, 'click the start, then the end of a line; blocks enemies'],
   ['gate', 9, 'a door in your wall: lets your own units through'],

@@ -81,7 +81,9 @@ export function shotSound(kind: EntityKind, era: number, range: number, heal: bo
   if (kind === 'firetower') return era >= 7 ? 'railgun' : 'fire';
   if (kind === 'warship') return era <= 3 ? 'bow' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'tank') return era >= 7 ? 'railgun' : 'tank_fire';
-  if (kind === 'aircraft') return era >= 7 ? 'railgun' : 'mg';
+  if (kind === 'bomber') return null; // bombs are heard where they land
+  if (kind === 'flak' || kind === 'flaktrack') return era >= 7 ? 'railgun' : era === 6 ? 'rocket' : kind === 'flak' ? 'cannon' : 'mg';
+  if (kind === 'aircraft' || kind === 'fighter') return era >= 7 ? 'railgun' : 'mg';
   if (range < 2) return era <= 1 ? 'club_hit' : 'sword_clash';
   if (kind === 'ranged' && era === 0) return 'sling';
   if (kind === 'ranged' && era === 6) return 'rocket';
@@ -157,7 +159,7 @@ export class SfxDirector {
       const era = owner ? (def.isBuilding ? owner.era : unitEra(owner, kind)) : 0;
       const cx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
       const cy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: kind === 'tank' || kind === 'aircraft' || kind === 'siege', visible });
+      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: kind === 'tank' || kind === 'flaktrack' || !!def.flying || kind === 'siege', visible });
 
       // Weapons: a new lastShot means the unit just attacked.
       const cb = s.c.combat[id];
@@ -165,6 +167,7 @@ export class SfxDirector {
         const prev = this.lastShot.get(id);
         this.lastShot.set(id, cb.lastShot);
         if (!first && prev !== undefined && cb.lastShot !== prev && cb.lastShot >= s.tick - 2 && visible) {
+          if (kind === 'bomber' && tileVisible(Math.floor(cb.shotX), Math.floor(cb.shotY))) this.pending.push({ tick: cb.lastShot + 10, id: 'expl_large', x: cb.shotX, y: cb.shotY });
           const shot = shotSound(kind, era, def.attack.range, !!def.heal);
           if (shot) {
             this.out.emit(shot, cx, cy);
@@ -189,13 +192,13 @@ export class SfxDirector {
       } else this.nextWork.delete(id);
 
       // Engines and hooves while moving.
-      const moving = !!s.c.mover[id];
-      if (moving && (kind === 'tank' || kind === 'aircraft' || kind === 'cavalry')) {
+      const moving = !!s.c.mover[id] || !!def.winged; // aeroplanes never stop
+      if (moving && (kind === 'tank' || kind === 'flaktrack' || kind === 'cavalry' || def.flying)) {
         const due = this.nextEngine.get(id) ?? s.tick;
         if (s.tick >= due) {
-          const id2: SfxId = kind === 'tank' ? 'tank_move' : kind === 'aircraft' ? (era >= 7 ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
+          const id2: SfxId = kind === 'tank' || kind === 'flaktrack' ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
           this.out.emit(id2, cx, cy);
-          this.nextEngine.set(id, s.tick + (kind === 'aircraft' ? 80 : 50) + Math.floor(this.rand() * 30));
+          this.nextEngine.set(id, s.tick + (def.flying ? 80 : 50) + Math.floor(this.rand() * 30));
         }
       } else this.nextEngine.delete(id);
     }

@@ -18,7 +18,7 @@ export interface Remains {
   sprite: Sprite;
 }
 
-export type ShotStyle = 'arrow' | 'stone' | 'bullet' | 'shell' | 'rocket' | 'heal' | 'beam' | 'flame' | 'plasma';
+export type ShotStyle = 'arrow' | 'stone' | 'bullet' | 'shell' | 'rocket' | 'heal' | 'beam' | 'flame' | 'plasma' | 'bomb' | 'flak';
 
 export interface Shot {
   x0: number;
@@ -27,7 +27,9 @@ export interface Shot {
   y1: number;
   t: number;
   style: ShotStyle;
+  /** Height the shot leaves from, and (shots at aircraft) ends at, in pixels. */
   alt: number;
+  alt1?: number;
 }
 
 const puff = (b: Ctx, x: number, y: number, r: number, a: number, col = '70,64,58') => {
@@ -116,9 +118,9 @@ export function drawShots(b: Ctx, shots: Shot[], left: number, top: number): voi
     const a = worldToScreen(s.x0, s.y0);
     const c = worldToScreen(s.x1, s.y1);
     const t = s.t;
-    const lift = s.style === 'bullet' || s.style === 'beam' ? 0 : s.style === 'shell' || s.style === 'stone' ? 34 : s.style === 'rocket' ? 10 : 18;
+    const lift = s.style === 'bullet' || s.style === 'beam' || s.style === 'flak' || s.style === 'bomb' ? 0 : s.style === 'shell' || s.style === 'stone' ? 34 : s.style === 'rocket' ? 10 : 18;
     const x = a.x + (c.x - a.x) * t - left;
-    const y = a.y + (c.y - a.y) * t - top - 14 - Math.sin(t * Math.PI) * lift - s.alt * (1 - t);
+    const y = a.y + (c.y - a.y) * t - top - 14 - Math.sin(t * Math.PI) * lift - s.alt * (1 - (s.style === 'bomb' ? t * t : t)) - (s.alt1 ?? 0) * t;
     switch (s.style) {
       case 'arrow': {
         const dx = (c.x - a.x) * 0.06;
@@ -147,8 +149,18 @@ export function drawShots(b: Ctx, shots: Shot[], left: number, top: number): voi
         b.lineWidth = 1;
         b.beginPath();
         b.moveTo(a.x - left + 0.5, a.y - top - 14 - s.alt + 0.5);
-        b.lineTo(c.x - left + 0.5, c.y - top - 10 + 0.5);
+        b.lineTo(c.x - left + 0.5, c.y - top - 10 - (s.alt1 ?? 0) + 0.5);
         b.stroke();
+        break;
+      case 'flak':
+        b.fillStyle = '#ffe890';
+        b.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+        if (t > 0.7) puff(b, c.x - left, c.y - top - 14 - (s.alt1 ?? 0), 4, 0.7, '60,56,52');
+        break;
+      case 'bomb':
+        b.fillStyle = '#26282a';
+        b.fillRect(Math.round(x) - 1, Math.round(y) - 2, 3, 4);
+        if (t > 0.85) puff(b, c.x - left, c.y - top - 6, 12, 0.8, '255,150,50');
         break;
       case 'shell':
       case 'rocket':

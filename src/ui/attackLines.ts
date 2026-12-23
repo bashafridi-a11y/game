@@ -1,5 +1,5 @@
 import type { EntityId, GameState } from '../engine/state';
-import { KINDS } from '../entities/types';
+import { KINDS, flightAlt } from '../entities/types';
 import type { AttackLines } from '../render/attackLines';
 
 /** Ticks after its last blow during which a unit counts as already fighting. */
@@ -33,9 +33,9 @@ export function attackLines(
       const def = KINDS[s.c.kind[foe]];
       const p = at(foe);
       const half = def.isBuilding ? def.size / 2 : 0;
-      out.set(foe, (g = { x: p.x + half, y: p.y + half, half, flying: !!def.flying, from: [] }));
+      out.set(foe, (g = { x: p.x + half, y: p.y + half, half, alt: flightAlt(s.c.kind[foe]), from: [] }));
     }
-    g.from.push({ ...at(id), flying: !!KINDS[s.c.kind[id]].flying, fighting: s.tick - cb.lastShot < FIGHTING_TICKS });
+    g.from.push({ ...at(id), alt: flightAlt(s.c.kind[id]), fighting: s.tick - cb.lastShot < FIGHTING_TICKS });
   }
   return [...out.values()];
 }

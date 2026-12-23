@@ -5,7 +5,7 @@ import { stoneCastle } from './stoneCastle';
 import { CONCRETE, DARK, STONE, STONE_DARK, WOOD, WOOD_DARK, type Kit } from './fortKit';
 
 /**
- * Castles and the special towers (repeater, bombard, fire), one look per era
+ * Castles and the special towers (repeater, bombard, fire, flak), one look per era
  * style and level. `k` collects the building, `w` the weapon on top, which
  * the renderer turns toward its target (it is modelled facing +X, its pivot
  * at `mount`). The camera sees the +X and +Z sides, so gates and banners go
@@ -119,7 +119,102 @@ export function dressTower(k: Kit, style: number, level: number): number {
 export function specialTower(k: Kit, w: Kit, kind: EntityKind, era: number, level: number): Works {
   if (kind === 'repeater') return repeater(k, w, era, level);
   if (kind === 'bombard') return bombard(k, w, era, level);
+  if (kind === 'flak') return flak(k, w, era, level);
   return fireTower(k, w, era, level);
+}
+
+/** Anti-aircraft battery: long guns in a sandbagged pit, rockets on a launcher, or a pulse lance. */
+function flak(k: Kit, w: Kit, era: number, level: number): Works {
+  const extra = level >= 3;
+  if (era <= 5) {
+    // Gun pit: concrete ring, sandbag breastwork, ready ammunition round the inside.
+    k.cyl(CONCRETE, 0, 0, 0, 0.92, 0.98, 0.16, 28);
+    for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 22; i++) {
+      const a = ((i + (ring % 2) * 0.5) / 22) * TAU;
+      if (ring > 0 && Math.abs(Math.atan2(Math.sin(a - Q), Math.cos(a - Q))) < 0.32) continue; // the way in
+      k.add(new SphereGeometry(1, 8, 6), i % 5 === 2 ? '#9a8a64' : '#b3a37a', new Vector3(Math.cos(a) * (0.86 - ring * 0.02), 0.2 + ring * 0.09, Math.sin(a) * (0.86 - ring * 0.02)), new Euler(0, -a, 0), new Vector3(0.075, 0.055, 0.14));
+    }
+    for (const a of [0.2, 2.4, 3.6, 5.2]) {
+      const [x, z] = [Math.cos(a) * 0.62, Math.sin(a) * 0.62];
+      k.box('olive', x, 0.16, z, 0.24, 0.13, 0.15, -a);
+      for (let i = 0; i < 3; i++) k.cyl('bronze', x + (i - 1) * 0.06, 0.29, z, 0.018, 0.022, 0.1, 8);
+    }
+    k.cyl('iron', 0, 0.16, 0, 0.34, 0.4, 0.12, 20);
+    for (let i = 0; i < 4; i++) k.box('iron', Math.cos(i * Q * 2) * 0.42, 0.16, Math.sin(i * Q * 2) * 0.42, 0.4, 0.05, 0.1, -i * Q * 2);
+    const pitch = 0.95;
+    w.cyl('olive', 0, 0, 0, 0.2, 0.28, 0.24, 16);
+    for (const s of [-1, 1]) w.box('olive', -0.04, 0.2, s * (extra ? 0.23 : 0.15), 0.26, 0.42, 0.05);
+    for (const z of extra ? [-0.1, 0.1] : [0]) {
+      w.tube('olive', -0.24, 0.24, z, 0.62, 0.085, 0.075, pitch);
+      w.tube('iron', 0.05, 0.65, z, 1.05, 0.045, 0.03, pitch);
+      w.tube('iron', 0.61, 1.435, z, 0.1, 0.045, 0.05, pitch);
+      w.tube('olive', -0.1, 0.55, z, 0.45, 0.03, 0.03, pitch);
+    }
+    w.box('olive', 0.27, 0.2, extra ? 0.32 : 0.26, 0.04, 0.42, 0.22);
+    w.box('olive', 0.27, 0.2, extra ? -0.32 : -0.26, 0.04, 0.42, 0.22);
+    w.box('cloth', 0.292, 0.3, extra ? 0.32 : 0.26, 0.012, 0.14, 0.16);
+    w.cyl('bronze', -0.12, 0.42, 0.34, 0.02, 0.02, 0.18, 8);
+    // Range finder and the crew's shell table.
+    k.tube('olive', -0.55, 0.52, 0.42, 0.36, 0.03, 0.03, 0, 0.7);
+    k.cyl('iron', -0.42, 0.16, 0.31, 0.015, 0.05, 0.36, 8);
+    return { height: 1.7, muzzle: 1.3, mount: 0.28 };
+  }
+  // Later: a hardened pad with a blast ring, control cabin and search radar.
+  k.cyl(CONCRETE, 0, 0, 0, 0.93, 1.0, 0.2, 8, Math.PI / 8);
+  k.cyl(era >= 7 ? 'iron' : CONCRETE, 0, 0.2, 0, 0.72, 0.78, 0.14, 8, Math.PI / 8);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    k.box(i % 2 ? '#d8b23a' : DARK, Math.cos(a) * 0.86, 0.2, Math.sin(a) * 0.86, 0.05, 0.015, 0.34, -a);
+  }
+  if (era === 6) {
+    k.box('olive', -0.66, 0.2, -0.62, 0.42, 0.36, 0.36);
+    k.box(DARK, -0.44, 0.36, -0.62, 0.012, 0.1, 0.24);
+    k.cyl('iron', -0.72, 0.56, -0.62, 0.02, 0.02, 0.42, 6);
+    k.add(new CylinderGeometry(0.24, 0.24, 0.16, 14, 1, true, -0.8, 1.6), 'olive', new Vector3(-0.78, 1.02, -0.7), new Euler(0, 0.8, 0));
+    for (const [x, z] of [[0.68, -0.6], [-0.62, 0.66]]) {
+      k.box('olive', x, 0.2, z, 0.42, 0.14, 0.2);
+      k.box('cloth', x, 0.34, z, 0.44, 0.012, 0.1);
+    }
+    w.cyl('olive', 0, 0, 0, 0.34, 0.42, 0.18, 20);
+    for (const s of [-1, 1]) w.box('olive', -0.06, 0.18, s * 0.16, 0.26, 0.4, 0.05);
+    const pitch = 0.75;
+    const [c, n] = [Math.cos(pitch), Math.sin(pitch)];
+    const rows = extra ? 2 : 1;
+    for (let r = 0; r < rows; r++) for (const z of level >= 2 ? [-0.36, -0.13, 0.13, 0.36] : [-0.25, 0.25]) {
+      const x = -0.4 - n * r * 0.24;
+      const y = 0.32 + c * r * 0.24;
+      w.tube('olive', x, y, z, 1.0, 0.1, 0.1, pitch);
+      w.tube(DARK, x + c, y + n, z, 0.015, 0.088, 0.088, pitch);
+      w.tube('#e4e0d4', x + c * 0.88, y + n * 0.88, z, 0.3, 0.06, 0.008, pitch);
+    }
+    w.box('cloth', -0.1, 0.42, 0.2, 0.24, 0.12, 0.02);
+    return { height: 1.55, muzzle: 1.05, mount: 0.34 };
+  }
+  k.cyl('glow', 0, 0.34, 0, 0.6, 0.6, 0.025, 32);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + Q;
+    k.box('iron', Math.cos(a) * 0.76, 0.2, Math.sin(a) * 0.76, 0.2, 0.46, 0.16, -a);
+    k.box('glow', Math.cos(a) * 0.87, 0.3, Math.sin(a) * 0.87, 0.02, 0.24, 0.06, -a);
+  }
+  const pitch = 1.0;
+  const [c, n] = [Math.cos(pitch), Math.sin(pitch)];
+  w.cyl('iron', 0, 0, 0, 0.36, 0.46, 0.2, 28);
+  for (const s of [-1, 1]) w.box(CONCRETE, -0.04, 0.16, s * 0.27, 0.34, 0.46, 0.09);
+  w.tube('iron', -0.22 * c, 0.5 - 0.3 * n, 0, 0.62, 0.2, 0.16, pitch);
+  // The lance: rails round a glowing core, stepped in rings.
+  w.tube('glow', 0.05, 0.62, 0, 1.15, 0.035, 0.02, pitch);
+  const rails = extra ? 4 : 3;
+  for (let i = 0; i < rails; i++) {
+    const a = (i / rails) * TAU + 0.5;
+    const [u, z] = [Math.cos(a) * 0.12, Math.sin(a) * 0.12];
+    w.tube('iron', 0.02 - n * u, 0.6 + c * u, z, 1.15, 0.035, 0.018, pitch);
+  }
+  for (let i = 0; i < 2 + level; i++) {
+    const t = 0.18 + i * 0.2;
+    w.tube(i % 2 ? 'iron' : CONCRETE, 0.05 + c * t, 0.62 + n * t, 0, 0.05, 0.19 - i * 0.02, 0.19 - i * 0.02, pitch);
+  }
+  w.box('cloth', -0.04, 0.3, 0.32, 0.22, 0.2, 0.015);
+  return { height: 1.95, muzzle: 1.5, mount: 0.36 };
 }
 
 /** A slim square tower with an open fighting deck and a fast-shooting engine on it. */

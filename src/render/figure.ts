@@ -741,6 +741,79 @@ function aircraftSprite(look: UnitLook, anim: Anim, frame: number, tick: number)
   return { canvas: c, ax: gx, ay: gy };
 }
 
+/** Aeroplanes and airships seen from the side: biplane, airship, jets, heavy bomber, flying wing. */
+function planeSprite(look: UnitLook, anim: Anim, frame: number, tick: number): Sprite {
+  const [c, ctx] = makeCanvas(64, 76);
+  const gx = 32;
+  const gy = 70;
+  const big = look.kind === 'bomber';
+  groundShadow(ctx, gx, gy - 1, big ? 16 : 11, 3);
+  const y = gy - ALTITUDE - 12;
+  const [b2, g] = makeCanvas(64, 76);
+  const spinning = (x: number) => rect(g, x, y - (tick % 2 ? 5 : 3), 1, tick % 2 ? 11 : 7, '#3a2a1a');
+  if (look.era <= 5 && big) {
+    ellipse(g, gx, y - 2, 25, 9, '#b9b8ae');
+    ellipse(g, gx, y - 5, 21, 4, '#d5d3c8');
+    rect(g, gx + 6, y - 11, 4, 18, look.color);
+    rect(g, gx - 27, y - 11, 8, 6, look.color);
+    rect(g, gx - 27, y + 2, 8, 6, look.color);
+    rect(g, gx - 6, y + 9, 16, 4, '#7a5232');
+    rect(g, gx - 4, y + 10, 12, 1, '#ffe9b0');
+    spinning(gx - 9);
+  } else if (look.era <= 5) {
+    rect(g, gx - 16, y - 2, 28, 5, '#6f6a45');
+    rect(g, gx - 19, y - 8, 5, 8, look.color);
+    rect(g, gx - 6, y - 9, 17, 2, '#c9b98d');
+    rect(g, gx - 7, y + 4, 16, 2, '#c9b98d');
+    for (const x of [-4, 7]) rect(g, gx + x, y - 7, 1, 11, '#7a5232');
+    rect(g, gx + 10, y - 3, 4, 7, '#7d8184');
+    ellipse(g, gx + 5, y + 10, 3, 3, '#1f1e1d');
+    spinning(gx + 15);
+  } else {
+    const dark = look.era >= 7;
+    const body = dark ? '#3a414c' : big ? '#6b7364' : '#8b949b';
+    const len = big ? 25 : 20;
+    for (let k = 0; k < 6; k++) rect(g, gx - len + k, y - 3 + k, len * 2 - k * (dark ? 5 : 3), 1, shadeHex(body, 1.25 - k * 0.12));
+    for (let k = 0; k < 9; k++) rect(g, gx - 10 + k * 2 - (big ? 4 : 6), y + 2 + k, big ? 12 - k : 10 - k, 1, shadeHex(body, 0.8));
+    for (let k = 0; k < 8; k++) rect(g, gx - len + Math.round(k / 2), y - 4 - k, 8 - k, 1, k > 4 ? look.color : body);
+    rect(g, gx + len - 14, y - 5, 7, 3, '#8ab0c8');
+    rect(g, gx - 6, y - 2, 9, 2, look.color);
+    rect(g, gx - len - 3, y - 1, 2 + (tick % 2), 2, dark ? '#6ad8ff' : '#ffb040');
+  }
+  if (anim === 'attack' && frame === 1 && !big) ellipse(g, gx + 23, y + 1, 3, 2, look.era >= 7 ? '#a0f0ff' : '#ffd040');
+  outline(b2);
+  ctx.drawImage(b2, 0, 0);
+  return { canvas: c, ax: gx, ay: gy };
+}
+
+/** Flak vehicles: raised guns on a lorry, rockets on tracks, or a pulse dish. */
+function flakSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
+  const [c, ctx] = makeCanvas(56, 50);
+  const gx = 26;
+  const gy = 44;
+  groundShadow(ctx, gx, gy - 1, 19, 5);
+  const era = look.era;
+  const hull = era >= 7 ? '#a9afb4' : '#59603f';
+  if (era <= 5) {
+    rect(ctx, gx - 18, gy - 12, 36, 5, hull);
+    rect(ctx, gx + 6, gy - 21, 8, 10, shadeHex(hull, 1.15));
+    rect(ctx, gx + 8, gy - 19, 5, 4, '#8ab0c8');
+    rect(ctx, gx + 6, gy - 13, 8, 2, look.color);
+    for (const x of [-12, -4, 12]) ellipse(ctx, gx + x, gy - 4, 4, 4, '#1e1e1e');
+  } else {
+    treads(ctx, gx - 19, gy - 8, 38, anim === 'walk' ? frame : 0);
+    rect(ctx, gx - 17, gy - 14, 34, 6, hull);
+    rect(ctx, gx - 6, gy - 18, 12, 4, look.color);
+  }
+  for (const o of era === 6 ? [0, 4, 8] : era >= 7 ? [2] : [0, 4]) {
+    line(ctx, gx - 12 + o, gy - 15, gx + 2 + o, gy - 34, era === 6 ? '#e2dfd5' : era >= 7 ? '#6ad8ff' : '#2a2a2a', era >= 7 ? 3 : 2);
+    if (era === 6) rect(ctx, gx + 2 + o, gy - 36, 2, 3, '#a83a2a');
+  }
+  if (anim === 'attack' && frame === 1) ellipse(ctx, gx + 6, gy - 37, 3, 3, era >= 7 ? '#a0f0ff' : '#ffd040');
+  outline(c);
+  return { canvas: c, ax: gx, ay: gy };
+}
+
 /** Build one animation frame (facing right). `tick` drives rotor/exhaust flicker. */
 export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): Sprite {
   const { kind, faction } = look;
@@ -748,6 +821,8 @@ export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): 
   if (kind === 'tank') return tankSprite(look, anim, frame);
   if (kind === 'siege') return siegeSprite(look, anim, frame);
   if (kind === 'aircraft') return aircraftSprite(look, anim, frame, tick);
+  if (kind === 'fighter' || kind === 'bomber') return planeSprite(look, anim, frame, tick);
+  if (kind === 'flaktrack') return flakSprite(look, anim, frame);
   if (kind === 'fisher' || kind === 'warship' || kind === 'siegeship' || kind === 'transport') return shipSprite(look, anim, frame);
   return humanoid(look, anim, frame);
 }

@@ -50,7 +50,7 @@ import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
-import { KINDS, STRIKE, type EntityKind } from '../entities/types';
+import { KINDS, STRIKE, flightAlt, type EntityKind } from '../entities/types';
 import { maxHpFor, levelOf, unitEra, unitLook } from '../engine/stats';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
@@ -68,6 +68,7 @@ import { buildingGeometry } from './buildings3d';
 import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
 import { allModels, teamOf } from './catalog';
 import { makePier, registerNavy } from './navy3d';
+import { registerAir } from './air3d';
 import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
@@ -79,7 +80,7 @@ import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
 import { groundY } from './height';
 import { isFort, makeBridges, makeFort, wallMask } from './fort3d';
 import { follow, lookAhead, makeMotion, turnTo, type Motion } from './motion';
-import { AIR_ALT, makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
+import { makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
 type Interp = { prev: Map<EntityId, { x: number; y: number }>; alpha: number };
 type OverlayState = {
@@ -105,7 +106,7 @@ interface Ent {
   ring: Mesh;
   /** Land units: their shape where trees or buildings hide them. */
   xray?: Xray;
-  /** What it is (kept up to date for buildings only). */
+  /** What it is. */
   kind: EntityKind;
   /** When its ring appeared, for the pop on selection. */
   ringAt: number;
@@ -113,6 +114,8 @@ interface Ent {
   z: number;
   /** Out of the player's sight: kept, not drawn. */
   hidden: boolean;
+  /** Flyers: eased ground height under them, roll and pitch. */
+  air?: { y: number; bank: number; pitch: number };
 }
 
 /** An order just given: the units react at once, before the next sim tick carries it out. */
@@ -134,7 +137,12 @@ interface Dying {
   mu?: ModelUnit;
   /** Ground height where it fell. */
   y0?: number;
+  /** Shot-down aircraft: height, drift and heading at the moment it was hit. */
+  fall?: { alt: number; vx: number; vz: number; yaw: number; crashed: boolean };
 }
+
+/** Seconds a shot-down aircraft takes to reach the ground. */
+const FALL_TIME = 1.3;
 
 const MAX_ERA = ERAS.length - 1;
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
@@ -377,6 +385,7 @@ export class Renderer3D {
 
     this.scene.add(this.fx3.root);
     registerNavy(this.assets);
+    registerAir(this.assets);
     void this.assets.load(allModels());
   }
 
@@ -587,7 +596,7 @@ export class Renderer3D {
       const sel = selected.has(id);
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
-      if (cb && (def.attack!.range >= 2 || def.heal)) {
+      if (cb && (def.attack!.range >= 2 || def.heal || def.winged)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
@@ -596,34 +605,43 @@ export class Renderer3D {
           const style = shotStyle(kind, era);
           const g0 = gy(sx, sy);
           const g1 = gy(cb.shotX, cb.shotY);
-          const h0 = def.naval ? 0.35 : g0 + (def.flying ? AIR_ALT : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
-          const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
-          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: g1 + 0.3, t: age / dur, arc, style });
+          const h0 = def.naval ? 0.35 : g0 + (def.flying ? flightAlt(kind) + 0.12 : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'flaktrack' ? 0.6 : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
+          // Shots at aircraft end up in the sky.
+          const h1 = cb.shotAlt ? g1 + cb.shotAlt + 0.15 : g1 + 0.3;
+          const arc = cb.shotAlt ? 0 : style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
+          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: style === 'bomb' ? g1 : h1, t: age / dur, arc, style });
           for (let k = 0; k < (cb.extra?.length ?? 0); k += 2) {
             const [ex, ey] = [cb.extra![k], cb.extra![k + 1]];
             shots3.push({ x0: sx, y0: sy, h0, x1: ex, y1: ey, h1: gy(ex, ey) + 0.3, t: age / dur, arc, style });
           }
           // Muzzle flash as a gun fires; impact effects once, when the shot lands.
           const key = `${id}:${cb.lastShot}`;
-          if (age < 1 && (style === 'bullet' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
+          if (age < 1 && (style === 'bullet' || style === 'flak' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
             this.impacts.add(key + 'm');
             this.fx3.emit('muzzle', sx + (cb.shotX - sx) * 0.08, h0, sy + (cb.shotY - sy) * 0.08, 1, style === 'bullet' ? 0.6 : 1.3);
             if (style !== 'bullet') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
           }
           if (age >= dur - 1 && !this.impacts.has(key)) {
             this.impacts.add(key);
-            if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' || kind === 'bombard' ? 0.8 : 0.55, g1);
+            if (style === 'bomb') this.fx3.explode(cb.shotX, cb.shotY, 1.1, g1);
+            else if (cb.shotAlt && (style === 'flak' || style === 'rocket')) {
+              // An air burst: a flash, a black puff that hangs in the sky, a few hot splinters.
+              const [bx, by, bz] = [cb.shotX + (Math.random() - 0.5) * 0.5, h1 + (Math.random() - 0.5) * 0.4, cb.shotY + (Math.random() - 0.5) * 0.5];
+              this.fx3.emit('flash', bx, by, bz, 1, 0.55);
+              this.fx3.emit('spark', bx, by, bz, 5, 0.6);
+              this.fx3.emit('blacksmoke', bx, by, bz, style === 'rocket' ? 5 : 3, 0.45);
+            } else if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' || kind === 'bombard' ? 0.8 : 0.55, g1);
             else if (style === 'stone') {
               this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 8, 1.2);
               this.fx3.emit('debris', cb.shotX, g1 + 0.1, cb.shotY, 8, 0.6);
-            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 2, 0.4);
+            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, h1, cb.shotY, 2, 0.4);
             else if (style === 'flame') {
               this.fx3.emit('fire', cb.shotX, g1 + 0.1, cb.shotY, 14, 2.2);
               this.fx3.emit('smoke', cb.shotX, g1 + 0.3, cb.shotY, 1, 0.5);
               this.fx3.light(cb.shotX, g1 + 0.6, cb.shotY, 0.4, 12);
             } else if (style === 'plasma') this.fx3.emit('plasma', cb.shotX, g1 + 0.1, cb.shotY, 14, 2);
             else if (style === 'heal') this.fx3.emit('heal', cb.shotX, g1 + 0.2, cb.shotY, 6);
-            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 5, 0.6);
+            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, h1, cb.shotY, 5, 0.6);
           }
         }
       }
@@ -717,7 +735,7 @@ export class Renderer3D {
         const mo = e?.mo ?? makeMotion(pos.x, pos.y, hash2(id, 1, 9) * Math.PI * 2);
         const ringAt = e?.ringAt ?? -1e9;
         if (e) this.scene.remove(e.obj);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
+        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
@@ -731,6 +749,9 @@ export class Renderer3D {
           e.height = rig.height;
         }
         e.mo = mo;
+        e.kind = kind;
+        // Flyers wear their ring in the air, where the pointer meets them.
+        if (def.flying) e.ring.position.y = flightAlt(kind) - 0.06;
         e.ringAt = ringAt;
         this.ents.set(id, e);
       }
@@ -746,10 +767,15 @@ export class Renderer3D {
       const mover = s.c.mover[id];
       const heed = this.heeds.get(id);
       if (heed && (heed.until < this.time || mover)) this.heeds.delete(id);
-      follow(e.mo, sx, sz, !!mover?.path.length, dt);
+      follow(e.mo, sx, sz, !!mover?.path.length || !!def.winged, dt);
       const ix = (e.x = e.mo.x);
       const iz = (e.z = e.mo.z);
-      const uy = def.flying ? 0 : def.naval ? 0.02 : gy(ix, iz);
+      if (def.flying) {
+        // Aircraft ride over hills smoothly instead of hugging every step.
+        const a = (e.air ??= { y: gy(ix, iz), bank: 0, pitch: 0 });
+        a.y += (gy(ix, iz) - a.y) * (1 - Math.exp(-dt / 0.5));
+      }
+      const uy = def.flying ? e.air!.y : def.naval ? 0.02 : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
       // Off screen: neither drawn nor animated.
       const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
@@ -796,14 +822,20 @@ export class Renderer3D {
         face = [foe.x + half, foe.y + half];
       }
       if (heed && !mover) face = [heed.x, heed.y];
-      const machine = kind === 'tank' || kind === 'siege' || !!def.flying || !!def.naval;
+      const yaw0 = e.mo.yaw;
+      const flight = def.winged ? s.c.flight[id] : undefined;
+      if (flight) {
+        face = null; // an aeroplane points where it flies
+        turnTo(e.mo, -flight.h, 0.07, dt);
+      }
+      const machine = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || !!def.naval;
       if (face) {
         const dx = face[0] - ix;
         const dz = face[1] - iz;
         if (dx * dx + dz * dz > 1e-4) turnTo(e.mo, Math.atan2(-dz, dx), machine ? 0.14 : 0.06, dt);
       }
       if (moving) {
-        const heavy = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
+        const heavy = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry';
         if (def.naval) {
           // A wake of white water astern.
           if (Math.random() < dt * 6) this.fx3.emit('steam', ix - (pos.x - pr!.x) * 8, 0.05, iz - (pos.y - pr!.y) * 8, 1, 0.25);
@@ -820,6 +852,16 @@ export class Renderer3D {
       if (e.mu) {
         e.mu.body.rotation.y = e.mo.yaw;
         if (onScreen) e.mu.update(anim, dtMs, tool, w && w.carry > 0 ? w.carryKind : null, setOff ? def.speed : e.mo.speed);
+        if (onScreen && e.air && dt > 0) {
+          // Lean into turns; gunships dip the nose to gather way.
+          const rate = Math.atan2(Math.sin(e.mo.yaw - yaw0), Math.cos(e.mo.yaw - yaw0)) / dt;
+          const ease = 1 - Math.exp(-dt / 0.25);
+          const airship = kind === 'bomber' && era <= 5;
+          e.air.bank += (Math.max(-0.75, Math.min(0.75, -rate * (airship ? 0.06 : def.winged ? 0.34 : 0.12))) - e.air.bank) * ease;
+          e.air.pitch += ((def.winged ? 0 : -0.16 * Math.min(1, e.mo.speed / def.speed)) - e.air.pitch) * ease;
+          e.mu.lean?.(e.mo.yaw, e.air.bank, e.air.pitch);
+        }
+        if (def.flying && hpRatio < 0.5 && Math.random() < dt * (hpRatio < 0.25 ? 16 : 7)) this.fx3.emit(hpRatio < 0.25 ? 'blacksmoke' : 'smoke', ix, uy + flightAlt(kind) + 0.2, iz, 1, 0.5);
       } else {
         e.rig!.body.rotation.y = e.mo.yaw;
         // Each unit gets its own phase so a crowd does not move in lockstep.
@@ -830,7 +872,7 @@ export class Renderer3D {
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
         const top = project(ix, uy + e.height + 0.1, iz);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
+        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry' || !!def.winged;
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing, group });
       }
     }
@@ -854,11 +896,12 @@ export class Renderer3D {
         if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
       });
       e.obj.visible = true;
-      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y });
+      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y, fall: e.air && !e.building ? { alt: flightAlt(e.kind), vx: Math.cos(e.mo.yaw) * e.mo.speed, vz: -Math.sin(e.mo.yaw) * e.mo.speed, yaw: e.mo.yaw, crashed: false } : undefined });
+      if (e.air) this.fx3.explode(e.x, e.z, 0.45, e.obj.position.y + flightAlt(e.kind));
       e.xray?.show(false);
       e.mu?.die();
       const ey = gy(e.x, e.z);
-      if (!e.building) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
+      if (!e.building && !e.air) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
       if (e.building) {
         // Collapse: a burst of dust and debris, then smoke over the ruin.
         this.fx3.emit('dust', e.x, ey, e.z, 14 + 8 * e.size, 0.6 + e.size * 0.45);
@@ -891,6 +934,26 @@ export class Renderer3D {
         inner.scale.y = Math.max(0.02, 1 - k * k);
         inner.rotation.z = 0.06 * d.spin * k;
         inner.position.x = Math.sin(age * 40) * 0.03 * (1 - k);
+      } else if (d.fall && d.mu) {
+        // Shot down: it spins on along its course, trailing smoke, and breaks up where it hits.
+        const f = d.fall;
+        const down = Math.min(1, age / FALL_TIME);
+        if (!f.crashed) {
+          d.obj.position.x += f.vx * dt * 0.8;
+          d.obj.position.z += f.vz * dt * 0.8;
+          d.mu.update('idle', dtMs, 'none');
+          d.mu.lean?.(f.yaw + d.spin * age * 1.4, d.spin * age * 1.9, -0.7 * down);
+          const ground = gy(d.obj.position.x, d.obj.position.z);
+          const y = d.y0! + f.alt * (1 - down * down);
+          d.obj.position.y = y - f.alt;
+          if (Math.random() < dt * 30) this.fx3.emit('blacksmoke', d.obj.position.x, y + 0.15, d.obj.position.z, 1, 0.7);
+          if (Math.random() < dt * 20) this.fx3.emit('fire', d.obj.position.x, y + 0.1, d.obj.position.z, 1, 0.8);
+          if (down >= 1 || y <= ground) {
+            f.crashed = true;
+            d.obj.visible = false;
+            this.fx3.explode(d.obj.position.x, d.obj.position.z, 1, ground);
+          }
+        }
       } else if (d.mu) {
         d.mu.update('idle', dtMs, 'none');
         if (d.mu.root.children.length && !d.mu.root.getObjectByProperty('isSkinnedMesh', true)) {
@@ -1094,7 +1157,7 @@ export class Renderer3D {
     }
 
     if (overlay.attacks?.lines.length)
-      drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time, (x, y, flying) => (groundY(m, x, y) + (flying ? AIR_ALT : 0)) * HEIGHT_PX);
+      drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time, (x, y, alt) => (groundY(m, x, y) + alt) * HEIGHT_PX);
 
     for (const d of bars) {
       const bx = Math.round(d.x - left - d.w / 2);

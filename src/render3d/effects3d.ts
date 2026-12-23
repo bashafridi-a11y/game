@@ -303,7 +303,9 @@ export class Effects3D {
         this.beams.setMatrixAt(nbeam++, this.m.compose(this.v, this.q, this.sc));
         continue;
       }
+      // Bombs start level with the plane and fall ever faster.
       pos(s, s.t, p0);
+      if (s.style === 'bomb') p0.y = s.h0 + (s.h1 - s.h0) * s.t * s.t;
       pos(s, Math.min(1, s.t + 0.02), p1);
       this.dir.subVectors(p1, p0);
       if (this.dir.lengthSq() < 1e-8) this.dir.set(1, 0, 0);
@@ -312,7 +314,7 @@ export class Effects3D {
       this.sc.set(1, 1, 1);
       if (s.style === 'arrow') {
         if (na < 400) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
-      } else if (s.style === 'bullet') {
+      } else if (s.style === 'bullet' || s.style === 'flak') {
         if (nt < 400) this.tracers.setMatrixAt(nt++, this.m.compose(p0, this.q, this.sc));
       } else if (s.style === 'flame' || s.style === 'plasma') {
         // A rolling jet: puffs along the stream, widening as it goes.
@@ -323,7 +325,7 @@ export class Effects3D {
           this.emit(kind, p1.x, p1.y, p1.z, 2, 0.8 + t * 1.6);
         }
       } else if (s.style !== 'heal') {
-        const k = s.style === 'stone' ? 1.3 : s.style === 'rocket' ? 0.8 : 1;
+        const k = s.style === 'stone' ? 1.3 : s.style === 'bomb' ? 1.1 : s.style === 'rocket' ? 0.8 : 1;
         this.sc.set(k * (s.style === 'rocket' ? 2.5 : 1), k, k);
         if (nb < 200) this.balls.setMatrixAt(nb++, this.m.compose(p0, this.q, this.sc));
         // Trails behind shells and rockets.
