@@ -306,3 +306,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 23. ✅ Submarines, destroyers, aircraft carriers and missile ships (`engine/depth.ts`, `systems/missiles.ts`, `render3d/shipsFleet.ts`).
 24. ✅ Rocket and missile launchers on trucks, on the ground and on towers (`systems/missiles.ts`, `render3d/launchers3d.ts`).
 25. ✅ Nations of history (Romans, Chinese, Persians, Saracens, Ottomans), arms and dress per nation, signature war engines and liveries (`entities/nations.ts`, `render3d/nations3d.ts`, `render3d/engines3d.ts`).
+26. ✅ A new era converts the army and its buildings: riders to tanks, foot soldiers to riflemen, stables to a Motor Pool (`systems/advance.ts`).
