@@ -22,8 +22,13 @@ export interface TownModel {
 
 const TEAM_COLOR: Record<Team, string> = { blue: '#3f6fb0', red: '#b0402f' };
 /** How many different houses each era has. */
-const HOUSES = [3, 3, 3, 4, 3, 3, 3, 2];
+export const HOUSES = [3, 3, 3, 4, 3, 3, 3, 2];
 const cache = new Map<string, TownModel | null>();
+
+/** Draw a building into the kit; false when towns have no design for the kind. */
+export function drawTown(k: TownKit, kind: EntityKind, era: number, v: number, team: Team): boolean {
+  return era <= 2 ? earlyTown(k, kind, era, v) : era <= 4 ? classicTown(k, kind, era, v, team === 'blue') : modernTown(k, kind, era, v);
+}
 
 export function makeTown(kind: EntityKind, era: number, size: number, team: Team, variant: number): TownModel | null {
   const v = kind === 'house' ? variant % HOUSES[era] : 0;
@@ -31,8 +36,7 @@ export function makeTown(kind: EntityKind, era: number, size: number, team: Team
   let t = cache.get(key);
   if (t === undefined) {
     const k = new TownKit();
-    const drawn = era <= 2 ? earlyTown(k, kind, era, v) : era <= 4 ? classicTown(k, kind, era, v, team === 'blue') : modernTown(k, kind, era, v);
-    if (!drawn) t = null;
+    if (!drawTown(k, kind, era, v, team)) t = null;
     else {
       const model = k.build(era, team, TEAM_COLOR[team], team === 'blue' ? '#58c8ff' : '#ff7a4a');
       const height = new Box3().setFromObject(model).max.y;

@@ -293,6 +293,9 @@ const TEAMED = new Set(['cloth', 'awning', 'team', 'glow']);
 /** The castle palette (fortKit, stoneCastle) in town materials, so castle parts can be used in towns. */
 const CASTLE: Record<string, string> = { [STONE]: 'ashlar', [STONE_DARK]: 'ashlarDark', [TRIM]: 'trim', [WOOD]: 'plank', [WOOD_DARK]: 'beam', [CONCRETE]: 'concrete', [DARK]: 'black', [METAL]: 'steelwork' };
 
+/** Is this a surface the town palette knows? (An unknown name would come out white.) */
+export const isSurface = (name: string): boolean => /^#[0-9a-f]{6}$/i.test(name) || TEAMED.has(name) || name in CASTLE || name in PHOTO || name in FLAT || !!plainMaterial(name);
+
 function surfaceOf(name: string, teamColor: string, glow?: string): Surface {
   name = CASTLE[name] ?? name;
   if (name === 'team') name = new Color(teamColor).b >= new Color(teamColor).r ? 'slates' : 'tiles';
@@ -373,6 +376,11 @@ export class TownKit extends Kit {
     const p = new Vector3(x, y, z);
     this.smoke.push(this.frame ? p.applyMatrix4(this.frame) : p);
   }
+  /** The surface names used so far. */
+  get surfaces(): string[] {
+    return [...this.parts.keys()];
+  }
+
   /** One mesh for the lot. */
   override build(_era: number, _team: Team, teamColor: string, glow?: string): Group {
     surface ??= new TownSurface();
