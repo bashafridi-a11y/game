@@ -401,6 +401,9 @@ export class Renderer3D {
       this.composer.addPass(this.gtao);
     }
     this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.14, 0.5, 0.95);
+    // One broken pixel (not a number, or absurdly bright) would spread through the blur over half the screen: tame it.
+    const glow = this.bloom.materialHighPassFilter;
+    glow.fragmentShader = glow.fragmentShader.replace(/(vec4 texel = [^;]+;)/, '$1\n float sum = dot(texel, vec4(1.0));\n if (isnan(sum) || isinf(sum)) texel = vec4(0.0);\n texel = min(texel, vec4(40.0));');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new ShaderPass(GradeShader));
     this.composer.addPass(new OutputPass());
