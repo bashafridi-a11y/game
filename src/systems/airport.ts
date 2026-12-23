@@ -22,7 +22,7 @@ const CALM = 30;
 /** Aircraft coming home still take on enemies this close to the airport (tiles). */
 const HOME_SKY = 9;
 /** Ticks between two aircraft using the runway. */
-const SPACING = 14;
+const SPACING = 24;
 /** Landing starts between these distances (tiles) from the airport. */
 const FINAL_NEAR = 2.5;
 const FINAL_FAR = 6.5;
@@ -267,7 +267,7 @@ function startLanding(s: GameState, id: EntityId, b: Berth, cx: number, field: E
   b.y = p.y;
   b.h = flightOf(s, id).h;
   b.len = Math.hypot(cx - b.dir * 1.9 - p.x, s.c.position[field].y + RUNWAY_Y - p.y);
-  s.c.runway[field] = s.tick + SPACING * 2;
+  s.c.runway[field] = s.tick + SPACING * 2 - 6;
 }
 
 /** The approach: a curve from where it turned in to the runway's end, sinking all the way. */
