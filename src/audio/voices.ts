@@ -67,6 +67,7 @@ export function pickSpeaker(s: GameState, ids: EntityId[]): Speaker | null {
 export function eventForCommand(cmd: Command): VoiceEvent | null {
   switch (cmd.type) {
     case 'move':
+    case 'mend':
     case 'guard': return 'move';
     case 'attack':
     case 'attackMove': return 'attack';

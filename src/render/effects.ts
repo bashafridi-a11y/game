@@ -1,4 +1,5 @@
 import { worldToScreen } from '../engine/iso';
+import type { ShotStyle } from '../entities/ballistics';
 import { hash2 } from '../engine/rng';
 import type { Sprite } from './sprites';
 
@@ -17,8 +18,6 @@ export interface Remains {
   size: number;
   sprite: Sprite;
 }
-
-export type ShotStyle = 'arrow' | 'stone' | 'bullet' | 'shell' | 'rocket' | 'heal' | 'beam' | 'flame' | 'plasma' | 'bomb' | 'flak' | 'bolt' | 'sunbeam' | 'greatshot' | 'firepot';
 
 export interface Shot {
   x0: number;

@@ -169,7 +169,7 @@ const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'ca
   },
 };
 
-export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'flak' | 'rocketpost' | 'rockettower' | 'missilesite' | 'castle' | 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy' | 'satstation';
+export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'bombard' | 'flak' | 'rocketpost' | 'rockettower' | 'missilesite' | 'castle' | 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'repairshop' | 'academy' | 'satstation';
 
 const FORT_BOX: Record<number, BoxStyle> = {
   0: { wall: ['#8a6234', '#7a5428', '#5e4020', '#3a2814'], top: '#9a7040', pattern: 'plank', roof: 'none' },
@@ -178,12 +178,11 @@ const FORT_BOX: Record<number, BoxStyle> = {
 };
 
 /** The special towers: each carries its weapon on the roof so the icons are easy to tell apart. */
-function towerSprite(ctx: CanvasRenderingContext2D, kind: 'repeater' | 'bombard' | 'firetower' | 'flak' | 'rocketpost' | 'rockettower' | 'missilesite', style: number, ox: number, front: number, color: string): void {
-  const base = FORT_BOX[style];
-  const box: BoxStyle = kind === 'firetower' ? { ...base, wall: ['#6a5a50', '#5c4c44', '#443832', '#261e1a'], top: '#4a3c34' } : base;
+function towerSprite(ctx: CanvasRenderingContext2D, kind: 'bombard' | 'flak' | 'rocketpost' | 'rockettower' | 'missilesite', style: number, ox: number, front: number, color: string): void {
+  const box = FORT_BOX[style];
   const low = kind === 'flak' || kind === 'rocketpost' || kind === 'missilesite';
   const wide = kind === 'bombard' || low;
-  const height = low ? 12 : wide ? 32 : kind === 'repeater' ? 50 : 42;
+  const height = low ? 12 : wide ? 32 : 42;
   const hw = wide ? 24 : 17;
   const hh = wide ? 12 : 8;
   const footY = front - 22;
@@ -192,15 +191,7 @@ function towerSprite(ctx: CanvasRenderingContext2D, kind: 'repeater' | 'bombard'
   flag(ctx, ox - hw + 4, top + 4, color, 14);
   const wood = style === 2 ? '#4a5358' : '#6e4a28';
   const metal = style === 2 ? '#2a3034' : '#3a3a3a';
-  if (kind === 'repeater') {
-    // A cluster of bolts (later barrels) on a swivel.
-    px(ctx, ox - 2, top - 8, wood, 5, 10);
-    for (let i = 0; i < 3; i++) {
-      px(ctx, ox - 6, top - 14 + i * 4, metal, 24, 2);
-      px(ctx, ox + 18, top - 14 + i * 4, '#d8d8d8', 3, 2);
-    }
-    if (style < 2) for (let i = 0; i < 9; i++) px(ctx, ox + 9 - Math.abs(i - 4), top - 18 + i * 2, wood, 2, 2);
-  } else if (kind === 'bombard') {
+  if (kind === 'bombard') {
     if (style === 0) {
       // Throwing arm with a boulder.
       px(ctx, ox - 12, top - 2, wood, 26, 3);
@@ -227,20 +218,12 @@ function towerSprite(ctx: CanvasRenderingContext2D, kind: 'repeater' | 'bombard'
     for (let i = 0; i < 40; i++) px(ctx, ox - 13 + (i >> 1), top - 6 - i, i > 33 ? '#c23a28' : i > 24 && i < 28 ? color : '#e6e2d6', i > 37 ? 4 : 8, 2);
     px(ctx, ox - 17, top - 12, '#59603f', 5, 8);
     px(ctx, ox - 3, top - 6, '#59603f', 5, 8);
-  } else if (kind === 'flak') {
+  } else {
     // Two long guns pointing at the sky behind sandbags.
     for (const o of [-7, 5]) for (let i = 0; i < 30; i++) px(ctx, ox + o + (i >> 1) - 6, top - 6 - i, i > 25 ? '#1a1e20' : metal, 4, 2);
     px(ctx, ox - 14, top - 10, '#59603f', 24, 10);
     px(ctx, ox - 14, top - 5, color, 24, 3);
     for (let i = 0; i < 6; i++) blob(ctx, ox - 20 + i * 8, top + 7 - Math.abs(i - 2.5) * 2, 5, 3, (_, dy) => (dy < 0 ? '#c4b488' : '#94845a'));
-  } else {
-    // An open fire in a bronze bowl.
-    px(ctx, ox - 11, top - 4, '#a8763a', 22, 5);
-    blob(ctx, ox, top - 12, 9, 10, () => '#e0521a');
-    blob(ctx, ox + 1, top - 10, 6, 7, () => '#ff9a2a');
-    blob(ctx, ox, top - 8, 3, 4, () => '#ffe27a');
-    px(ctx, ox - 6, top - 27, '#e0521a', 3, 7);
-    px(ctx, ox + 4, top - 25, '#e0521a', 3, 6);
   }
 }
 
@@ -266,7 +249,7 @@ function castleSprite(ctx: CanvasRenderingContext2D, style: number, ox: number, 
 }
 
 /** The work yards, stables, siege workshop and academy: each shows the tool of its trade. */
-function worksSprite(ctx: CanvasRenderingContext2D, kind: 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy', style: number, ox: number, front: number, fw: number, fh: number, color: string): void {
+function worksSprite(ctx: CanvasRenderingContext2D, kind: 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'repairshop' | 'academy', style: number, ox: number, front: number, fw: number, fh: number, color: string): void {
   const modern = style === 2;
   const plank: BoxStyle = modern
     ? { wall: ['#9aa3a8', '#8a9398', '#6a7378', '#4a5358'], top: '#7a8388', pattern: 'panel', roof: 'flat' }
@@ -322,6 +305,24 @@ function worksSprite(ctx: CanvasRenderingContext2D, kind: 'lumberyard' | 'quarry
       blob(ctx, ox + x, front - 18, 2, 2, () => '#3a2414');
     }
     flag(ctx, ox + 40, front - 52, color, 20);
+  } else if (kind === 'repairshop') {
+    isoBox(ctx, ox, front - 22, fw / 2 - 26, fh / 2 - 13, 26, plank);
+    // Two open bays, a spare wheel and a great spanner for a sign.
+    for (const x of [-44, -22]) px(ctx, ox + x, front - 44 + (x + 44) / 2, '#1e140c', 16, 22);
+    blob(ctx, ox + 30, front - 16, 9, 9, () => '#2a2018');
+    blob(ctx, ox + 30, front - 16, 5, 5, () => (modern ? '#c8ced2' : '#b98a50'));
+    ctx.lineCap = 'round';
+    for (const [w, c] of [[9, '#2a1a0e'], [5, '#e8edf0']] as const) {
+      ctx.strokeStyle = c;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(ox + 8, front - 42);
+      ctx.lineTo(ox + 24, front - 62);
+      ctx.moveTo(ox + 33, front - 66);
+      ctx.arc(ox + 28, front - 67, 6, 0.2, Math.PI * 1.45);
+      ctx.stroke();
+    }
+    flag(ctx, ox - 40, front - 56, color, 20);
   } else {
     // Academy: a columned front under a pediment or dome.
     const stone: BoxStyle = { wall: style ? ['#e8e2d2', '#d8d0bc', '#a8a08c', '#6a6250'] : ['#d8b888', '#c4a272', '#957648', '#54401f'], top: '#c8c0ac', pattern: 'panel', roof: 'none' };
@@ -348,7 +349,7 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
   const oy = extra;
   const midY = oy + fh / 2;
   const front = oy + fh;
-  if (kind === 'repeater' || kind === 'bombard' || kind === 'firetower' || kind === 'flak' || kind === 'rocketpost' || kind === 'rockettower' || kind === 'missilesite') {
+  if (kind === 'bombard' || kind === 'flak' || kind === 'rocketpost' || kind === 'rockettower' || kind === 'missilesite') {
     towerSprite(ctx, kind, style, ox, front, color);
     return { canvas: c, ax: ox, ay: oy };
   }
@@ -395,22 +396,26 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
       }
       flag(ctx, ox + 24, topY + 8, color, 18);
     } else if (kind === 'airfield') {
-      // Runway stripe across the pad, small control tower, windsock.
-      ctx.fillStyle = '#3a3a3a';
-      ctx.beginPath();
-      ctx.moveTo(ox - fw / 2 + 14, midY + 2);
-      ctx.lineTo(ox - fw / 2 + 30, midY - 6);
-      ctx.lineTo(ox + fw / 2 - 14, midY - 2);
-      ctx.lineTo(ox + fw / 2 - 30, midY + 6);
-      ctx.closePath();
-      ctx.fill();
-      for (let k = 0; k < 6; k++) px(ctx, ox - 30 + k * 12, midY - 1 + (k % 2), '#e8e8e0', 5, 1);
+      // Paved field, runway along x with bays on both sides, hangar and control tower at the back.
+      const at = (u: number, v: number): [number, number] => [ox + ((u - v) * fw) / 2, midY + ((u + v - 1) * fh) / 2];
+      const quad = (u0: number, v0: number, u1: number, v1: number, color: string) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (const [u, v] of [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]) ctx.lineTo(...at(u, v));
+        ctx.fill();
+      };
+      quad(0.02, 0.02, 0.98, 0.98, '#8e8a80');
+      quad(0.02, 0.45, 0.98, 0.63, '#3a3a3a');
+      for (let k = 0; k < 7; k++) quad(0.08 + k * 0.13, 0.53, 0.15 + k * 0.13, 0.55, '#e8e8e0');
+      for (let k = 0; k < 4; k++) for (const v of [0.24, 0.67]) quad(0.05 + k * 0.24, v, 0.23 + k * 0.24, v + 0.18, '#55534e');
       const st: BoxStyle = { wall: ['#c8c8c0', '#b8b8b0', '#8e8e88', '#6a6a66'], top: '#9a9a94', pattern: 'panel', roof: 'flat', windows: '#2a3a52' };
-      isoBox(ctx, ox + 20, front - 12, 8, 4, 34, st);
-      px(ctx, ox + 14, front - 54, '#6ab0d8', 12, 5); // tower cab
-      px(ctx, ox - 26, front - 44, '#3a3a3a', 1, 18);
-      px(ctx, ox - 25, front - 44, '#ff8a20', 6, 3);
-      flag(ctx, ox + 30, front - 46, color, 14);
+      const [hx, hy] = at(0.3, 0.2);
+      isoBox(ctx, hx, hy, 26, 13, 20, st);
+      const [tx, ty] = at(0.84, 0.18);
+      isoBox(ctx, tx, ty, 9, 5, 44, st);
+      px(ctx, tx - 9, ty - 58, '#6ab0d8', 18, 8); // tower cab
+      px(ctx, tx - 10, ty - 61, '#5a5a5a', 20, 3);
+      flag(ctx, tx, ty - 62, color, 16);
     } else {
       // Silo: concrete pad, hazard ring, sliding hatch with the warhead visible.
       blob(ctx, ox, midY, fw / 2 - 12, fh / 2 - 6, (dx, dy) => ((Math.floor((Math.atan2(dy, dx) + 4) * 4) & 1) ? '#e0c030' : '#2a2a2a'));
@@ -454,7 +459,7 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
     flag(ctx, ox + fw / 2 - 16, midY, color, 18);
     return { canvas: c, ax: ox, ay: oy };
   }
-  if (kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'academy') {
+  if (kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'repairshop' || kind === 'academy') {
     worksSprite(ctx, kind, style, ox, front, fw, fh, color);
     return { canvas: c, ax: ox, ay: oy };
   }

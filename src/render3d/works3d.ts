@@ -7,16 +7,18 @@ import type { Team } from './catalog';
 import { DARK } from './fortKit';
 import { GLOW, TEAM_COLOR, scaffolding } from './town3d';
 import { TownKit, thatchRoof } from './townKit';
+import { nationWorks } from './townNations';
+import { TOWN_STYLES, type TownStyle } from './townStyle';
 
 /**
  * The buildings of the trades and arms: lumber yard, quarry, stables, siege
- * workshop and academy, one look per era. The camera sees the +X and +Z sides,
+ * workshop, repair workshop and academy, one look per era. The camera sees the +X and +Z sides,
  * so the open yards, doors and finest work face there. Everything is built
  * round the origin; `half` a side is 1 tile for the yards and 1.5 for the rest.
  */
-export type WorksKind = 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy';
+export type WorksKind = 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'repairshop' | 'academy';
 export function isWorks(kind: EntityKind): kind is WorksKind {
-  return kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'academy';
+  return kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'repairshop' || kind === 'academy';
 }
 
 /** A loaded model set among the procedural parts: name, x, y, z, longest side, yaw. */
@@ -51,8 +53,8 @@ function lookOf(name: string, era: number, team: Team): string {
 
 /** The town kit with those names. */
 export class WorksKit extends TownKit {
-  constructor(readonly era: number, readonly team: Team) {
-    super();
+  constructor(readonly era: number, readonly team: Team, style?: TownStyle) {
+    super(style);
   }
   override add(geo: BufferGeometry, color: string, pos: Vector3, rot?: Euler, scale?: Vector3): void {
     super.add(geo, lookOf(color, this.era, this.team), pos, rot, scale);
@@ -526,6 +528,18 @@ function quarry(k: WorksKit, era: number, props: Prop[]): number {
 
 // ---------------------------------------------------------------- stables
 
+/** The first motor pool: armoured cars drawn up where the paddock was, a fuel pump, drums and spare tyres. */
+function motorYard(f: Spot, props: Prop[]): void {
+  f.box('tarmac', 0.42, 0, 0.62, 1.95, 0.018, 1.55);
+  for (const x of [0.02, 0.72]) f.box(PLASTER, x, 0.018, 0.75, 0.02, 0.006, 0.8);
+  props.push(['proc/armouredcar', -0.24, 0.02, 0.72, 0.9, 0], ['proc/armouredcar', 0.38, 0.02, 0.72, 0.9, 0]);
+  f.box('iron', 1.12, 0, 0.25, 0.16, 0.42, 0.13);
+  f.box('yellow', 1.12, 0.42, 0.25, 0.18, 0.05, 0.15);
+  f.cyl('bronze', 1.12, 0.47, 0.25, 0.05, 0.05, 0.08, 14);
+  for (const [x, z] of [[1.08, 1.18], [1.26, 1.12], [1.2, 0.95]]) f.cyl('iron', x, 0, z, 0.085, 0.085, 0.23, 16);
+  for (let i = 0; i < 3; i++) f.put(DARK, new TorusGeometry(0.085, 0.036, 8, 20), 1.22, 0.04 + i * 0.07, 0.62, Math.PI / 2);
+}
+
 function stable(k: WorksKit, era: number, props: Prop[]): number {
   const f = new Spot(k);
   const style = eraStyle(era);
@@ -550,6 +564,11 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
         archway(main, TRIM, x, 0.0, z, w + 0.06, 0.66, 0.05);
         archway(main, DARK, x, 0, z + 0.02, w - 0.02, 0.61, 0.04);
       } else main.box(DARK, x, 0.05, z - 0.02, w, wall - 0.13, 0.05);
+      if (era === 5) {
+        // The stalls have become garages: shutters down on some, cars out of the others.
+        if (i % 2 === 0) rollerDoor(main, x, z + 0.045, w - 0.08, 0.5);
+        continue;
+      }
       // Stable half-doors, with cross braces.
       main.box(WOOD, x, 0.02, z + 0.06, w - 0.02, 0.27, 0.03);
       main.bar(WOOD_DARK, [x - w / 2 + 0.03, 0.05, z + 0.08], [x + w / 2 - 0.03, 0.27, z + 0.08], 0.013);
@@ -560,10 +579,12 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
     main.box(era === 5 ? TRIM : WOOD_DARK, 0, wall - 0.055, z + 0.06, L + 0.04, 0.06, 0.08);
     const end = new Spot(k, L / 2, -0.88, Math.PI / 2);
     if (era >= 3 && era <= 4) framing(end, 0, 0.1, W - 0.1, wall - 0.1, 3);
-    // Hayloft door in the gable, a load of hay going up.
-    end.box(DARK, 0, wall + 0.06, 0.0, 0.22, 0.24, 0.03);
-    end.box('straw', 0, wall + 0.06, 0.012, 0.18, 0.11, 0.05);
-    end.bar(WOOD_DARK, [0, wall + roofH * 0.8, -0.05], [0, wall + roofH * 0.8, 0.26], 0.022);
+    if (era < 5) {
+      // Hayloft door in the gable, a load of hay going up.
+      end.box(DARK, 0, wall + 0.06, 0.0, 0.22, 0.24, 0.03);
+      end.box('straw', 0, wall + 0.06, 0.012, 0.18, 0.11, 0.05);
+      end.bar(WOOD_DARK, [0, wall + roofH * 0.8, -0.05], [0, wall + roofH * 0.8, 0.26], 0.022);
+    }
     if (era >= 3) {
       // Dormers, and a clock turret on the depot.
       for (const x of era === 5 ? [-0.85, 0.85] : [-0.8, 0, 0.8]) {
@@ -593,6 +614,11 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
     plankDoor(front, 0.1, 0, 0.005, 0.2, 0.4);
     if (era >= 2) window(front, -0.2, 0.2, 0.005, 0.12, 0.15);
     if (era >= 3 && era <= 4) framing(new Spot(k, -0.645, 0.3, Math.PI / 2), 0, 0.1, 0.94, wall - 0.2, 4);
+    if (era === 5) {
+      motorYard(f, props);
+      pennant(f, -0.55, 1.36, 1.15, style);
+      return wall + roofH + 0.35;
+    }
     // Horseshoe over the yard side.
     const shoe = new TorusGeometry(0.1, 0.022, 8, 20, Math.PI * 1.5).rotateZ(-Math.PI / 4);
     main.put(era >= 2 ? 'iron' : 'bronze', shoe, 1.1, wall + 0.08, z + 0.09);
@@ -722,33 +748,12 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
     return wall + roofH + (era === 4 ? 0.4 : 0.1);
   }
   const nuclear = era >= 7;
-  const skin = era === 5 ? 'brick' : nuclear ? WHITE : CONCRETE;
+  const skin = nuclear ? WHITE : CONCRETE;
   if (era === 5) {
-    // Gun works: brick bays under a saw-tooth roof, two tall stacks.
-    f.box(skin, -0.1, 0, -0.62, 2.5, 0.85, 1.5);
-    f.box(TRIM, -0.1, 0.83, -0.62, 2.54, 0.045, 1.54);
-    for (let i = 0; i < 4; i++) {
-      const x = -1.04 + i * 0.625;
-      f.put('roof', slab([[-0.31, 0], [0.31, 0], [0.31, 0.38]], 1.48), x, 0.87, -0.62);
-      f.box('glass', x + 0.312, 0.92, -0.62, 0.012, 0.27, 1.3);
-      for (let n = 0; n < 6; n++) f.box('iron', x + 0.318, 0.9, -1.22 + n * 0.24, 0.016, 0.33, 0.018);
-    }
-    const front = new Spot(k, -0.1, 0.13);
-    archway(front, TRIM, 0, 0, 0, 0.78, 0.76, 0.05);
-    archway(front, DARK, 0, 0, 0.02, 0.68, 0.71, 0.045);
-    for (const x of [-0.95, -0.62, 0.62, 0.95]) {
-      archway(front, TRIM, x, 0.2, 0, 0.24, 0.46, 0.035);
-      archway(front, 'glass', x, 0.23, 0.01, 0.19, 0.4, 0.035);
-    }
-    const side = new Spot(k, 1.15, -0.62, Math.PI / 2);
-    for (const x of [-0.45, 0, 0.45]) {
-      archway(side, TRIM, x, 0.2, 0, 0.24, 0.46, 0.035);
-      archway(side, 'glass', x, 0.23, 0.01, 0.19, 0.4, 0.035);
-    }
-    roundStack(f, 'brick', -1.18, -1.2, 0.17, 2.35);
-    roundStack(f, 'brick', -0.72, -1.25, 0.14, 2.0);
-    banner(front, 0, 0.9, 0.06, 0.3, 0.32);
-  } else {
+    gunFoundry(f, props);
+    return 1.75;
+  }
+  {
     // Assembly hall with a barrel roof and a lit doorway.
     const h = new Spot(k, -0.2, -0.6);
     h.box(skin, 0, 0, 0, 2.2, 0.7, 1.5);
@@ -771,18 +776,7 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
     for (let i = 0; i < 5; i++) h.box(skin, -0.95 + i * 0.475, 0, 0.77, 0.07, 0.72, 0.06);
   }
   f.box('tarmac', 0.1, 0, 0.8, 2.6, 0.016, 1.2);
-  if (era === 5) {
-    props.push(['proc/howitzer', 0.75, 0.016, 0.72, 1.1, 0.4 + Math.PI / 2]);
-    for (let i = 0; i < 6; i++) {
-      f.cyl('bronze', -1.05 + i * 0.12, 0.016, 0.75, 0.04, 0.042, 0.2, 12);
-      f.put('iron', new CylinderGeometry(0.004, 0.04, 0.11, 12), -1.05 + i * 0.12, 0.27, 0.75);
-    }
-    // Travelling crane with a barrel on the hook.
-    for (const x of [-0.6, 0.35]) lattice(f, 'iron', x, 1.15, 0, 0.95, 0.2, 0.7, 4);
-    f.box('iron', -0.12, 0.94, 1.15, 1.2, 0.07, 0.1);
-    f.bar('iron', [-0.12, 0.94, 1.15], [-0.12, 0.56, 1.15], 0.008);
-    f.put('iron', new CylinderGeometry(0.045, 0.075, 0.62, 14), -0.12, 0.5, 1.15, 0, 0, Math.PI / 2);
-  } else if (era === 6) {
+  if (era === 6) {
     // Rockets on their trolleys and a loading gantry.
     for (const [z, x] of [[0.55, -0.35], [0.98, 0.0]]) {
       f.box('olive', x, 0.1, z, 1.2, 0.05, 0.2);
@@ -807,7 +801,245 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
     }
   }
   pennant(f, -1.4, 1.4, 1.25, 2);
-  return era === 5 ? 1.6 : 1.3;
+  return 1.3;
+}
+
+/**
+ * Industrial Era gun foundry: a tall olive casting hall, a fat blast furnace and one huge gun in
+ * the yard. It must never pass for the Motor Works (townModern.ts), which has the red brick,
+ * the saw-tooth roof and the pair of slim chimneys.
+ */
+function gunFoundry(f: Spot, props: Prop[]): void {
+  const k = f.k;
+  f.box('tarmac', 0, 0, 0, 2.86, 0.02, 2.86);
+  // Casting hall, gable to the yard, with a glazed lantern along the ridge.
+  const [L, W, wall, rise] = [1.75, 1.5, 0.98, 0.42];
+  const [cx, cz] = [-0.6, -0.5];
+  const h = new Spot(k, cx, cz, Math.PI / 2);
+  h.box('ashlar', 0, 0, 0, L + 0.04, 0.26, W + 0.04);
+  h.box('sheetGreen', 0, 0, 0, L, wall, W);
+  gableEnds(h, 'sheetGreen', wall, L, W, rise);
+  gableRoof(h, 'roof', wall, L, W, rise, 0.05, 0.08);
+  h.box('glass', 0, wall + rise - 0.1, 0, L - 0.4, 0.24, 0.36);
+  for (let i = 0; i <= 6; i++) h.box('iron', -(L - 0.4) / 2 + (i * (L - 0.4)) / 6, wall + rise - 0.1, 0, 0.025, 0.24, 0.38);
+  h.box('roof', 0, wall + rise + 0.14, 0, L - 0.28, 0.05, 0.5);
+  const front = new Spot(k, cx, cz + L / 2);
+  const side = new Spot(k, cx + W / 2, cz, Math.PI / 2);
+  for (const x of [-0.72, -0.44, 0.44, 0.72]) front.box('steel', x, 0, 0.012, 0.05, wall, 0.05);
+  for (let i = 0; i <= 5; i++) side.box('steel', -L / 2 + 0.03 + (i * (L - 0.06)) / 5, 0, 0.012, 0.05, wall, 0.05);
+  // The tapping floor glows through the great door.
+  front.box('steel', 0, 0, 0.01, 0.84, 0.8, 0.05);
+  front.box(DARK, 0, 0, 0.02, 0.74, 0.74, 0.05);
+  front.box('fire', 0, 0.02, 0.03, 0.5, 0.16, 0.04);
+  front.box('cloth', 0, 0.82, 0.03, 1.4, 0.13, 0.03);
+  for (const x of [-0.52, -0.17, 0.17, 0.52]) window(side, x, 0.42, 0.012, 0.2, 0.32, 'steel');
+  // Blast furnace: hooped iron belly on a stone hearth, open fire at the throat, charging hoist.
+  const [bx, bz] = [0.78, -0.82];
+  f.cyl('ashlar', bx, 0, bz, 0.5, 0.56, 0.24, 20);
+  f.put('steelwork', new LatheGeometry([[0.36, 0], [0.45, 0.4], [0.43, 0.62], [0.27, 1.25], [0.33, 1.36], [0.27, 1.36], [0.2, 1.25]].map(([r, y]) => new Vector2(r, y)), 28), bx, 0.24, bz);
+  for (const [r, y] of [[0.405, 0.42], [0.455, 0.64], [0.44, 0.84], [0.375, 1.06], [0.32, 1.26]]) f.put('iron', new TorusGeometry(r, 0.018, 6, 28), bx, y, bz, Math.PI / 2);
+  f.cyl('fire', bx, 1.5, bz, 0.25, 0.25, 0.03, 20);
+  for (const e of [0.3, 1.25]) {
+    f.box(DARK, bx + Math.cos(e) * 0.5, 0.02, bz + Math.sin(e) * 0.5, 0.12, 0.2, 0.22, -e);
+    f.box('fire', bx + Math.cos(e) * 0.535, 0.03, bz + Math.sin(e) * 0.535, 0.08, 0.12, 0.13, -e);
+  }
+  for (const s of [-0.06, 0.06]) f.bar('iron', [1.36, 0.02, 0.06 + s], [bx + 0.16, 1.62, bz + 0.16 + s], 0.016);
+  for (let i = 1; i < 10; i++) {
+    const t = i / 10;
+    const [x, y, z] = [1.36 + (bx + 0.16 - 1.36) * t, 0.02 + 1.6 * t, 0.06 + (bz + 0.1) * t];
+    f.bar('iron', [x, y, z - 0.06], [x, y, z + 0.06], 0.009, 5);
+  }
+  f.bar('steelwork', [bx - 0.24, 1.42, bz], [cx + 0.4, 1.2, bz], 0.06, 12);
+  k.smokeAt(bx, 1.68, bz);
+  // The gun: larger than life on a turntable, barrel raised over the yard.
+  const gun = new Spot(k, 0.16, 0.86, 0.16);
+  gun.cyl('concrete', 0, 0, 0, 0.42, 0.46, 0.1, 28);
+  gun.cyl('iron', 0, 0.1, 0, 0.34, 0.36, 0.06, 28);
+  for (const s of [1, -1]) gun.put('olive', slab([[-0.3, 0], [0.26, 0], [0.1, 0.42], [-0.1, 0.42]], 0.06), 0, 0.16, s * 0.17);
+  const lift = 0.5;
+  const at = (d: number): [number, number, number] => [Math.cos(lift) * d, 0.52 + Math.sin(lift) * d, 0];
+  const barrel = new LatheGeometry([[0, -0.36], [0.13, -0.36], [0.15, -0.3], [0.15, 0.2], [0.115, 0.24], [0.105, 0.62], [0.08, 0.66], [0.066, 1.18], [0.088, 1.2], [0.088, 1.3], [0.05, 1.3], [0.045, 1.1]].map(([r, y]) => new Vector2(r, y)), 20);
+  gun.put('steelwork', barrel, 0, 0.52, 0, 0, 0, lift - Math.PI / 2);
+  gun.bar('cloth', at(0.4), at(0.52), 0.118, 20);
+  gun.bar('iron', [0, 0.52, -0.23], [0, 0.52, 0.23], 0.06, 12);
+  // Great shells standing ready, and a finished field gun waiting for its crew.
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) {
+    const [x, z] = [-1.14 + i * 0.17, 1.02 + j * 0.18];
+    f.cyl('bronze', x, 0.02, z, 0.062, 0.066, 0.24, 14);
+    f.put('boxRed', new CylinderGeometry(0.008, 0.06, 0.16, 14), x, 0.34, z);
+  }
+  props.push(['proc/howitzer', 1.0, 0.02, 0.42, 0.7, 0.2 + Math.PI / 2]);
+  pennant(f, -1.36, 1.36, 1.25, 2);
+}
+
+// ---------------------------------------------------------------- repair workshop
+
+/** A great open-ended spanner lying in the XY plane of a spot, jaws up; the sign of the trade. */
+function spanner(f: Spot, color: string, x: number, y: number, z: number, l: number, tilt: number): void {
+  const w = l * 0.075;
+  const s = l * 0.2;
+  const outline: Array<[number, number]> = [[-w, -l * 0.42], [w, -l * 0.42], [w, l * 0.24], [s, l * 0.34], [s * 0.95, l * 0.52], [s * 0.5, l * 0.6], [s * 0.42, l * 0.4], [0, l * 0.34], [-s * 0.42, l * 0.4], [-s * 0.5, l * 0.6], [-s * 0.95, l * 0.52], [-s, l * 0.34], [-w, l * 0.24]];
+  f.put(color, slab(outline, l * 0.07), x, y, z, 0, 0, tilt);
+  f.put(color, new TorusGeometry(l * 0.1, l * 0.042, 8, 18), x + Math.sin(tilt) * l * 0.48, y - Math.cos(tilt) * l * 0.48, z, 0, 0, tilt);
+}
+/** Upright timber or steel frame along X with a chain hoist in the middle; returns the hook's height. */
+function hoist(f: Spot, color: string, x: number, z: number, w: number, h: number, drop: number, thick: number): number {
+  for (const s of [1, -1]) {
+    f.bar(color, [x + (s * w) / 2, h, z], [x + (s * w) / 2, 0, z - 0.26], thick);
+    f.bar(color, [x + (s * w) / 2, h, z], [x + (s * w) / 2, 0, z + 0.26], thick);
+    f.bar(color, [x + (s * w) / 2, h * 0.4, z - 0.16], [x + (s * w) / 2, h * 0.4, z + 0.16], thick * 0.7);
+  }
+  f.bar(color, [x - w / 2 - 0.08, h, z], [x + w / 2 + 0.08, h, z], thick * 1.25);
+  f.put('iron', new CylinderGeometry(0.06, 0.06, 0.05, 14).rotateX(Math.PI / 2), x, h - 0.09, z);
+  f.bar('iron', [x, h - 0.1, z], [x, h - drop, z], 0.012);
+  return h - drop;
+}
+/** Tyres lying in a pile. */
+function tyres(f: Spot, x: number, z: number, r: number, n: number): void {
+  for (let i = 0; i < n; i++) f.put('black', new TorusGeometry(r * 0.72, r * 0.3, 8, 20), x + (hash2(i, n, 5) - 0.5) * 0.04, r * 0.3 + i * r * 0.56, z + (hash2(i, n, 6) - 0.5) * 0.04, Math.PI / 2);
+}
+function drum(f: Spot, color: string, x: number, z: number): void {
+  f.cyl(color, x, 0, z, 0.075, 0.075, 0.22, 14);
+  for (const y of [0.07, 0.15]) f.cyl('iron', x, y, z, 0.079, 0.079, 0.012, 14);
+}
+
+/** Open bays under a roof, a machine in pieces out front, a hoist to lift it and spare wheels all about. */
+function repairshop(k: WorksKit, era: number, props: Prop[]): number {
+  const f = new Spot(k);
+  const style = eraStyle(era);
+  if (era <= 4) {
+    const stone = era >= 3;
+    // A long shed closed at the back and open to the yard, two bays wide.
+    const L = 2.5;
+    const W = 1.25;
+    const wall = 0.92;
+    const roofH = stone ? 0.62 : 0.55;
+    const h = new Spot(k, -0.1, -0.72);
+    const skin = stone ? PLASTER : WOOD;
+    h.box(STONE, 0, 0, 0, L, 0.05, W);
+    h.box(STONE, 0, 0, -W / 2 + 0.04, L, 0.3, 0.1);
+    h.box(skin, 0, 0, -W / 2 + 0.05, L - 0.04, wall, 0.07);
+    for (const s of [1, -1]) {
+      h.box(skin, s * (L / 2 - 0.05), 0, -0.05, 0.07, wall, W - 0.12);
+      h.box(STONE, s * (L / 2 - 0.05), 0, -0.05, 0.1, 0.3, W - 0.1);
+    }
+    for (const x of [-L / 2 + 0.06, 0, L / 2 - 0.06]) {
+      h.box(STONE, x, 0, W / 2 - 0.07, 0.17, 0.1, 0.17);
+      h.box(WOOD_DARK, x, 0, W / 2 - 0.07, 0.1, wall, 0.1);
+      for (const s of [1, -1]) if (Math.abs(x + s * 0.3) < L / 2) h.bar(WOOD_DARK, [x, wall - 0.3, W / 2 - 0.07], [x + s * 0.28, wall - 0.03, W / 2 - 0.07], 0.026);
+    }
+    h.box(WOOD_DARK, 0, wall - 0.05, W / 2 - 0.07, L, 0.09, 0.09);
+    gableEnds(h, stone ? PLASTER : WOOD_DARK, wall, L - 0.06, W, roofH);
+    gableRoof(h, 'roof', wall, L, W, roofH, stone ? 0.055 : 0.1, 0.1);
+    // Workbench and hung tools inside, spanner over the middle post.
+    h.box(WOOD, -0.62, 0.05, -0.36, 0.9, 0.28, 0.24);
+    for (let i = 0; i < 4; i++) h.box('iron', -0.95 + i * 0.2, 0.5, -W / 2 + 0.1, 0.035, 0.2, 0.02);
+    f.box(WOOD_DARK, -0.1, wall - 0.12, 0.0, 0.62, 0.42, 0.04);
+    spanner(f, 'bronze', -0.1, wall + 0.08, 0.05, 0.5, -0.9);
+    // Forge at the end of the shed: tyres for the wheels are shrunk on here.
+    const sm = new Spot(k, 1.28, -0.95);
+    chimney(sm, era === 4 ? 'brick' : STONE, 0, -0.2, 0.28, era === 4 ? 1.9 : 1.6);
+    sm.box(STONE_DARK, 0, 0, 0.14, 0.32, 0.26, 0.3);
+    sm.box('fire', 0, 0.26, 0.14, 0.22, 0.03, 0.2);
+    // The machine under repair, its wheel hanging from the hoist.
+    props.push([era === 4 ? 'proc/fieldcannon' : 'proc/catapult', -0.72, 0, 0.78, era === 4 ? 1.0 : 1.1, Math.PI / 2 + 0.3]);
+    const hook = hoist(f, WOOD_DARK, 0.62, 0.72, 0.8, 1.15, 0.42, 0.034);
+    wheel(f, 0.62, hook - 0.2, 0.72, 0.21, 0.35);
+    // Spare wheels leaning on the end wall, timber and an anvil.
+    for (let i = 0; i < 3; i++) wheel(f, 1.3, 0.2, -0.22 + i * 0.16, 0.2, Math.PI / 2, 0.16);
+    boards(f, 0.62, 1.22, 0.75, 0.24, 3);
+    f.box(WOOD, 1.18, 0, 0.72, 0.13, 0.16, 0.13);
+    f.box('iron', 1.18, 0.16, 0.72, 0.2, 0.06, 0.08);
+    pennant(f, -1.4, 1.4, 1.2, style);
+    return wall + roofH + 0.1;
+  }
+  const nuclear = era >= 7;
+  const skin = era === 5 ? 'brick' : nuclear ? WHITE : CONCRETE;
+  const H = era === 5 ? 0.95 : 0.9;
+  // A hall of three bays standing open, machines rolling straight in.
+  const [L, W, cx, cz] = [2.7, 1.35, -0.08, -0.72];
+  const h = new Spot(k, cx, cz);
+  const front = new Spot(k, cx, cz + W / 2);
+  h.box(skin, 0, 0, -0.06, L, H, W - 0.12);
+  front.box(skin, 0, 0.72, -0.05, L, H - 0.72, 0.1);
+  for (let i = 0; i < 3; i++) {
+    const x = -0.88 + i * 0.88;
+    front.box(DARK, x, 0, -0.055, 0.74, 0.7, 0.02);
+    // The roller door pulled up out of the way, a lamp over it.
+    for (let n = 0; n < 3; n++) front.box('steel', x, 0.58 + n * 0.045, -0.02, 0.74, 0.038, 0.02);
+    front.box(nuclear ? 'glow' : 'paneLit', x, 0.77, 0.012, 0.3, 0.035, 0.02);
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = -1.32 + i * 0.88;
+    front.box(skin, x, 0, -0.03, 0.13, 0.78, 0.12);
+    front.box(era === 5 ? TRIM : 'yellow', x, 0, 0.0, 0.135, 0.2, 0.13);
+  }
+  if (era === 5) {
+    // Brick depot: stepped parapet, saw-tooth lights behind it, one stack.
+    front.box(TRIM, 0, H, -0.05, L + 0.04, 0.05, 0.14);
+    front.box(skin, 0, H + 0.05, -0.05, 1.2, 0.26, 0.1);
+    front.box(TRIM, 0, H + 0.31, -0.05, 1.26, 0.045, 0.14);
+    for (let i = 0; i < 4; i++) {
+      const x = -1.0 + i * 0.67;
+      h.put('roof', slab([[-0.33, 0], [0.33, 0], [0.33, 0.3]], W - 0.2), x, H, -0.08);
+      h.box('glass', x + 0.335, H + 0.03, -0.08, 0.012, 0.22, W - 0.3);
+    }
+    roundStack(f, 'brick', -1.22, -1.22, 0.13, 1.95);
+    spanner(front, 'white', 0, H + 0.17, 0.03, 0.6, -Math.PI / 2);
+  } else {
+    const roof = new Spot(k, cx, cz, 0, H);
+    flatRoof(roof, 0, L, W, nuclear ? WHITE : CONCRETE);
+    for (const x of [-0.95, -0.5]) {
+      roof.box('steel', x, 0.03, -0.25, 0.28, 0.14, 0.28);
+      roof.cyl(DARK, x, 0.17, -0.25, 0.1, 0.1, 0.015, 14);
+    }
+    // The sign: a spanner standing over the doors.
+    roof.box(nuclear ? 'ceramicDark' : 'steel', 0.45, 0.03, W / 2 - 0.12, 0.72, 0.42, 0.05);
+    spanner(roof, nuclear ? 'glow' : 'yellow', 0.45, 0.23, W / 2 - 0.07, 0.56, -0.9);
+  }
+  f.box('tarmac', 0.05, 0, 0.72, 2.75, 0.016, 1.45);
+  if (nuclear) {
+    // A scanning arch passes over the machine on its pad.
+    f.cyl('steel', -0.55, 0.016, 0.72, 0.52, 0.56, 0.05, 32);
+    glowRing(f, -0.55, 0.075, 0.72, 0.46, 0.014);
+    for (const e of [-0.22, 0.22]) {
+      f.put(WHITE, new TorusGeometry(0.52, 0.045, 8, 28, Math.PI), -0.55 + e, 0.06, 0.72, 0, Math.PI / 2);
+      f.put('glow', new TorusGeometry(0.475, 0.012, 6, 28, Math.PI), -0.55 + e, 0.06, 0.72, 0, Math.PI / 2);
+    }
+    props.push(['proc/coiltank', -0.55, 0.065, 0.72, 0.95, 0]);
+    // Two robot arms at the next pad.
+    for (const s of [1, -1]) {
+      const [x, z] = [0.75, 0.72 + s * 0.42];
+      f.cyl('steel', x, 0.016, z, 0.11, 0.13, 0.12, 18);
+      f.ball(WHITE, x, 0.17, z, 0.08);
+      f.bar(WHITE, [x, 0.17, z], [x + 0.08, 0.62, z + s * 0.05], 0.036, 10);
+      f.ball('steel', x + 0.08, 0.62, z + s * 0.05, 0.055);
+      f.bar(WHITE, [x + 0.08, 0.62, z + s * 0.05], [x + 0.02, 0.5, z - s * 0.27], 0.028, 10);
+      f.ball('glow', x + 0.02, 0.48, z - s * 0.28, 0.035);
+    }
+    f.box('steel', 0.77, 0.016, 0.72, 0.34, 0.16, 0.3);
+    f.box('ceramicDark', 0.77, 0.176, 0.72, 0.28, 0.08, 0.24);
+  } else {
+    const paint = era === 5 ? 'iron' : 'yellow';
+    // A service ramp with a machine up on it.
+    for (const s of [1, -1]) {
+      f.box('steel', -0.62, 0.13, 0.72 + s * 0.17, 1.1, 0.03, 0.15);
+      for (const x of [-1.1, -0.62, -0.14]) f.box(paint, x, 0.016, 0.72 + s * 0.17, 0.05, 0.12, 0.13);
+      f.put('steel', new BoxGeometry(0.26, 0.02, 0.15), 0.05, 0.085, 0.72 + s * 0.17, 0, 0, -0.55);
+    }
+    props.push([era === 5 ? 'proc/mediumtank' : 'proc/battletank', -0.62, 0.16, 0.72, 0.98, 0]);
+    // The gantry: an engine block on the hook over a crate.
+    const hook = hoist(f, paint, 0.72, 0.72, 0.8, 1.2, 0.46, 0.028);
+    f.box('steel', 0.72, hook - 0.2, 0.72, 0.3, 0.18, 0.2);
+    for (let i = 0; i < 3; i++) f.cyl('bronze', 0.63 + i * 0.09, hook - 0.02, 0.72, 0.028, 0.028, 0.05, 10);
+    tyres(f, 1.24, 1.2, 0.14, 4);
+    tyres(f, 0.93, 1.26, 0.14, 2);
+    drum(f, 'boxRed', 0.35, 1.28);
+    drum(f, 'boxBlue', 0.53, 1.31);
+    if (era === 6) for (let i = 0; i < 9; i++) f.box(i % 2 ? 'black' : 'yellow', -1.22 + i * 0.15, 0.016, 1.38, 0.15, 0.006, 0.07);
+  }
+  pennant(f, -1.4, 1.4, 1.25, 2);
+  return era === 5 ? 1.4 : 1.35;
 }
 
 // ---------------------------------------------------------------- academy
@@ -1058,7 +1290,7 @@ function academy(k: WorksKit, era: number): number {
 // ----------------------------------------------------------------
 
 /** Draws a building into the kit and lists the models set in its yard; returns its height. */
-export const WORKS: Record<WorksKind, (k: WorksKit, era: number, props: Prop[]) => number> = { lumberyard, quarry, stable, workshop, academy };
+export const WORKS: Record<WorksKind, (k: WorksKit, era: number, props: Prop[]) => number> = { lumberyard, quarry, stable, workshop, repairshop, academy };
 interface Design {
   group: Group;
   scaffold: Group;
@@ -1080,13 +1312,13 @@ export interface WorksModel {
 }
 
 /** The finished building; geometry is shared between copies of the same look. */
-export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: number, team: Team): WorksModel {
-  const key = `${kind}|${era}|${team}`;
+export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: number, team: Team, faction = ''): WorksModel {
+  const key = `${kind}|${era}|${team}|${faction}`;
   let c = cache.get(key);
   if (!c) {
-    const k = new WorksKit(era, team);
+    const k = new WorksKit(era, team, TOWN_STYLES[faction]);
     const props: Prop[] = [];
-    const height = WORKS[kind](k, era, props);
+    const height = nationWorks(k, kind, era, props) ?? WORKS[kind](k, era, props);
     const group = k.build(era, team, TEAM_COLOR[team], GLOW[team]);
     cache.set(key, (c = { group, scaffold: scaffolding(size, Math.min(height, size * 0.75), era, team), props, height, smoke: k.smoke }));
   }

@@ -1,7 +1,10 @@
 import { createGame, deserialize, serialize, type GameState } from '../engine/state';
+import { renewTowers } from '../engine/stats';
+import { buildableTerrain, inBounds } from '../engine/map';
 import { ERAS } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
-import { KINDS } from '../entities/types';
+import { KINDS, eraScale } from '../entities/types';
+import { LINES, lineOf } from '../entities/upgrades';
 
 /**
  * Save file format. Pure data and functions (no DOM, no storage) so it can be
@@ -11,7 +14,7 @@ import { KINDS } from '../entities/types';
  */
 
 /** Bump when the save layout changes; add a step to `MIGRATIONS` for the old one. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_MAGIC = 'epochs-save';
 
 export type SaveKind = 'manual' | 'quick' | 'auto';
@@ -81,9 +84,36 @@ export function makeSave(s: GameState, info: SaveInfo, extras: Record<string, un
 export class SaveError extends Error {}
 
 type Raw = Record<string, unknown>;
+
+/** Version 2: soldier lines no longer wait for a paid refit. Troops move up to their owner's era, keeping their share of health. */
+function withoutRefits(json: string): string {
+  let s: GameState;
+  try {
+    s = deserialize(json);
+  } catch {
+    return json; // parseSave reports it
+  }
+  const old = (s.players ?? []) as Array<GameState['players'][number] & { lineEra?: Record<string, number> }>;
+  for (const id of s.entities ?? []) {
+    const line = lineOf(s.c.kind[id]);
+    const pl = old[s.c.owner[id]];
+    if (line && pl?.lineEra) {
+      const was = Math.min(pl.era, Math.max(line.minEra, pl.lineEra[line.id] ?? 0));
+      s.c.health[id] = Math.round((s.c.health[id] * eraScale(pl.era)) / eraScale(was));
+    }
+    const pr = s.c.production?.[id];
+    if (!pr) continue;
+    const refits = (LINES.map((l) => `refit.${l.id}`) as string[]);
+    if (refits.includes(pr.queue[0])) pr.progress = 0;
+    pr.queue = pr.queue.filter((q) => !refits.includes(q));
+  }
+  for (const pl of old) delete pl.lineEra;
+  return serialize(s);
+}
+
 /** Upgrade steps: MIGRATIONS[v] turns a version-v save file into version v+1. */
 const MIGRATIONS: Record<number, (f: Raw) => Raw> = {
-  // 1: (f) => ({ ...f, version: 2, ... }),
+  1: (f) => ({ ...f, version: 2, state: withoutRefits(f.state as string) }),
 };
 
 /**
@@ -137,6 +167,7 @@ export function normalizeState(s: GameState): GameState {
     mr[k] = ArrayBuffer.isView(v) ? new (v.constructor as new (n: number) => ArrayBufferView)(n) : k === 'type' ? 'greenvale' : structuredClone(v);
   }
   const comps = s.c as unknown as Raw;
+  if (comps.berth === undefined) growAirports(s);
   for (const k of Object.keys(tpl.c)) comps[k] ??= {};
   s.players.forEach((p, i) => fillMissing(p as unknown as Raw, (tpl.players[i] ?? tpl.players[0]) as unknown as Raw));
   const aiTpl = Object.values(tpl.ai)[0] as unknown as Raw | undefined;
@@ -147,11 +178,40 @@ export function normalizeState(s: GameState): GameState {
     if (!proto || typeof proto !== 'object') continue;
     for (const rec of Object.values(comps[comp] as Raw)) if (rec && typeof rec === 'object' && !Array.isArray(rec)) fillMissing(rec as Raw, proto as Raw);
   }
+  // Tower types that are gone: they stand on as guard towers.
+  for (const id of s.entities) {
+    const hp = OLD_TOWERS[s.c.kind[id] as string];
+    if (!hp) continue;
+    s.c.kind[id] = 'tower';
+    s.c.health[id] = Math.round((s.c.health[id] * KINDS.tower.maxHp) / hp);
+  }
+  for (const p of s.players) renewTowers(s, p.id);
   // Buildings that gained a queue since (towers, now that they can be upgraded).
   for (const id of s.entities) {
     if (KINDS[s.c.kind[id]]?.trains && !s.c.production[id]) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   }
   return s;
+}
+
+/** Repeater and fire towers from saves made while there were four tower types, with the hit points they had. */
+const OLD_TOWERS: Record<string, number> = { repeater: 1000, firetower: 1200 };
+
+/** Airfields used to be 3 tiles wide: put the larger airport where it fits round the old one. */
+function growAirports(s: GameState): void {
+  const { width, occupant, resource, elev, terrain } = s.map;
+  for (const id of s.entities) {
+    if (s.c.kind[id] !== 'airfield') continue;
+    const p = s.c.position[id];
+    const tiles = (x: number, y: number) => Array.from({ length: 25 }, (_, k) => [x + (k % 5), y + Math.floor(k / 5)]).filter(([tx, ty]) => inBounds(s.map, tx, ty)).map(([tx, ty]) => ty * width + tx);
+    const level = elev[p.y * width + p.x];
+    const good = (x: number, y: number) => tiles(x, y).filter((i) => (occupant[i] === 0 || occupant[i] === id) && resource[i] === 0 && elev[i] === level && buildableTerrain(terrain[i])).length;
+    let best = [p.x, p.y];
+    for (const y of [p.y - 1, p.y - 2, p.y]) for (const x of [p.x - 1, p.x - 2, p.x]) if (good(x, y) > good(best[0], best[1])) best = [x, y];
+    p.x = best[0];
+    p.y = best[1];
+    // Where neighbours stand too close they keep their ground.
+    for (const i of tiles(p.x, p.y)) if (occupant[i] === 0) occupant[i] = id;
+  }
 }
 
 function fillMissing(target: Raw, tpl: Raw): void {

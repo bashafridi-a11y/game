@@ -28,7 +28,6 @@ function sea(era = 6): GameState {
   for (let y = 0; y < m.height; y++) for (let x = 24; x < m.width; x++) m.terrain[idx(m, x, y)] = Terrain.Water;
   for (const p of s.players) {
     p.era = era;
-    for (const l of ['naval', 'air', 'siege', 'missile', 'vehicle'] as const) p.lineEra[l] = era;
   }
   s.tick += 1;
   return s;

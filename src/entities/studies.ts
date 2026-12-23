@@ -10,7 +10,7 @@ import type { EntityKind } from './types';
 export type StudyId =
   | 'forestry' | 'timbercarts' | 'stonework' | 'goldwork' | 'orecarts' | 'farming' | 'foodcarts' | 'homes' | 'hardiness' | 'pace' | 'nets'
   | 'masonry' | 'construction' | 'ballistics' | 'medicine' | 'drill' | 'scholarship' | 'charging'
-  | 'payload' | 'radar'
+  | 'payload' | 'radar' | 'overhaul'
   | 'optics' | 'widebeam' | 'constellation';
 export type StudyItem = `study.${StudyId}`;
 
@@ -55,10 +55,12 @@ export const STUDIES: StudyDef[] = [
   // Airfield and flak battery: the two sides of the air war.
   { id: 'payload', building: 'airfield', label: 'Bomb loads', names: ['Bomb Racks', 'High Explosive', 'Guided Bombs'], eras: [5, 6, 7], perLevel: 0.15, cost: { food: 150, gold: 120 }, describe: (t) => `bombers hit ${pct(t)} harder` },
   { id: 'radar', building: 'flak', label: 'Early warning', names: ['Sound Locators', 'Radar Sets', 'Tracking Arrays'], eras: [5, 6, 7], perLevel: 0.75, cost: { wood: 120, gold: 100 }, describe: (t) => `flak guns and flak vehicles reach ${t} tiles further` },
+  // Repair workshop.
+  { id: 'overhaul', building: 'repairshop', label: 'Faster repairs', names: ['Spare Wheels', 'Steam Hoists', 'Repair Robots'], eras: [2, 5, 7], perLevel: 0.25, cost: { wood: 120, gold: 60 }, describe: (t) => `damaged machines are repaired ${pct(t)} faster` },
   // Academy: sciences that help everyone.
   { id: 'masonry', building: 'academy', label: 'Masonry', names: ['Dressed Stone', 'Buttresses', 'Steel Frames'], eras: [1, 3, 5], perLevel: 0.1, cost: { food: 120, stone: 80 }, describe: (t) => `buildings and walls have ${pct(t)} more health` },
   { id: 'construction', building: 'academy', label: 'Engineering', names: ['Plumb Lines', 'Treadwheel Cranes', 'Power Tools'], eras: [1, 3, 5], perLevel: 0.15, cost: { food: 120, wood: 80 }, describe: (t) => `workers build ${pct(t)} faster` },
-  { id: 'ballistics', building: 'academy', label: 'Ballistics', names: ['Sighting Rods', 'Range Tables', 'Fire Control'], eras: [1, 3, 5], perLevel: 0.12, cost: { food: 100, wood: 60, gold: 60 }, describe: (t) => `towers, castles and the capital hit ${pct(t)} harder` },
+  { id: 'ballistics', building: 'academy', label: 'Ballistics', names: ['Sighting Rods', 'Range Tables', 'Fire Control'], eras: [1, 3, 5], perLevel: 0.12, cost: { food: 100, wood: 60, gold: 60 }, describe: (t) => `towers, castles and the capital hit ${pct(t)} harder and lead moving targets better` },
   { id: 'medicine', building: 'academy', label: 'Medicine', names: ['Herb Lore', 'Anatomy', 'Antiseptics'], eras: [1, 3, 5], perLevel: 0.25, cost: { food: 100, gold: 50 }, describe: (t) => `healers mend ${pct(t)} faster` },
   { id: 'drill', building: 'academy', label: 'Logistics', names: ['Muster Rolls', 'Supply Trains', 'General Staff'], eras: [2, 4, 6], perLevel: 0.1, cost: { food: 160, gold: 80 }, describe: (t) => `every unit trains ${pct(t)} faster` },
   { id: 'scholarship', building: 'academy', label: 'Scholarship', names: ['Clay Tablets', 'Printed Books', 'Computing'], eras: [1, 4, 6], perLevel: 0.15, cost: { food: 120, gold: 60 }, describe: (t) => `all research goes ${pct(t)} faster` },

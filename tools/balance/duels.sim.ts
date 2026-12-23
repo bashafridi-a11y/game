@@ -4,7 +4,6 @@ import { createGame, spawn, type GameState } from '../../src/engine/state';
 import { step } from '../../src/systems';
 import { KINDS, unlocked, type EntityKind } from '../../src/entities/types';
 import { ERAS } from "../../src/entities/eras";
-import { LINES } from '../../src/entities/upgrades';
 import { FACTIONS } from '../../src/entities/factions';
 import { costOf } from '../../src/systems/production';
 
@@ -25,7 +24,6 @@ function arena(era: number, factions?: [string, string]): GameState {
   for (const id of [...s.entities]) if (KINDS[s.c.kind[id]].isBuilding) s.c.position[id] = { x: -50, y: -50 };
   for (const pl of s.players) {
     pl.era = era;
-    for (const l of LINES) pl.lineEra[l.id] = era;
   }
   return s;
 }

@@ -3,9 +3,10 @@ import { becameField } from '../engine/world';
 import type { EntityId, GameState, Missile } from '../engine/state';
 import { isSalvo, missileKey } from '../systems/missiles';
 import { defOf } from '../engine/state';
-import { dugGun, unitEra } from '../engine/stats';
+import { baseReach, dugGun, rangeFor, unitEra } from '../engine/stats';
+import { flightTicks, shotStyle } from '../entities/ballistics';
 import { hiddenFrom } from '../engine/depth';
-import { KINDS, isSiege, isVehicle, type EntityKind, type Fires } from '../entities/types';
+import { KINDS, isSiege, isVehicle, motorised, type EntityKind, type Fires } from '../entities/types';
 
 /**
  * Battle and world sound effects, derived from sim state each frame (like the
@@ -95,8 +96,6 @@ export function shotSound(kind: EntityKind, era: number, range: number, heal: bo
   }
   if (kind === 'siege' || kind === 'siegeship' || kind === 'bombard') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'castle') return era <= 3 ? 'bow' : era >= 7 ? 'railgun' : era === 6 ? 'rocket' : 'cannon';
-  if (kind === 'repeater' && era >= 4 && era < 7) return 'mg';
-  if (kind === 'firetower') return era >= 7 ? 'railgun' : 'fire';
   if (kind === 'warship' || kind === 'destroyer') return era <= 3 ? 'bow' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'tank') return era >= 7 ? 'railgun' : 'tank_fire';
   if (kind === 'bomber') return null; // bombs are heard where they land
@@ -111,15 +110,15 @@ export function shotSound(kind: EntityKind, era: number, range: number, heal: bo
   return 'bow';
 }
 
-/** What a shot sounds like where it lands, and after how many ticks. */
-export function impactSound(shot: SfxId, kind: EntityKind): { id: SfxId; delay: number } | null {
+/** What a shot sounds like where it lands. */
+export function impactSound(shot: SfxId, kind: EntityKind): SfxId | null {
   switch (shot) {
-    case 'catapult': return { id: 'boulder', delay: 12 };
-    case 'cannon': return { id: isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: kind === 'castle' ? 8 : 12 };
-    case 'rocket': return { id: isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: isSiege(kind) || kind === 'bombard' ? 12 : kind === 'castle' ? 8 : 4 };
-    case 'tank_fire': return { id: 'expl_small', delay: 3 };
-    case 'bow': return { id: 'arrow_hit', delay: 6 };
-    case 'sword_clash': return { id: 'melee_hit', delay: 2 };
+    case 'catapult': return 'boulder';
+    case 'cannon':
+    case 'rocket': return isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small';
+    case 'tank_fire': return 'expl_small';
+    case 'bow': return 'arrow_hit';
+    case 'sword_clash': return 'melee_hit';
     default: return null;
   }
 }
@@ -199,7 +198,7 @@ export class SfxDirector {
       const era = owner ? (def.isBuilding ? owner.era : unitEra(owner, kind)) : 0;
       const cx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
       const cy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: isVehicle(kind) || !!def.flying || !!def.naval, visible });
+      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: motorised(kind, era) || !!def.flying || !!def.naval, visible });
 
       // Weapons: a new lastShot means the unit just attacked.
       const cb = s.c.combat[id];
@@ -207,13 +206,14 @@ export class SfxDirector {
         const prev = this.lastShot.get(id);
         this.lastShot.set(id, cb.lastShot);
         if (!first && prev !== undefined && cb.lastShot !== prev && cb.lastShot >= s.tick - 2 && visible) {
+          const flight = (reach: number) => (reach < 2 ? 2 : flightTicks(shotStyle(kind, era, def.fires), kind, Math.hypot(cb.shotX - cx, cb.shotY - cy)));
           if (kind === 'bomber' && tileVisible(Math.floor(cb.shotX), Math.floor(cb.shotY))) this.pending.push({ tick: cb.lastShot + 10, id: 'expl_large', x: cb.shotX, y: cb.shotY });
-          const shot = shotSound(kind, era, def.attack.range, !!def.heal, dugGun(s, id), def.fires);
+          const shot = shotSound(kind, era, baseReach(s, id), !!def.heal, dugGun(s, id), def.fires);
           if (shot) {
             this.out.emit(shot, cx, cy);
             const hit = impactSound(shot, kind);
             if (hit && tileVisible(Math.floor(cb.shotX), Math.floor(cb.shotY))) {
-              this.pending.push({ tick: cb.lastShot + hit.delay, id: hit.id, x: cb.shotX, y: cb.shotY });
+              this.pending.push({ tick: cb.lastShot + flight(rangeFor(s, id)), id: hit, x: cb.shotX, y: cb.shotY });
             }
           }
         }
@@ -229,14 +229,21 @@ export class SfxDirector {
           this.out.emit(job.task === 'build' ? 'hammer' : gatherSound(job.resKind), cx, cy);
           this.nextWork.set(id, s.tick + 18 + Math.floor(this.rand() * 14));
         } else this.nextWork.set(id, due);
+      } else if (s.c.mend[id]?.since >= 0 && !s.c.mend[id].broke) {
+        // The workshop's crew hammering at a damaged machine.
+        const due = this.nextWork.get(id) ?? s.tick;
+        if (s.tick >= due) {
+          this.out.emit('hammer', cx, cy);
+          this.nextWork.set(id, s.tick + 14 + Math.floor(this.rand() * 16));
+        }
       } else this.nextWork.delete(id);
 
       // Engines and hooves while moving.
-      const moving = !!s.c.mover[id] || !!def.winged; // aeroplanes never stop
+      const moving = s.c.berth[id]?.phase !== 'parked' && (!!s.c.mover[id] || !!def.winged); // aeroplanes in the air never stop
       if (moving && ((isVehicle(kind) && !isSiege(kind)) || kind === 'cavalry' || def.flying)) {
         const due = this.nextEngine.get(id) ?? s.tick;
         if (s.tick >= due) {
-          const id2: SfxId = isVehicle(kind) && !isSiege(kind) ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
+          const id2: SfxId = isVehicle(kind) && !isSiege(kind) ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : motorised(kind, era) ? 'tank_move' : 'gallop';
           this.out.emit(id2, cx, cy);
           this.nextEngine.set(id, s.tick + (def.flying ? 80 : 50) + Math.floor(this.rand() * 30));
         }

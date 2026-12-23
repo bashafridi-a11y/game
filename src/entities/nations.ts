@@ -22,9 +22,8 @@ export const NATIONS: FactionDef[] = [
       wall: { maxHp: 840 },
       gate: { maxHp: 1080 },
       tower: { maxHp: 1320 },
-      repeater: { maxHp: 1200 },
       bombard: { maxHp: 1680 },
-      firetower: { maxHp: 1440 },
+      rockettower: { maxHp: 1680 },
       castle: { maxHp: 5040 },
       melee: { maxHp: 50, speed: 1.3 },
       ranged: { attack: { damage: 5.5, range: 4.2 } },
@@ -59,7 +58,7 @@ export const NATIONS: FactionDef[] = [
     advanceTime: 0.9,
     cropYield: 1.3,
     patches: {
-      ranged: { attack: { damage: 4.2, cooldown: 1.5 } },
+      ranged: { attack: { damage: 3.8, cooldown: 1.5 } },
       unique: { name: 'Dragon Lance Guard', maxHp: 58, speed: 1.4, attack: { damage: 7, range: 2.2, cooldown: 1.7 }, fires: 'flame', splash: [0.7], role: 'infantry' },
       hero: { name: 'General Shen Yulan', maxHp: 290, speed: 1.7, attack: { damage: 17, range: 1, cooldown: 1.2 }, regen: 2, role: 'infantry' },
       signature: { fires: 'rocket', attack: { damage: 4.6, range: 7, cooldown: 5.4 }, salvo: { rockets: [9], reach: 2.5, gap: 2 }, vsBuildings: 0.7, bonus: { vehicle: 0.8 } },
@@ -95,7 +94,7 @@ export const NATIONS: FactionDef[] = [
       cavalry: { maxHp: 109, speed: 2.2 },
       unique: { name: 'Ten Thousand Guard', maxHp: 58, speed: 1.45, buildTime: 10, cost: { food: 55, gold: 30 }, attack: { damage: 7.5, range: 0.9, cooldown: 1.5 }, regen: 0.6, role: 'infantry' },
       hero: { name: 'Shahbanu Parvaneh', maxHp: 300, speed: 2.1, attack: { damage: 17, range: 0.9, cooldown: 1.3 }, regen: 2, role: 'cavalry' },
-      signature: { fires: 'flame', maxHp: 105, speed: 1.05, attack: { damage: 7.6, range: 3, cooldown: 1.7 }, splash: [0.9], vsBuildings: 1.6, bonus: { infantry: 1.1, vehicle: 0.8 } },
+      signature: { fires: 'flame', maxHp: 115, speed: 1.1, attack: { damage: 9, range: 3, cooldown: 1.7 }, splash: [0.9], vsBuildings: 1.6, bonus: { infantry: 1.1, vehicle: 0.8 } },
     },
     uniqueBlurb: 'The guard that is always ten thousand strong: cheap, quick to replace and slow to die.',
     engineBlurb: 'Pumps a jet of burning naphtha at close range: deadly to crowds and timber.',
@@ -126,7 +125,7 @@ export const NATIONS: FactionDef[] = [
     patches: {
       // The Falcons ride: they train at the stables.
       barracks: { trains: ['melee', 'ranged'] },
-      stable: { trains: ['cavalry', 'unique'] },
+      stable: { trains: ['cavalry', 'tank', 'unique'] },
       melee: { maxHp: 43, attack: { damage: 6.8 } },
       cavalry: { speed: 2.58, maxHp: 92 },
       unique: { name: 'Desert Falcon', maxHp: 68, speed: 2.3, cost: { food: 60, wood: 20, gold: 45 }, attack: { damage: 7, range: 4, cooldown: 1.9 }, antiAir: true, role: 'cavalry', bonus: { archer: 0.8 } },

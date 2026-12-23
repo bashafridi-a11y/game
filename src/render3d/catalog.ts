@@ -113,7 +113,13 @@ export interface UnitSpec {
   held?: Weapon;
 }
 
-const H = 0.62; // a person stands about 0.62 tiles tall
+/**
+ * A person stands this many tiles tall: larger than life beside the houses, so that faces, arms and
+ * colours can be told apart at playing distance.
+ */
+const H = 0.8;
+/** Riders grow with the people on foot. */
+const RIDER = 1.2;
 
 /** A sculpted, rigged CC0 figure with its own idle/move/fight/die clips and owner-colour mask. */
 const rig = (name: string, h = H): UnitSpec => ({ ride: `real/${name}`, rigH: h, rideYaw: FACE_Z, team: true });
@@ -144,7 +150,7 @@ function nationSpec(kind: EntityKind, era: number, faction: string): UnitSpec | 
     if ('folk' in champion) return folk(champion.folk, champion.woman, H * champion.size);
     if ('rig' in champion) return { ...rig(champion.rig, H * champion.size), hat: champion.hat, dye: champion.dye };
     const { rider, len, hat, dye, tack, bow, minRank } = champion;
-    return { ride: `real/${rider}`, rideLen: len, rideYaw: FACE_Z, team: true, hat, dye, tack, bow, minRank };
+    return { ride: `real/${rider}`, rideLen: len * RIDER, rideYaw: FACE_Z, team: true, hat, dye, tack, bow, minRank };
   }
   const look = LOOKS[faction];
   if (!look) return undefined;
@@ -202,11 +208,11 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
     case 'cavalry':
       // Sculpted, rigged rider-and-horse models (one skin, their own idle/move/fight/die clips).
       // Stone and Bronze: the sculpted warrior on a bay horse (tools/assets/recipes/rider-warrior.json).
-      if (era <= 5) {
-        const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
-        return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
+      if (era <= 4) {
+        const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon'] as const)[era];
+        return { ride: `real/${r}`, rideLen: 0.86 * RIDER, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : engine('proc/scoutcar', 1.25);
+      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : era === 6 ? engine('proc/scoutcar', 1.25) : engine('proc/armouredcar', 1.25);
     case 'siege':
       return pick<UnitSpec>([
         engine('proc/catapult', 1.2),
@@ -226,9 +232,9 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
     case 'aircraft':
       return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.55 : 1.85);
     case 'fighter':
-      return era <= 5 ? flyer(kind, 'proc/biplane', 1.5) : era === 6 ? flyer(kind, 'proc/interceptor', 1.8) : flyer(kind, 'proc/arrowhead', 1.75);
+      return era <= 5 ? flyer(kind, 'proc/pursuit', 1.5) : era === 6 ? flyer(kind, 'proc/interceptor', 1.8) : flyer(kind, 'proc/arrowhead', 1.75);
     case 'bomber':
-      return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
+      return era <= 5 ? flyer(kind, 'proc/twinbomber', 2.2) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
     case 'flaktrack':
       return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', 1.6);
     case 'salvotruck':
@@ -261,12 +267,12 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
     case 'unique':
       if (faction === 'ashen') return folk({ dress: { coat: '#7a3420', legs: '#4a2f1e', shirt: '#a05a34', finish: 'hide', hat: 'band', fur: '#5a3a26', skirt: 'team', bareShins: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.08);
       if (faction === 'tide') return folk({ dress: { coat: '#3d5568', legs: '#2f3d4a', shirt: '#e8e2d0', hat: 'cowl', back: 'satchel', skirt: '#35495a' }, stance: 'throw', right: 'harpoon' });
-      if (faction === 'sun') return { ride: 'real/rider-crusader', rideLen: 0.88, rideYaw: FACE_Z, team: true, minRank: 1 };
+      if (faction === 'sun') return { ride: 'real/rider-crusader', rideLen: 0.88 * RIDER, rideYaw: FACE_Z, team: true, minRank: 1 };
       return folk({ dress: { coat: '#5c5148', legs: '#3d3a38', shirt: '#d8cdb8', hat: 'goggles', back: 'satchel', apron: '#7b4d28' }, stance: 'throw', right: 'bomb' });
     case 'hero':
       if (faction === 'ashen') return folk({ dress: { coat: '#5e2b1c', legs: '#3f291b', shirt: '#8a4a2a', finish: 'plate', hat: 'crown', fur: '#6b4a30', skirt: 'team', cape: true, pauldrons: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.22);
       if (faction === 'tide') return { ...rig('inf-musketman', H * 1.18), minRank: 3 };
-      if (faction === 'sun') return { ride: 'real/rider-knight', rideLen: 0.98, rideYaw: FACE_Z, team: true, minRank: 3 };
+      if (faction === 'sun') return { ride: 'real/rider-knight', rideLen: 0.98 * RIDER, rideYaw: FACE_Z, team: true, minRank: 3 };
       return folk({ dress: { coat: '#6a4a32', legs: '#3f3a36', shirt: '#efe6cf', hat: 'goggles', back: 'boiler', apron: '#8a5528' }, stance: 'heavy', right: 'wrench' }, false, H * 1.18);
     default:
       return gatherer(era, false);
@@ -336,15 +342,20 @@ export const GOLD = ['proc/gold/0', 'proc/gold/1', 'proc/gold/2'];
 export const STONE = ['proc/stone/0', 'proc/stone/1', 'proc/stone/2'];
 export const BERRIES = ['proc/berry/0', 'proc/berry/1', 'proc/berry/2'];
 export const GRASS = ['proc/grass/0', 'proc/grass/1', 'proc/grass/2'];
-/** Ground clutter: [model, height, weight near forest, weight in open grass]. */
-export const DECOR: Array<[string, number, number, number]> = [
-  ['ph/grass_medium_02', 0.2, 1, 3],
-  ['ph/fern_02', 0.22, 3, 0.4],
-  ['ph/shrub_03', 0.3, 2, 0.6],
-  ['ph/rock_moss_set_01', 0.16, 1.5, 0.5],
-  ['ph/rock_moss_set_02', 0.16, 1.5, 0.5],
-  ['ph/rock_07#grey', 0.12, 0.6, 0.6],
-  ['ph/tree_stump_01', 0.2, 1, 0.15],
-  ['ph/dead_tree_trunk', 0.14, 0.3, 0],
+/** `n` single plants or rocks out of a scanned set ('@k' picks the k-th mesh). */
+const each = (set: string, n: number, look = ''): string[] => Array.from({ length: n }, (_, k) => `${set}@${k}${look}`);
+/** Loose stones: mossy grey, desert sandstone, and fresh rubble the colour of the cliffs. */
+export const ROCKS = [...each('ph/rock_moss_set_01', 6, '#grey'), ...each('ph/rock_moss_set_02', 7, '#grey')];
+export const ROCKS_SAND = [...each('ph/rock_moss_set_01', 6, '#sand'), ...each('ph/rock_moss_set_02', 7, '#sand')];
+export const SHRUBS = each('ph/shrub_03', 4);
+export const FERNS = each('ph/fern_02', 4);
+/** Ground clutter: [models, height, weight near forest, weight in open grass]. */
+export const DECOR: Array<[string[], number, number, number]> = [
+  [each('ph/grass_medium_02', 5), 0.2, 1.5, 3],
+  [FERNS, 0.2, 4, 0.4],
+  [SHRUBS, 0.28, 3, 1.2],
+  [ROCKS, 0.12, 1.5, 0.7],
+  [['ph/tree_stump_01'], 0.2, 0.6, 0],
+  [['ph/dead_tree_trunk'], 0.14, 0.3, 0],
 ];
-const NATURE_MODELS = [...DECOR.map((d) => d[0].split('#')[0]), 'ph/shrub_04'];
+const NATURE_MODELS = [...new Set(DECOR.flatMap((d) => d[0].map((n) => n.split(/[@#]/)[0])))];

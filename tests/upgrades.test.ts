@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ResourceKind, Terrain } from '../src/engine/map';
 import { createGame, deserialize, serialize, spawn, type GameState } from '../src/engine/state';
-import { abilityOf, armourFor, cooldownTicks, damageFor, maxHpFor, rangeFor, speedFor, unitEra } from '../src/engine/stats';
+import { abilityOf, armourFor, cooldownTicks, damageFor, maxHpFor, rangeFor, speedFor } from '../src/engine/stats';
+import { KINDS } from '../src/entities/types';
 import { RANKS, rankForXp, researchAt } from '../src/entities/upgrades';
 import { step } from '../src/systems';
 import { damage, gainXp } from '../src/systems/combat';
@@ -135,8 +136,8 @@ describe('research', () => {
     const items = researchAt('barracks');
     expect(items).toContain('foot.attack');
     expect(items).toContain('missile.range');
-    expect(items).not.toContain('refit.mounted');
-    expect(researchAt('stable')).toContain('refit.mounted');
+    expect(items).not.toContain('mounted.attack');
+    expect(researchAt('stable')).toContain('mounted.attack');
     expect(researchAt('workshop')).toContain('siege.attack');
     expect(items).not.toContain('vehicle.attack');
     expect(researchAt('factory')).toContain('vehicle.armour');
@@ -176,28 +177,7 @@ describe('research', () => {
     expect(maxHpFor(s, archer)).toBe(Math.round(hp0 * 1.12));
     expect(s.c.health[archer]).toBe(maxHpFor(s, archer));
     expect(armourFor(s, foot)).toBe(0);
-    expect(rangeFor(s, foot)).toBe(0.7);
-  });
-
-  it('soldier lines keep their era until refitted', () => {
-    const s = arena();
-    const b = barracks(s);
-    const sold = spawn(s, 'melee', 0, 30.5, 30.5);
-    const hp0 = maxHpFor(s, sold);
-    const cap = s.entities.find((id) => s.c.owner[id] === 0 && s.c.kind[id] === 'capital')!;
-    step(s, [{ type: 'train', player: 0, ids: [cap], item: 'advance' }]);
-    run(s, 20 * 31);
-    expect(s.players[0].era).toBe(1);
-    expect(unitEra(s.players[0], 'melee')).toBe(0);
-    expect(maxHpFor(s, sold)).toBe(hp0);
-    expect(blockReason(s, b, 'refit.foot')).toBeNull();
-    step(s, [{ type: 'train', player: 0, ids: [b], item: 'refit.foot' }]);
-    run(s, 20 * 26);
-    expect(unitEra(s.players[0], 'melee')).toBe(1);
-    expect(maxHpFor(s, sold)).toBeGreaterThan(hp0);
-    expect(blockReason(s, b, 'refit.foot')).toBe('Line is up to date');
-    // Workers still upgrade with the era on their own.
-    expect(unitEra(s.players[0], 'worker')).toBe(1);
+    expect(rangeFor(s, foot)).toBe(KINDS.melee.firearm!.range);
   });
 
   it('upgrades and ranks survive serialization and stay deterministic', () => {
@@ -221,7 +201,7 @@ describe('computer opponent', () => {
       step(s, []);
       if (t % 200 === 0) for (const id of s.entities) ranked = Math.max(ranked, s.c.vet[id]?.rank ?? 0);
     }
-    const bought = s.players.map((p) => Object.keys(p.tech).length + Object.keys(p.lineEra).length);
+    const bought = s.players.map((p) => Object.keys(p.tech).length);
     expect(Math.max(...bought)).toBeGreaterThan(0);
     expect(ranked).toBeGreaterThan(0);
   }, 120_000);

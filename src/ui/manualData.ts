@@ -1,3 +1,4 @@
+import { LEAD } from '../entities/ballistics';
 import { STUDIES, STUDY_LEVELS, studiesAt, studyCost } from '../entities/studies';
 import { CARRY_CAP, YARD_BONUS, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
@@ -6,12 +7,14 @@ import { FACTIONS, displayName } from '../entities/factions';
 import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
+import { bayCount } from '../entities/airport';
 import { MEND_RANGE } from '../systems/flight';
 import { COVER, COVER_BY_ERA, DIG } from '../entities/digin';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
-import { ADVANCE_TIME, COUNTERS, KINDS, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
-import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
+import { ADVANCE_TIME, COUNTERS, KINDS, unlocked, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, STATS, TECH_LEVELS, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
+import { MEND } from '../systems/mend';
 import { MAX_QUEUE } from '../systems/production';
 import { SCHEMES, keyLabel, keyOf, type KeyAction } from './settings';
 
@@ -38,7 +41,7 @@ export interface Page {
 }
 
 const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'signature', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'repairshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -54,7 +57,7 @@ const num = (x: number) => (Math.round(x * 10) / 10).toString();
 /** Every name a kind takes across the eras, in order, e.g. "Clubman → Spearman → …". */
 export function eraNames(kind: EntityKind): string {
   const names: string[] = [];
-  for (let e = KINDS[kind].minEra ?? 0; e < ERAS.length; e++) {
+  for (let e = KINDS[kind].minEra ?? 0; e < ERAS.length && unlocked(kind, e); e++) {
     const n = eraName(kind, e, KINDS[kind].name);
     if (names[names.length - 1] !== n) names.push(n);
   }
@@ -137,12 +140,10 @@ function buildingsTable(): Block {
 /** The tower types and the castle side by side. */
 function defencesTable(): Block {
   const best: Record<string, string> = {
-    tower: 'all-round; hits aircraft',
-    repeater: 'foot soldiers, aircraft; weak against vehicles and siege',
-    bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
-    firetower: 'crowds of foot soldiers and riders up close',
+    tower: 'arrows, later bullets: soldiers and aircraft',
+    bombard: 'stones, later shells: groups, siege, vehicles, ships; no aircraft, nothing right beside it',
     flak: 'aircraft only: long reach, bursts hurt whole formations',
-    rockettower: 'aircraft and crowds: follows its targets by itself, spreads its rockets over several',
+    rockettower: 'takes over from the stone and shell towers. Aircraft, vehicles and crowds: follows its targets by itself, spreads its rockets over several',
     rocketpost: 'the same salvos from the ground, for less',
     missilesite: 'buildings, siege and vehicles far away; no aircraft, nothing close',
     castle: 'everything: fires at several enemies at once',
@@ -185,15 +186,16 @@ function factionBlocks(): Block[] {
 function ranksTable(): Block {
   return {
     table: {
-      head: ['Rank', 'Experience', 'Attack', 'HP', 'Armour', 'Speed', 'Attack rate', 'Other'],
+      head: ['Rank', 'Experience', 'Attack', 'HP', 'Defence', 'Speed', 'Attack rate', 'Aim', 'Other'],
       rows: RANKS.map((r, i) => [
         r.name,
         i ? `${r.xp} kills` : '-',
         `+${pct(r.damage)}`,
         `+${pct(r.hp)}`,
-        pct(r.armour),
+        `+${pct(r.armour)}`,
         `+${pct(r.speed)}`,
         `+${pct(r.rate)}`,
+        pct(LEAD[i]),
         [i >= ABILITY_RANK ? 'battle move' : '', r.regen ? `regenerates ${pct(r.regen)} HP/s` : ''].filter(Boolean).join(', ') || '-',
       ]),
     },
@@ -275,7 +277,7 @@ export function manualPages(): Page[] {
               `up to ${d.workers.max}`,
               `about ${Math.round(d.firstAttack / SIM_HZ / 60 * 2) / 2} min`,
               `${Math.round(d.waveGap / SIM_HZ)} s`,
-              d.research === 'refits' ? 'refits only' : d.research === 'eager' ? 'eager' : 'when rich',
+              d.research === 'none' ? 'none' : d.research === 'eager' ? 'eager' : 'when rich',
               tactics(d),
             ]),
           },
@@ -314,6 +316,7 @@ export function manualPages(): Page[] {
             ['basket', 'Pick berries'],
             ['sickle', 'Harvest crops on a farm'],
             ['hammer', 'Build or repair your building'],
+            ['wrench', 'Send damaged machines in for repairs'],
             ['sack', 'Drop off what your workers carry'],
             ['sword', 'Attack the enemy under the cursor'],
             ['garrison', 'Garrison the building (or board the ship); a tag says how many fit and what firepower they add'],
@@ -340,8 +343,9 @@ export function manualPages(): Page[] {
             [k('shelter'), 'Garrison: send units into the nearest towers, castles or capital with room, or let everyone out'],
             [k('dig'), 'Dig in: selected foot soldiers and bowmen raise cover where they stand; press again to pack up'],
             [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
-            [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airfield or dock (press again for the next line); raises a tower or castle a level'],
+            [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airport or dock (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
+            [k('repair'), 'Repair: the selected damaged siege engines and vehicles drive to the nearest repair workshop'],
             [k('guard'), 'Guard: then click the ground, one of your buildings, or one of your units. Any troops can guard; they fight off attackers, return to their posts, and follow a unit that moves'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
@@ -380,6 +384,7 @@ export function manualPages(): Page[] {
             'When a patch runs out, workers look for more of the same nearby. If there is none, they switch by themselves to whatever you are shortest of, within a walk and on ground you have explored.',
             'Farms turn into crop tiles once built: workers harvest them like berries. Some peoples grow more per farm.',
             `Repairing a damaged building costs wood (about ${pct(REPAIR.woodCost)} of its wood cost for a full repair) and is slower than building.`,
+            `Damaged siege engines and vehicles are put right at a repair workshop (Military page, from the ${ERAS[KINDS.repairshop.minEra!].name}): right-click it with them selected, or press ${k('repair')} to use the nearest. It works on ${MEND.bays} at a time, and a full repair costs ${pct(MEND.cost)} of the price of a new one. Give the workshop a flag (select it, right-click the ground) and repaired machines drive there.`,
             'Switching a worker to a different resource drops what it was carrying.',
           ],
         },
@@ -393,13 +398,13 @@ export function manualPages(): Page[] {
         { p: 'Each trade and each arm has its own building, and that building researches better ways to do its job. Military buildings are on the Military page of the worker\'s menu, towers and walls on the Defences page.' },
         buildingsTable(),
         { h: 'Towers and castles' },
-        { p: 'With workers selected, open Defences to see every tower type. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A badge at its foot counts them.' },
+        { p: 'With workers selected, open Defences. Guard towers come in two types: one shoots arrows and later bullets, the other throws stones, later shells, and turns into a rocket tower in the Modern Era by itself. Flak batteries are for aircraft only. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A badge at its foot counts them.' },
         defencesTable(),
         { p: `Select a tower or castle and press ${k('upgrades')} to raise it a level; select several to raise them together. Each building pays its own way and keeps shooting while the work goes on.` },
         {
           list: [
             ...DEFENCE_LEVELS.slice(1).map((l, i) => `Level ${l.name}: ${levelBonus(i + 2)}. Opens ${i ? 'two eras' : 'one era'} after the building itself.`),
-            'Higher levels of the Fire and Bombard towers also blast a wider area. At level III the arrow and repeater towers fire two shots at once, and a castle fires six.',
+            'Higher levels of the stone and shell towers also blast a wider area. At level III the arrow tower fires two shots at once, and a castle fires six.',
           ],
         },
         { p: `Each building can queue up to ${MAX_QUEUE} items. Units wait if you are out of housing.` },
@@ -409,8 +414,9 @@ export function manualPages(): Page[] {
       id: 'eras',
       title: 'Eras',
       blocks: [
-        { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
-        { p: 'Soldiers do not change by themselves: refit their line at the building that trains them to bring them into the new era. See Upgrades.' },
+        { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; everything you own gets tougher (units scale by ×${num(eraScale(1))} per era step).` },
+        { p: `Your troops change with the era, on the field and at no cost: swordsmen become men-at-arms, then pikemen, then riflemen who shoot from ${num(KINDS.melee.firearm!.range)} tiles away. When the ${ERAS[KINDS.cavalry.becomes!.era].name} comes every rider becomes a tank. They keep their rank, their orders and their control group. A tank fills two places in your population, so build houses before you advance.` },
+        { p: `Buildings are converted too, each to its trade in the new era: the stables turn into a Motor Pool that builds tanks and armoured cars, the siege workshop into a foundry and later a rocket works.` },
         { p: `The tech tree (${k('techTree')}, or the button at the top) shows all of this in pictures: every building, and what it unlocks in each era.` },
         erasTable(),
         { h: 'Satellites and drones' },
@@ -447,7 +453,7 @@ export function manualPages(): Page[] {
       id: 'units',
       title: 'Units and counters',
       blocks: [
-        { p: 'Base stats in the first era they appear. Each era step adds 30% HP and damage once the line is refitted.' },
+        { p: 'Base stats in the first era they appear. Each era step adds 30% HP and damage of its owner.' },
         unitsTable(),
         { h: 'Counters' },
         { p: 'Mix your army: every class beats another. Missile units deal half damage to buildings; siege engines wreck them. Only units marked anti-air (missile units, heroes, gunships, fighters, flak vehicles, towers, flak batteries and capitals) can hit aircraft.' },
@@ -455,14 +461,17 @@ export function manualPages(): Page[] {
         { h: 'War in the air' },
         {
           list: [
-            'Fighters and bombers are aeroplanes: they never stop. Send them somewhere and they circle there; order an attack and they make pass after pass. Gunships hover and fight like ground troops.',
+            `The airport is home to your aircraft. Each needs a bay: an airport has ${bayCount(5)} in the Industrial Era, ${bayCount(6)} in the Modern Era and ${bayCount(7)} in the Nuclear Era. Build another for a bigger air force.`,
+            'Aircraft wait in their bays, ready to go. Order an attack and they take off, strike, and fly home by themselves when the target is gone. They also take off against enemies that come in sight of the airport. Nobody can shoot at them in their bay, but if the airport falls they are left without a home until another has room.',
+            'Send an aircraft to a spot and it stays there on patrol until it has fought. Right-click your airport to call it back at any time.',
+            'In the air, fighters and bombers never stop: they circle, and attack in pass after pass. Gunships hover.',
             'Fighters look for enemy aircraft first and hit them hardest. They hardly scratch the ground.',
             'Bombers drop their load on whatever they fly over: devastating against buildings and packed troops, helpless against anything in the sky. Escort them.',
             'Flak vehicles march with your army; flak batteries (Defences page) guard your town. Both hit aircraft far harder than any tower does.',
             'From the Modern Era, salvo trucks, rocket posts and rocket towers fire a burst of small rockets that find their own targets, on the ground or in the air, and spread over a whole group.',
             'Missile trucks and missile sites reach further than they see: send a drone or a scout ahead, or use a satellite scan. They cannot hit anything closer than 4 tiles, nor aircraft.',
-            `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airfield once left alone for a few seconds.`,
-            'The airfield studies heavier bombs, the flak battery studies radar.',
+            `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airport once left alone for a few seconds, and twice as fast in their bay.`,
+            'The airport studies heavier bombs, the flak battery studies radar.',
           ],
         },
         { h: 'War at sea' },
@@ -471,7 +480,7 @@ export function manualPages(): Page[] {
             `Submarines (from the ${ERAS[KINDS.submarine.minEra!].name}) travel under water, where the enemy cannot see them, and torpedo ships and docks. Firing gives one away for a few seconds. ${k('dive')} brings it to the surface: faster, sees further, but in plain sight.`,
             `Sonar finds them: a destroyer hears ${KINDS.destroyer.sonar} tiles around it, a dock ${KINDS.dock.sonar}, drones and other submarines ${KINDS.submarine.sonar}, warships ${KINDS.warship.sonar}. Satellites and lookouts see nothing below the water.`,
             'Once found, only destroyers, warships, submarines, bombers and gunships can hit a submarine under water. Destroyers do it best by far, warships poorly.',
-            'An aircraft carrier is an airfield at sea. Aeroplanes built on it circle it, follow it and are mended beside it, and come back after an attack. Right-click your carrier with other aeroplanes to base them there; send them anywhere else and they leave it. It has no guns: escort it. The dock can lay one down once you have an airfield.',
+            'An aircraft carrier is an airport at sea. Aeroplanes built on it circle it, follow it and are mended beside it, and come back after an attack. Right-click your carrier with other aeroplanes to base them there; send them anywhere else and they leave it. It has no guns: escort it. The dock can lay one down once you have an airport.',
             `Missile ships reach ${KINDS.missileship.attack!.range} tiles, further than they can see. They fire by themselves at whatever your other units have in sight, but at nothing closer than ${KINDS.missileship.minRange} tiles. They need an academy first.`,
           ],
         },
@@ -484,6 +493,16 @@ export function manualPages(): Page[] {
         { h: 'Promotions' },
         { p: 'Fighting units earn experience by dealing damage, killing, surviving hits and (healers) healing. One kill of an equal enemy is worth about 1.5 experience. Ranked units wear gold chevrons; a star marks the top rank.' },
         ranksTable(),
+        { p: 'Defence is the share of every hit a unit shrugs off. Aim is how well siege engines, big guns and bombers lead a target on the move.' },
+        { h: 'How shots fly' },
+        {
+          list: [
+            'Every shot takes time to arrive and does its damage where it lands, even if the shooter has fallen by then.',
+            'Arrows, bullets and tank shells follow their target. If it dies first, they strike an enemy standing right beside it.',
+            'Stones, fire pots, great shot and bombs come down where they were aimed. Keep moving to dodge them; promoted crews are much harder to dodge.',
+            'Towers aim better with each level of Ballistics from the academy.',
+          ],
+        },
         { h: 'Battle moves' },
         { p: `At ${RANKS[ABILITY_RANK].name} rank a unit learns a move for its class and uses it on its own. ${RANKS[RANKS.length - 1].name} units recharge it faster. The badge flares when a move fires.` },
         movesTable(),
@@ -511,17 +530,15 @@ export function manualPages(): Page[] {
     },
     {
       id: 'upgrades',
-      title: 'Upgrades and refits',
+      title: 'Upgrades',
       blocks: [
-        { p: 'Select the building that trains a unit and press B (Upgrades): barracks for foot and missile soldiers, stables for cavalry, siege workshop for engines, then factory, airfield and dock. Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
+        { p: 'Select the building that trains a unit and press B (Upgrades): barracks for foot and missile soldiers, stables for cavalry, siege workshop for engines, then factory, airport and dock. Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
         linesTable(),
         statsTable(),
         { p: 'Mounted, siege, vehicle and air upgrades cost more (×1.2 to ×1.8). Range only applies to lines that shoot.' },
         { h: 'Studies' },
         { p: 'Every other building improves its own work: axes at the lumber yard, picks at the quarry, farming at the storehouse, bigger homes at a house. The academy teaches sciences that help everything you own. Select the building and press the study; each has three levels and one building studies one thing at a time.' },
         studiesTable(),
-        { h: 'Refits' },
-        { p: `After you advance, the Upgrades button shows a ★. Refit a line (${REFIT_TIME}s) and every unit in it, plus all new ones, becomes the current era's version with its gear and stats. For example, a Foot refit into the Bronze Age costs ${costText(refitCost(LINES[0], 1))}.` },
       ],
     },
     {
@@ -533,7 +550,7 @@ export function manualPages(): Page[] {
             'Never stop training workers early on; idle capitals lose games.',
             'Send your first soldier to a Waystone right away, and pick up caches on the way.',
             'Build houses ahead of time, two at once when your army grows.',
-            'Refit your soldier lines right after each advance: unrefitted troops fight with last era’s gear.',
+            'Keep your riders alive until the Industrial Era: each one turns into a tank.',
             'Keep your hero near the front line: nearby troops hold their nerve much longer.',
             'Pull badly hurt veterans back to a healer. A Storied unit is worth several recruits.',
             'Use attack-move (F) for armies so they fight on the way instead of walking past enemies.',

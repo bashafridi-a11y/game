@@ -7,7 +7,7 @@ import type { EntityKind, UnitRole } from './types';
  * Soldier upgrades, two ways:
  *  1. Veterancy: units earn experience in battle and rank up automatically.
  *  2. Research: players buy stat upgrades per unit line at the building that
- *     trains it, and refit a line to the current era (its next-era version).
+ *     trains it. (New eras re-equip every unit for free: systems/advance.ts.)
  * Trades and sciences are researched too: see studies.ts.
  * Data and pure lookups only; the sim applies them via engine/stats.ts.
  */
@@ -31,11 +31,12 @@ export interface RankDef {
   rate: number;
 }
 
+/** Every promotion is a clear step up in attack and defence; gunners also lead moving targets better (LEAD in ballistics.ts). */
 export const RANKS: RankDef[] = [
   { name: 'Recruit', xp: 0, damage: 0, hp: 0, armour: 0, regen: 0, speed: 0, rate: 0 },
-  { name: 'Blooded', xp: 1.5, damage: 0.1, hp: 0.1, armour: 0.03, regen: 0, speed: 0.05, rate: 0.05 },
-  { name: 'Hardened', xp: 4, damage: 0.2, hp: 0.2, armour: 0.06, regen: 0, speed: 0.1, rate: 0.1 },
-  { name: 'Storied', xp: 8, damage: 0.3, hp: 0.35, armour: 0.1, regen: 0.01, speed: 0.15, rate: 0.15 },
+  { name: 'Blooded', xp: 1.5, damage: 0.15, hp: 0.1, armour: 0.08, regen: 0, speed: 0.05, rate: 0.05 },
+  { name: 'Hardened', xp: 4, damage: 0.35, hp: 0.2, armour: 0.16, regen: 0, speed: 0.1, rate: 0.1 },
+  { name: 'Storied', xp: 8, damage: 0.6, hp: 0.35, armour: 0.25, regen: 0.01, speed: 0.15, rate: 0.15 },
 ];
 
 /**
@@ -100,7 +101,7 @@ export function rankForXp(xp: number): number {
 
 /** Kinds that gain experience: every fighting unit except workers. */
 export function earnsXp(kind: EntityKind): boolean {
-  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && kind !== 'drone' && kind !== 'carrier' && !['dock', 'satstation', 'capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'academy', 'farm', 'factory', 'airfield', 'silo', 'wall', 'gate', 'tower', 'repeater', 'bombard', 'firetower', 'flak', 'rocketpost', 'rockettower', 'missilesite', 'castle'].includes(kind);
+  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && kind !== 'drone' && kind !== 'carrier' && !['dock', 'satstation', 'capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'repairshop', 'academy', 'farm', 'factory', 'airfield', 'silo', 'wall', 'gate', 'tower', 'repeater', 'bombard', 'firetower', 'flak', 'rocketpost', 'rockettower', 'missilesite', 'castle'].includes(kind);
 }
 
 // ---------------------------------------------------------------- Morale
@@ -150,10 +151,7 @@ export function moraleState(morale: number, routing: boolean): 'Steady' | 'Waver
 export type LineId = 'foot' | 'missile' | 'mounted' | 'siege' | 'vehicle' | 'air' | 'naval';
 export type TechStat = 'attack' | 'armour' | 'vitality' | 'range';
 export type TechId = `${LineId}.${TechStat}`;
-export type RefitId = `refit.${LineId}`;
-/** Research on a unit line. */
-export type LineItem = TechId | RefitId;
-export type ResearchItem = LineItem | StudyItem;
+export type ResearchItem = TechId | StudyItem;
 
 export interface LineDef {
   id: LineId;
@@ -213,14 +211,13 @@ export function isResearch(item: string): item is ResearchItem {
   return item.includes('.');
 }
 
-export function isLineItem(item: string): item is LineItem {
+export function isTech(item: string): item is TechId {
   return isResearch(item) && !isStudy(item);
 }
 
-export function parseResearch(item: LineItem): { refit: boolean; line: LineDef; stat?: TechStat } {
-  const [a, b] = item.split('.');
-  if (a === 'refit') return { refit: true, line: lineDef(b as LineId) };
-  return { refit: false, line: lineDef(a as LineId), stat: b as TechStat };
+export function parseTech(item: TechId): { line: LineDef; stat: TechStat } {
+  const [line, stat] = item.split('.');
+  return { line: lineDef(line as LineId), stat: stat as TechStat };
 }
 
 /** Era needed to research level `level` (1-based) of a stat for a line. */
@@ -243,20 +240,12 @@ export function techName(line: LineDef, stat: TechStat, level: number): string {
   return `${STATS[stat].names[level - 1]} (${line.name})`;
 }
 
-/** Refitting a line brings every unit in it, and all new ones, up to `era`. */
-export function refitCost(line: LineDef, era: number): Partial<Resources> {
-  const m = line.costMul;
-  return { food: Math.round(((100 + 60 * era) * m) / 5) * 5, gold: Math.round(((60 + 55 * era) * m) / 5) * 5 };
-}
-export const REFIT_TIME = 25;
-
-/** Research items a building offers (its studies, then stat techs and refits), in button order. */
+/** Research items a building offers (its studies, then stat techs), in button order. */
 export function researchAt(building: EntityKind): ResearchItem[] {
   const out: ResearchItem[] = studiesAt(building).map((d): StudyItem => `study.${d.id}`);
   for (const l of LINES) {
     if (l.building !== building) continue;
     for (const st of l.stats) out.push(`${l.id}.${st}`);
-    out.push(`refit.${l.id}`);
   }
   return out;
 }

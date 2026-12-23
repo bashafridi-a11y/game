@@ -9,6 +9,7 @@ import { fogSystem } from './fog';
 import { frontierSystem } from './frontier';
 import { alarmSystem } from './alarm';
 import { garrisonSystem } from './garrison';
+import { mendSystem } from './mend';
 import { moraleSystem } from './morale';
 import { movementSystem } from './movement';
 import { productionSystem } from './production';
@@ -16,6 +17,7 @@ import { victorySystem } from './victory';
 import { missionSystem } from './mission';
 import { reconSystem } from './recon';
 import { missileSystem } from './missiles';
+import { shotSystem } from './shots';
 import { sonarSystem } from '../engine/depth';
 
 /**
@@ -33,12 +35,14 @@ export const SYSTEMS: System[] = [
   (s) => economySystem(s),
   (s) => productionSystem(s),
   (s) => combatSystem(s),
+  (s) => shotSystem(s),
   (s) => missileSystem(s),
   (s) => strikeSystem(s),
   (s) => moraleSystem(s),
   (s) => alarmSystem(s),
   (s) => garrisonSystem(s),
   (s) => digInSystem(s),
+  (s) => mendSystem(s),
   (s) => movementSystem(s),
   (s) => frontierSystem(s),
   (s) => reconSystem(s),

@@ -787,7 +787,7 @@ function aircraftSprite(look: UnitLook, anim: Anim, frame: number, tick: number)
   return { canvas: c, ax: gx, ay: gy };
 }
 
-/** Aeroplanes and airships seen from the side: biplane, airship, jets, heavy bomber, flying wing. */
+/** Aeroplanes seen from the side: propeller fighter and bomber, jets, heavy bomber, flying wing. */
 function planeSprite(look: UnitLook, anim: Anim, frame: number, tick: number): Sprite {
   const [c, ctx] = makeCanvas(64, 76);
   const gx = 32;
@@ -797,24 +797,17 @@ function planeSprite(look: UnitLook, anim: Anim, frame: number, tick: number): S
   const y = gy - ALTITUDE - 12;
   const [b2, g] = makeCanvas(64, 76);
   const spinning = (x: number) => rect(g, x, y - (tick % 2 ? 5 : 3), 1, tick % 2 ? 11 : 7, '#3a2a1a');
-  if (look.era <= 5 && big) {
-    ellipse(g, gx, y - 2, 25, 9, '#b9b8ae');
-    ellipse(g, gx, y - 5, 21, 4, '#d5d3c8');
-    rect(g, gx + 6, y - 11, 4, 18, look.color);
-    rect(g, gx - 27, y - 11, 8, 6, look.color);
-    rect(g, gx - 27, y + 2, 8, 6, look.color);
-    rect(g, gx - 6, y + 9, 16, 4, '#7a5232');
-    rect(g, gx - 4, y + 10, 12, 1, '#ffe9b0');
-    spinning(gx - 9);
-  } else if (look.era <= 5) {
-    rect(g, gx - 16, y - 2, 28, 5, '#6f6a45');
-    rect(g, gx - 19, y - 8, 5, 8, look.color);
-    rect(g, gx - 6, y - 9, 17, 2, '#c9b98d');
-    rect(g, gx - 7, y + 4, 16, 2, '#c9b98d');
-    for (const x of [-4, 7]) rect(g, gx + x, y - 7, 1, 11, '#7a5232');
-    rect(g, gx + 10, y - 3, 4, 7, '#7d8184');
-    ellipse(g, gx + 5, y + 10, 3, 3, '#1f1e1d');
-    spinning(gx + 15);
+  if (look.era <= 5) {
+    // Propeller aeroplanes: a pale fighter, a khaki bomber with an engine on the wing and a twin tail.
+    const len = big ? 24 : 16;
+    const body = big ? '#878062' : '#a3abb0';
+    for (let k = 0; k < 6; k++) rect(g, gx - len + k * 2, y - 3 + k, len * 2 - k * 3, 1, shadeHex(body, 1.2 - k * 0.1));
+    for (let k = 0; k < (big ? 9 : 6); k++) rect(g, gx - 5 + k, y + 2 + k, big ? 11 : 9, 1, shadeHex(body, 0.8));
+    rect(g, gx - len - 1, y - (big ? 11 : 9), big ? 6 : 5, big ? 9 : 7, look.color);
+    rect(g, gx + len - 4, y - 3, 4, 6, big ? '#8ab0c8' : look.color);
+    rect(g, gx - (big ? -8 : 2), y - 6, 7, 3, '#8ab0c8');
+    if (big) rect(g, gx + 2, y + 3, 11, 5, '#4d565d');
+    spinning(gx + (big ? 14 : len + 1));
   } else {
     const dark = look.era >= 7;
     const body = dark ? '#3a414c' : big ? '#6b7364' : '#8b949b';

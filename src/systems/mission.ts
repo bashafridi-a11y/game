@@ -3,10 +3,9 @@ import { TOWER_KINDS } from '../entities/defences';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { factionOf } from '../entities/factions';
 import { KINDS, type EntityKind } from '../entities/types';
-import { LINES } from '../entities/upgrades';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState } from '../engine/state';
-import { maxHpFor } from '../engine/stats';
+import { maxHpFor, renewTowers } from '../engine/stats';
 import { findSpot } from './ai';
 import { applyCommand } from './commands';
 import { available } from './unlocks';
@@ -104,11 +103,11 @@ function line(s: GameState, who: keyof typeof SPEAKERS, text: string): void {
   sayAs(s, sp.name, sp.color, text);
 }
 
-/** Put a player in an era with every unit line refitted to it. */
+/** Put a player in an era. */
 function setEra(s: GameState, p: number, era: number): void {
   const pl = s.players[p];
   pl.era = era;
-  for (const l of LINES) pl.lineEra[l.id] = Math.max(l.minEra, era);
+  renewTowers(s, p);
   for (const id of own(s, p)) s.c.health[id] = maxHpFor(s, id);
 }
 
@@ -752,8 +751,8 @@ const SCRIPTS: Record<string, Script> = {
       hearth,
     },
     events(s, m) {
-      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'jory', 'Cliffs stop tanks. Cliffs do not stop gunships. Build me an Airstrip and I’ll show you.'));
-      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Engineers can build an Airstrip; it trains Gunships. Anti-air towers and Rocket Teams will shoot them down, so strike those first.'));
+      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'jory', 'Cliffs stop tanks. Cliffs do not stop gunships. Build me an Airport and I’ll show you.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Engineers can build an Airport; it trains Gunships. Anti-air towers and Rocket Teams will shoot them down, so strike those first.'));
       once(s, m, 'odo', secs(s) >= 60, () => line(s, 'odo', 'Flying machines? How quaint. My towers have been looking forward to some company.'));
       once(s, m, 'post', isDone(m, 'wing'), () => {
         line(s, 'jory', 'Five birds fuelled and armed. The Command Post is behind those cliffs. Wheels up!');

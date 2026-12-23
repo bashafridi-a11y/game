@@ -7,6 +7,8 @@ import { available, nextEra } from './unlocks';
 import { difficulty } from '../entities/difficulty';
 import { applyCommand } from './commands';
 import { blockReason, costOf, itemCost } from './production';
+import { airportOf, baysFree } from './airport';
+import { carrierOf } from './flight';
 
 /**
  * The computer's air war. Bombers raid enemy buildings with fighters flying
@@ -46,7 +48,7 @@ function knownFlak(s: GameState, p: number): EntityId[] {
 export function bombTarget(s: GameState, p: number, home: [number, number]): EntityId {
   const guns = knownFlak(s, p);
   // What losing it costs them, in "tiles of detour".
-  const WORTH: Partial<Record<EntityKind, number>> = { silo: 30, airfield: 22, factory: 18, workshop: 14, barracks: 12, stable: 12, academy: 10, dock: 8, storehouse: 6, quarry: 6, lumberyard: 6, bombard: 8, capital: 6 };
+  const WORTH: Partial<Record<EntityKind, number>> = { silo: 30, airfield: 22, factory: 18, workshop: 14, repairshop: 10, barracks: 12, stable: 12, academy: 10, dock: 8, storehouse: 6, quarry: 6, lumberyard: 6, bombard: 8, capital: 6 };
   let best = 0;
   let bestScore = -Infinity;
   for (const id of s.entities) {
@@ -80,12 +82,12 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
   const lv = difficulty(ai.level);
   const pl = s.players[p];
   const { home, toFoe, saving, build } = ctx;
-  const own = (kind: EntityKind) => s.entities.filter((id) => s.c.owner[id] === p && s.c.kind[id] === kind && s.c.base[id] === undefined);
+  const own = (kind: EntityKind) => s.entities.filter((id) => s.c.owner[id] === p && s.c.kind[id] === kind && !carrierOf(s, id));
   const seen = ai.intel.air ?? 0;
 
   // --- Flak: one battery on the enemy's side of town, more when their aircraft have been seen.
   const flak = own('flak');
-  const flakWant = lv.research === 'refits' ? (seen >= 1 ? 1 : 0) : Math.min(3, (seen > 0 || pl.era >= 6 ? 1 : 0) + Math.floor(seen / 3));
+  const flakWant = lv.research === 'none' ? (seen >= 1 ? 1 : 0) : Math.min(3, (seen > 0 || pl.era >= 6 ? 1 : 0) + Math.floor(seen / 3));
   if (available(s, p, 'flak') && flak.length < flakWant && !flak.some((id) => s.c.construction[id] !== undefined) && (!saving || seen >= 1) && canAfford(pl.resources, costOf('flak', pl.faction))) {
     const turn = [0, 2.2, -2.2][flak.length];
     const dx = toFoe[0] * Math.cos(turn) - toFoe[1] * Math.sin(turn);
@@ -96,8 +98,10 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
   // --- The wing: a pair of bombers and their escort, more fighters against an air force.
   const bombers = own('bomber');
   const fighters = own('fighter');
-  const field = own('airfield').find((id) => s.c.construction[id] === undefined);
+  const fields = own('airfield').filter((id) => s.c.construction[id] === undefined);
+  const field = fields.find((id) => baysFree(s, id) > 0) ?? fields[0];
   if (field === undefined) return own('airfield').length || !available(s, p, 'airfield') ? null : costOf('airfield', pl.faction);
+  if (baysFree(s, field) <= 0) return null;
   const queue = s.c.production[field].queue;
   const count = (k: EntityKind, have: EntityId[]) => have.length + queue.filter((q) => q === k).length;
   const bomberWant = Math.max(1, Math.round((pl.era - 3) * lv.waveSize));
@@ -123,7 +127,7 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
 function flyWing(s: GameState, p: number, home: [number, number]): void {
   const ai = s.ai[p];
   const lv = difficulty(ai.level);
-  const wing = s.entities.filter((id) => s.c.owner[id] === p && WING_KINDS.includes(s.c.kind[id]) && s.c.base[id] === undefined); // a carrier's planes have their own work
+  const wing = s.entities.filter((id) => s.c.owner[id] === p && WING_KINDS.includes(s.c.kind[id]) && !carrierOf(s, id)); // a carrier's planes have their own work
   if (!wing.length) return;
   const issue = (cmd: Parameters<typeof applyCommand>[1]) => applyCommand(s, cmd);
   const bombers = wing.filter((id) => s.c.kind[id] === 'bomber');
@@ -139,7 +143,7 @@ function flyWing(s: GameState, p: number, home: [number, number]): void {
 
   // --- Bombing raids.
   const base = field !== undefined ? s.c.position[field] : undefined;
-  const nest: [number, number] = base ? [base.x + 1.5, base.y + 1.5] : home;
+  const nest: [number, number] = base ? [base.x + KINDS.airfield.size / 2, base.y + KINDS.airfield.size / 2] : home;
   const fit = (id: EntityId) => s.c.health[id] >= maxHpFor(s, id) * 0.7;
   ai.airRaid = ai.airRaid.filter((id) => s.c.kind[id] !== undefined);
   if (ai.airRaid.length) {
@@ -152,7 +156,12 @@ function flyWing(s: GameState, p: number, home: [number, number]): void {
       ai.airRaid = [];
       ai.airTarget = 0;
     }
-    if (back.length) issue({ type: 'move', player: p, ids: back, x: nest[0], y: nest[1] });
+    // Back to their bays; those without one circle at home.
+    for (const b of new Set(back.map((id) => airportOf(s, id)))) {
+      const ids = back.filter((id) => airportOf(s, id) === b);
+      if (b) issue({ type: 'base', player: p, ids, target: b });
+      else issue({ type: 'move', player: p, ids, x: nest[0], y: nest[1] });
+    }
     return;
   }
   const ready = bombers.filter(fit);

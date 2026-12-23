@@ -262,8 +262,6 @@ export interface FortModel {
   muzzle: number;
   /** A weapon that turns to face its target (rest pose faces +X). */
   turret?: Group;
-  /** Height of an open flame on top (fire towers, braziers). */
-  flame?: number;
 }
 
 /** Kinds drawn by makeFort. */
@@ -303,7 +301,6 @@ function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed
   let height = 1.1;
   let muzzle = 1;
   let mount = 0;
-  let flame: number | undefined;
   let gun: TowerGun | undefined;
   if (kind === 'wall') wall(k, era, mask, seed);
   else if (kind === 'gate') {
@@ -316,11 +313,10 @@ function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed
       height = tower(k, era);
       muzzle = height * 0.72;
       if (level >= 3 && era <= 4) k.ball('gold', 0, height + 0.02, 0, 0.07);
-    } else ({ height, muzzle, mount = 0, flame, gun } = specialTower(k, w, kind, era, level));
+    } else ({ height, muzzle, mount = 0, gun } = specialTower(k, kind, era));
     height += top;
     muzzle += top;
     mount += top;
-    if (flame !== undefined) flame += top;
   }
   const teamColor = team === 'blue' ? '#3f6fb0' : '#b0402f';
   const root = new Group();
@@ -334,7 +330,7 @@ function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed
     rise.add(turret);
   }
   root.add(rise);
-  return { root, model: rise, scaffold: null, height, muzzle, turret, flame };
+  return { root, model: rise, scaffold: null, height, muzzle, turret };
 }
 
 /** Which neighbouring tiles hold a connecting fortification (same owner). */

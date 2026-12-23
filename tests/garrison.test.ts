@@ -3,7 +3,6 @@ import { CommandQueue } from '../src/engine/commands';
 import { ResourceKind, Terrain } from '../src/engine/map';
 import { createGame, garrisonOf, spawn, type EntityId, type GameState } from '../src/engine/state';
 import type { EntityKind } from '../src/entities/types';
-import { LINES } from '../src/entities/upgrades';
 import { step } from '../src/systems';
 import { crewShots, garrisonBoost } from '../src/systems/combat';
 import { Camera } from '../src/render/camera';
@@ -20,7 +19,6 @@ function arena(era = 3): GameState {
   for (const pl of s.players) {
     pl.era = era;
     pl.faction = 'ashen';
-    for (const l of LINES) pl.lineEra[l.id] = era;
   }
   return s;
 }
@@ -105,13 +103,17 @@ describe('garrison firepower', () => {
       delete s.c.vet[f]; // never loses heart and runs
       return f;
     });
-    for (let i = 0; i < 600; i++) step(s, []);
+    let extra = 0;
+    for (let i = 0; i < 600; i++) {
+      step(s, []);
+      extra = Math.max(extra, s.shots.filter((m) => m.from === b && m.start === s.tick - 1).length - 1);
+    }
     const lost = row.map((f) => 1e6 - s.c.health[f]);
-    return { total: lost.reduce((x, y) => x + y, 0), hit: lost.filter((x) => x > 0).length, boost: garrisonBoost(s, b), extra: s.c.combat[b].extra?.length ?? 0 };
+    return { total: lost.reduce((x, y) => x + y, 0), hit: lost.filter((x) => x > 0).length, boost: garrisonBoost(s, b), extra };
   }
 
   it('castles, towers and the capital all shoot harder with soldiers inside', () => {
-    for (const [kind, men] of [['castle', 15], ['tower', 5], ['repeater', 5], ['bombard', 5], ['capital', 10]] as const) {
+    for (const [kind, men] of [['castle', 15], ['tower', 5], ['bombard', 5], ['capital', 10]] as const) {
       const empty = barrage(kind, 0);
       const full = barrage(kind, men);
       expect(full.boost).toBeGreaterThan(2.9);
@@ -122,10 +124,10 @@ describe('garrison firepower', () => {
   it('adds a shot for every two soldiers, at different enemies or round the one target', () => {
     expect(barrage('tower', 0).hit).toBe(1);
     expect(barrage('tower', 5).hit).toBe(4);
-    expect(barrage('tower', 5, 1).extra).toBe(6);
+    expect(barrage('tower', 5, 1).extra).toBe(3);
     expect(barrage('tower', 0, 1).extra).toBe(0);
     const s = arena();
-    const fire = spawn(s, 'firetower', 0, 28, 28);
+    const fire = spawn(s, 'bombard', 0, 28, 28);
     s.c.inside[spawn(s, 'ranged', 0, 10, 10)] = fire;
     expect(crewShots(s, fire)).toBe(0); // blast weapons keep one big shot
   });

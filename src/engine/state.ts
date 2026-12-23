@@ -1,3 +1,4 @@
+import type { ShotStyle } from '../entities/ballistics';
 import { studyAdd } from '../entities/studies';
 import type { EntityKind, ProductionItem } from '../entities/types';
 import { KINDS, SCAN, isUnitItem, kindDef } from '../entities/types';
@@ -48,8 +49,6 @@ export interface Player {
   faction: string;
   /** Researched upgrade levels by TechId (e.g. 'foot.attack': 2). */
   tech: Record<string, number>;
-  /** Era each unit line has been refitted to, by LineId. */
-  lineEra: Record<string, number>;
   /** Decrees proclaimed so far, one per era reached (entities/decrees.ts). */
   decrees: string[];
 }
@@ -144,14 +143,10 @@ export interface Combat {
   passive: boolean;
   /** Target was ordered by the player (chase further, never auto-switch). */
   forced: boolean;
-  /** Tick of the last attack and where it landed (for projectile visuals). */
+  /** Tick of the last attack and where it was aimed (for facing and sounds). */
   lastShot: number;
   shotX: number;
   shotY: number;
-  /** Where the last volley's other shots landed (castles, level III towers): flat [x, y, ...]. */
-  extra?: number[];
-  /** The last shot went at something flying this high (tiles; absent = on the ground). */
-  shotAlt?: number;
   /** Ticks until the chase path is refreshed. */
   repath: number;
 }
@@ -165,6 +160,27 @@ export interface Flight {
   ay: number;
   /** Flying on past the target before it turns back. */
   out: boolean;
+}
+
+/** An aircraft's bay at its airport and what it is doing there (see systems/airport.ts). */
+export interface Berth {
+  /** Index into BAYS, -1 while it has none. */
+  bay: number;
+  /** In the air, flying home, coming in to land, rolling to its bay, standing in it, or rolling out to take off. */
+  phase: 'air' | 'home' | 'land' | 'taxi' | 'parked' | 'roll';
+  /** Height: 0 on the ground, 1 at its flying height. */
+  alt: number;
+  /** Goes home as soon as it has nothing to do (it has been in a fight, or was called back). */
+  due: boolean;
+  /** Ticks since it last had something to do. */
+  calm: number;
+  /** Ticks into a landing or take-off run, where the landing began, its heading and distance then, and the way along the runway (1 or -1 in x). */
+  t: number;
+  x: number;
+  y: number;
+  h: number;
+  len: number;
+  dir: number;
 }
 
 /** Battle experience of a fighting unit (veterancy). */
@@ -273,10 +289,26 @@ export interface Components {
   survey: Record<EntityId, Position>;
   /** Unit -> the place, building or unit it was told to guard. */
   guard: Record<EntityId, Guard>;
+  /** Machine -> the repair workshop it was sent to (see systems/mend.ts). */
+  mend: Record<EntityId, Mending>;
   /** Submarine -> on the surface or under water, and who knows where it is (see engine/depth.ts). */
   sub: Record<EntityId, Dive>;
-  /** Aeroplane -> the carrier it is based on (see systems/flight.ts). */
+  /** Aircraft -> the carrier (systems/flight.ts) or airport (systems/airport.ts) it is based at. */
   base: Record<EntityId, EntityId>;
+  /** Aircraft -> its bay at the airport. */
+  berth: Record<EntityId, Berth>;
+  /** Airport -> tick at which its runway is clear again. */
+  runway: Record<EntityId, number>;
+}
+
+export interface Mending {
+  shop: EntityId;
+  /** Tick when work on it began, -1 while it is on the way or waiting for a free bay. */
+  since: number;
+  /** Failed attempts to find a way there. */
+  tries: number;
+  /** Work has stopped: its owner cannot pay. */
+  broke?: boolean;
 }
 
 export interface Dive {
@@ -284,6 +316,37 @@ export interface Dive {
   up: boolean;
   /** Per player: the tick until which they know where it is while it is under water. */
   seen: number[];
+}
+
+/** An arrow, bullet, stone, shell or bomb in flight (systems/shots.ts). */
+export interface Shot {
+  player: number;
+  /** Who fired it, and that shooter's kind and era then (it may be gone when this lands). */
+  from: EntityId;
+  kind: EntityKind;
+  era: number;
+  style: ShotStyle;
+  target: EntityId;
+  /** Where it left, and where it comes down. */
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  /** Height above the ground it was aimed at (0 = on the ground). */
+  alt: number;
+  /** Ticks it was fired and lands. */
+  start: number;
+  impact: number;
+  /** Damage before counters, cover and armour (0 = only to be seen), and blast radius in tiles. */
+  power: number;
+  blast: number;
+  /** Comes down at (x, y) whatever the target does. */
+  lob: boolean;
+  /** From a dug-in machine gun. */
+  gun: boolean;
+  /** Spare shots of a volley are seen to land this far beside the target. */
+  ox: number;
+  oy: number;
 }
 
 /** A missile or torpedo on its way (systems/missiles.ts). */
@@ -335,6 +398,8 @@ export interface GameState {
   blasts: Strike[];
   /** Satellite scans under way. */
   scans: Scan[];
+  /** Arrows, bullets, stones, shells and bombs in flight. */
+  shots: Shot[];
   /** Missiles and torpedoes in flight. */
   missiles: Missile[];
   messages: Message[];
@@ -397,7 +462,7 @@ export function setOccupancy(s: GameState, id: EntityId, value: number): void {
   const gate = s.c.kind[id] === 'gate' && value !== 0 ? s.c.owner[id] + 1 : 0;
   for (let y = p.y; y < p.y + size; y++) {
     for (let x = p.x; x < p.x + size; x++) {
-      if (!inBounds(s.map, x, y)) continue;
+      if (!inBounds(s.map, x, y) || (!value && s.map.occupant[idx(s.map, x, y)] !== id)) continue;
       s.map.occupant[idx(s.map, x, y)] = value;
       s.map.gate[idx(s.map, x, y)] = gate;
     }
@@ -511,18 +576,19 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     rng: createRng(seed),
     map: generateMap(size, size, seed, starts, opts.mapType, opts.homelands),
     players: [
-      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, lineEra: {}, decrees: [] },
-      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, lineEra: {}, decrees: [] },
+      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, decrees: [] },
+      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, decrees: [] },
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, sub: {}, base: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, mend: {}, sub: {}, base: {}, berth: {}, runway: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
     strikes: [],
     blasts: [],
     scans: [],
+    shots: [],
     missiles: [],
     messages: [],
   };

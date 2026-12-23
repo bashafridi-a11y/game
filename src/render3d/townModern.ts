@@ -13,7 +13,7 @@ const { PI } = Math;
 // ---- Shared parts ------------------------------------------------------------------------------
 
 /** Flat roof with a parapet and gravel. */
-function flatRoof(k: TownKit, wall: string, x: number, y: number, z: number, l: number, w: number, cap = 'slab'): void {
+export function flatRoof(k: TownKit, wall: string, x: number, y: number, z: number, l: number, w: number, cap = 'slab'): void {
   k.box('gravel', x, y - 0.01, z, l - 0.04, 0.03, w - 0.04);
   for (const s of [-1, 1]) {
     k.box(wall, x + s * (l / 2 - 0.025), y, z, 0.05, 0.08, w);
@@ -24,14 +24,14 @@ function flatRoof(k: TownKit, wall: string, x: number, y: number, z: number, l: 
 }
 
 /** Air handler with a fan. */
-function vent(k: TownKit, x: number, y: number, z: number, s = 0.16): void {
+export function vent(k: TownKit, x: number, y: number, z: number, s = 0.16): void {
   k.box('steelwork', x, y, z, s, s * 0.62, s * 0.8);
   k.cyl('black', x, y + s * 0.62, z, s * 0.3, s * 0.3, 0.012, 14);
   for (let i = 0; i < 2; i++) k.box('steelwork', x, y + s * 0.62 + 0.012, z, s * 0.56, 0.008, 0.012, (i * PI) / 2);
 }
 
 /** Dish on a stand, tilted to the sky. */
-function dish(k: TownKit, x: number, y: number, z: number, r: number, yaw: number, mat = 'white'): void {
+export function dish(k: TownKit, x: number, y: number, z: number, r: number, yaw: number, mat = 'white'): void {
   k.cyl('steelwork', x, y, z, 0.02, 0.035, r * 0.9, 8);
   const g = new LatheGeometry([[0, 0], [r * 0.4, r * 0.06], [r * 0.75, r * 0.2], [r, r * 0.4], [r * 0.97, r * 0.42], [r * 0.7, r * 0.24], [0, r * 0.05]].map(([a, b]) => new Vector2(a, b)), 20);
   g.rotateZ(-0.85).rotateY(yaw);
@@ -41,7 +41,7 @@ function dish(k: TownKit, x: number, y: number, z: number, r: number, yaw: numbe
 }
 
 /** Lattice mast with a beacon. */
-function mast(k: TownKit, x: number, y: number, z: number, h: number, w = 0.1): void {
+export function mast(k: TownKit, x: number, y: number, z: number, h: number, w = 0.1): void {
   for (const a of [-1, 1]) for (const b of [-1, 1]) k.tube('steelwork', x + (a * w) / 2, y, z + (b * w) / 2, h, 0.008, 0.006, PI / 2 - 0.012, a > 0 ? PI : 0);
   const n = Math.round(h / 0.14);
   for (let i = 0; i < n; i++) {
@@ -65,7 +65,7 @@ function roller(f: Face, y: number, along: number, w: number, h: number, mat = '
 }
 
 /** Black and yellow kerb. */
-function hazardStrip(k: TownKit, x: number, y: number, z: number, l: number, alongX: boolean): void {
+export function hazardStrip(k: TownKit, x: number, y: number, z: number, l: number, alongX: boolean): void {
   const n = Math.round(l / 0.09);
   for (let i = 0; i < n; i++) {
     const u = -l / 2 + ((i + 0.5) / n) * l;
@@ -74,7 +74,7 @@ function hazardStrip(k: TownKit, x: number, y: number, z: number, l: number, alo
 }
 
 /** Shipping container with ribs and doors. */
-function container(k: TownKit, x: number, y: number, z: number, mat: string, yaw = 0, len = 0.62): void {
+export function container(k: TownKit, x: number, y: number, z: number, mat: string, yaw = 0, len = 0.62): void {
   k.within(x, y, z, yaw, () => {
     k.box(mat, 0, 0.01, 0, len, 0.25, 0.24);
     for (let i = 0; i <= 10; i++) for (const s of [-1, 1]) k.box(mat, -len / 2 + 0.02 + (i / 10) * (len - 0.04), 0.03, s * 0.122, 0.022, 0.21, 0.014);
@@ -83,7 +83,7 @@ function container(k: TownKit, x: number, y: number, z: number, mat: string, yaw
   });
 }
 
-function drums(k: TownKit, x: number, z: number, n: number, mat = 'boxBlue'): void {
+export function drums(k: TownKit, x: number, z: number, n: number, mat = 'boxBlue'): void {
   for (let i = 0; i < n; i++) {
     const [a, b] = [x + (i % 3) * 0.115, z + Math.floor(i / 3) * 0.115];
     k.cyl(i % 4 === 1 ? 'boxRed' : mat, a, 0, b, 0.05, 0.05, 0.15, 12);
@@ -91,7 +91,7 @@ function drums(k: TownKit, x: number, z: number, n: number, mat = 'boxBlue'): vo
   }
 }
 
-function sandbags(k: TownKit, x: number, z: number, yaw: number, w: number, rows = 3): void {
+export function sandbags(k: TownKit, x: number, z: number, yaw: number, w: number, rows = 3): void {
   const f = new Face(k, x, z, yaw);
   for (let r = 0; r < rows; r++) {
     const n = Math.round(w / 0.1) - (r % 2);
@@ -103,7 +103,7 @@ function sandbags(k: TownKit, x: number, z: number, yaw: number, w: number, rows
 }
 
 /** Glazed grid of lit and dark windows with ribs. */
-function curtainWall(f: Face, y: number, along: number, w: number, h: number, nx: number, ny: number, frame = 'steelwork', lit = 4): void {
+export function curtainWall(f: Face, y: number, along: number, w: number, h: number, nx: number, ny: number, frame = 'steelwork', lit = 4): void {
   f.box('curtain', 0.0, y, along, 0.016, h, w);
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if ((i * 7 + j * 5) % lit === 0) f.box('paneLit', 0.003, y + (j / ny) * h + 0.01, along - w / 2 + ((i + 0.5) / nx) * w, 0.014, h / ny - 0.02, w / nx - 0.02);
   for (let i = 0; i <= nx; i++) f.box(frame, 0.012, y, along - w / 2 + (i / nx) * w, 0.024, h, 0.014);
@@ -111,7 +111,7 @@ function curtainWall(f: Face, y: number, along: number, w: number, h: number, nx
 }
 
 /** Street or yard lamp. */
-function lamp(k: TownKit, x: number, z: number, h = 0.7, era = 5): void {
+export function lamp(k: TownKit, x: number, z: number, h = 0.7, era = 5): void {
   k.cyl(era < 6 ? 'black' : 'steelwork', x, 0, z, 0.01, 0.018, h, 7);
   if (era < 6) {
     k.cyl('paneLit', x, h, z, 0.035, 0.024, 0.07, 6);
@@ -352,43 +352,6 @@ function industrial(k: TownKit, kind: string, v: number): boolean {
       }
       return true;
     }
-    case 'airfield': {
-      // Aerodrome: a mown field with a cinder runway, timber hangars, a watch hut and a windsock.
-      k.box('earth', 0, 0, 0, 2.9, 0.012, 2.9);
-      k.box('gravel', 0, 0.006, 0.82, 2.9, 0.012, 0.92);
-      for (const z of [0.34, 1.3]) for (let i = 0; i < 9; i++) k.box('white', -1.32 + i * 0.33, 0.012, z, 0.12, 0.012, 0.05);
-      for (const [i, x] of [-0.86, 0.12].entries()) k.within(x, 0, -0.72, PI / 2, () => {
-        const [l, w, h] = [1.16, 0.88, 0.5];
-        k.box(i ? 'plank' : 'sheetGreen', 0.02, 0, 0, l - 0.04, h, w);
-        vault(k, 'sheet', 0, h - 0.04, 0, l + 0.06, w + 0.08, 0.3);
-        for (let r = 0; r <= 4; r++) vault(k, 'steelwork', -l / 2 + (r / 4) * l, h - 0.03, 0, 0.025, w + 0.1, 0.31);
-        vaultEnd(k, i ? 'plank' : 'sheetGreen', -l / 2 + 0.02, h - 0.04, 0, w, 0.28, 0.03);
-        // The mouth of the hangar, doors folded back.
-        const o = new Face(k, -l / 2 + 0.01, 0, PI);
-        o.box('black', 0.005, 0, 0, 0.02, h - 0.02, w - 0.2);
-        for (const e of [-1, 1]) for (let d = 0; d < 2; d++) o.box('plankGrey', 0.02 + d * 0.02, 0, e * (0.3 + d * 0.09), 0.018, h - 0.03, 0.12);
-        o.box('cloth', 0.03, h - 0.01, 0, 0.02, 0.08, w - 0.06);
-      });
-      // Watch hut on stilts.
-      k.within(1.02, 0, -0.78, 0, () => {
-        k.box('brick', 0, 0, 0, 0.6, 0.4, 0.66);
-        for (const f of [new Face(k, 0, 0.33, FRONT), new Face(k, 0.3, 0, 0)]) for (const a of [-0.16, 0.16]) casement(f, 0.14, a, 0.12, 0.16);
-        for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('beam', a * 0.19, 0.4, b * 0.19, 0.04, 0.42, 0.04);
-        k.box('plank', 0, 0.8, 0, 0.56, 0.03, 0.56);
-        k.box('plank', 0, 0.83, 0, 0.42, 0.12, 0.42);
-        k.box('pane', 0, 0.95, 0, 0.41, 0.14, 0.41);
-        for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('white', a * 0.2, 0.95, b * 0.2, 0.03, 0.14, 0.03);
-        k.cone('sheetRust', 0, 1.09, 0, 0.36, 0.16, 4, PI / 4);
-        flag(k, 0, 1.24, 0, 0.4, 0.3);
-      });
-      // Windsock, fuel drums and crates by the hangars.
-      k.cyl('white', 1.34, 0, 0.14, 0.01, 0.014, 0.6, 6);
-      k.tube('cloth', 1.34, 0.57, 0.14, 0.26, 0.045, 0.02, -0.12, -0.4);
-      for (let i = 0; i < 5; i++) k.cyl(i % 2 ? 'boxRed' : 'olive', -0.36 + (i % 3) * 0.1, 0.01, 0.06 + (i > 2 ? 0.1 : 0), 0.045, 0.045, 0.13, 12);
-      crate(k, 0.72, 0.08, 0.17, 0.3);
-      crate(k, 0.92, 0.12, 0.14, -0.2);
-      return true;
-    }
     case 'factory': {
       // Motor works: north-light sheds, engine house, twin stacks and a boiler.
       k.box('concreteDark', 0, 0, 0, 2.86, 0.035, 2.86);
@@ -418,13 +381,8 @@ function industrial(k: TownKit, kind: string, v: number): boolean {
       for (const z of [-0.58, -0.25, 0.14]) k.tube('black', -1.24, 0.24, z, 0.03, 0.178, 0.178, 0, -PI / 2);
       k.tube('steelwork', -1.24, 0.4, -0.3, 0.55, 0.035, 0.035, PI / 2 - 0.01);
       k.tube('steelwork', -1.24, 0.92, -0.3, 0.36, 0.035, 0.035);
-      // A chassis and engine crates in the yard.
-      k.within(0.12, 0.035, 1.18, 0, () => {
-        k.box('black', 0, 0.08, 0, 0.62, 0.035, 0.16);
-        k.box('boxRed', 0.18, 0.11, 0, 0.22, 0.11, 0.15);
-        k.box('steelwork', 0.3, 0.1, 0, 0.02, 0.13, 0.16);
-        for (const a of [-0.2, 0.2]) for (const b of [-1, 1]) k.add(new TorusGeometry(0.058, 0.02, 7, 16), 'black', new Vector3(a, 0.078, b * 0.115));
-      });
+      // A new landship on show and engine crates in the yard: vehicles are made here, not guns.
+      k.within(0.22, 0, 1.19, 0, () => parkedTank(k, 0, 0, 0), 1.5);
       crate(k, -0.72, 1.18, 0.2, 0.2, 0.035);
       crate(k, -0.46, 1.24, 0.16, 0.7, 0.035);
       drums(k, 0.86, 1.14, 3);
@@ -767,54 +725,6 @@ function modern(k: TownKit, kind: string, v: number): boolean {
       flag(k, 1.28, 0.03, 0.42, 1.4, 0.42);
       return true;
     }
-    case 'airfield': {
-      // Airstrip: a marked runway, arched hangar and control tower.
-      k.box('concrete', 0, 0, 0, 2.94, 0.025, 2.94);
-      k.box('tarmac', 0, 0.01, 0.78, 2.94, 0.024, 1.02);
-      for (let i = 0; i < 8; i++) k.box('white', -1.26 + i * 0.36, 0.03, 0.78, 0.2, 0.006, 0.03);
-      for (const z of [0.33, 1.23]) k.box('white', 0, 0.03, z, 2.86, 0.006, 0.02);
-      for (const s of [-1, 1]) for (let i = 0; i < 5; i++) k.box('white', s * 1.3, 0.031, 0.48 + i * 0.15, 0.22, 0.006, 0.06);
-      for (let i = 0; i < 9; i++) for (const z of [0.25, 1.31]) k.ball(z > 1 ? 'paneLit' : 'hazard', -1.36 + i * 0.34, 0.04, z, 0.014);
-      k.within(-0.5, 0.02, -0.62, PI / 2, () => {
-        const [l, w, h] = [1.3, 1.5, 0.78];
-        vault(k, 'sheet', 0, 0, 0, l, w, h);
-        for (let i = 0; i <= 5; i++) vault(k, 'steelwork', -l / 2 + 0.02 + (i / 5) * (l - 0.04), 0, 0, 0.03, w + 0.04, h + 0.02);
-        vaultEnd(k, 'sheet', l / 2 - 0.1, 0, 0, w - 0.05, h - 0.02, 0.03);
-        vaultEnd(k, 'black', -l / 2 + 0.1, 0, 0, w - 0.06, h - 0.03, 0.03);
-        // Sliding doors partly open.
-        const o = new Face(k, -l / 2 + 0.06, 0, PI);
-        for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
-          const u = s * (0.34 + i * 0.2);
-          o.box('sheetTan', 0.02 + i * 0.02, 0, u, 0.02, h * Math.sqrt(1 - (u / 0.75) ** 2) - 0.06, 0.2);
-        }
-        o.box('cloth', 0.05, h * 0.8, 0, 0.02, 0.07, 0.66);
-      });
-      // Control tower.
-      k.within(0.94, 0.02, -0.8, 0, () => {
-        k.box('render', 0, 0, 0, 0.8, 0.42, 0.9);
-        curtainWall(new Face(k, 0, 0.45, FRONT), 0.14, 0, 0.62, 0.18, 5, 1);
-        curtainWall(new Face(k, 0.4, 0, 0), 0.14, 0, 0.72, 0.18, 6, 1);
-        flatRoof(k, 'render', 0, 0.42, 0, 0.8, 0.9);
-        k.box('render', -0.05, 0.42, -0.12, 0.36, 0.86, 0.36);
-        k.box('cloth', -0.05, 0.98, -0.12, 0.37, 0.12, 0.37);
-        k.cyl('concrete', -0.05, 1.28, -0.12, 0.36, 0.28, 0.06, 8, PI / 8);
-        k.cyl('curtain', -0.05, 1.34, -0.12, 0.38, 0.32, 0.22, 8, PI / 8);
-        for (let i = 0; i < 8; i++) new Face(k, -0.05, -0.12, (i / 8) * TAU + PI / 8).box('white', 0.35, 1.34, 0, 0.04, 0.22, 0.02);
-        k.cyl('concrete', -0.05, 1.56, -0.12, 0.36, 0.41, 0.05, 8, PI / 8);
-        dish(k, -0.12, 1.6, -0.18, 0.12, 0.5);
-        mast(k, 0.08, 1.6, -0.04, 0.5, 0.05);
-      });
-      // Windsock, fuel truck.
-      k.cyl('white', 1.34, 0, 0.12, 0.01, 0.014, 0.6, 6);
-      k.tube('cloth', 1.34, 0.57, 0.12, 0.26, 0.045, 0.02, -0.12, -0.4);
-      k.within(0.42, 0.025, 0.04, 0, () => {
-        k.box('white', 0.17, 0.04, 0, 0.12, 0.13, 0.14);
-        k.box('curtain', 0.225, 0.11, 0, 0.02, 0.05, 0.12);
-        k.tube('yellow', -0.2, 0.12, 0, 0.3, 0.07, 0.07);
-        for (const a of [-0.13, 0, 0.17]) for (const b of [-1, 1]) k.add(new CylinderGeometry(0.035, 0.035, 0.02, 12).rotateX(PI / 2), 'black', new Vector3(a, 0.035, b * 0.065));
-      });
-      return true;
-    }
     case 'satstation': {
       // Satellite station: the great dish on its concrete drum, a control block, a radome and a drone pad.
       k.box('concrete', 0, 0, 0, 2.94, 0.03, 2.94);
@@ -905,7 +815,7 @@ function modern(k: TownKit, kind: string, v: number): boolean {
 // ==== Nuclear Era ===============================================================================
 
 /** A lit seam in the owner's colour round a cylinder. */
-function ring(k: TownKit, x: number, y: number, z: number, r: number, t = 0.014): void {
+export function ring(k: TownKit, x: number, y: number, z: number, r: number, t = 0.014): void {
   k.add(new TorusGeometry(r, t, 6, 40).rotateX(PI / 2), 'glow', new Vector3(x, y, z));
 }
 
@@ -925,7 +835,7 @@ function pod(k: TownKit, x: number, z: number, r: number, wall: number, glass: b
 }
 
 /** Slab-sided ceramic block, chamfered along the top, with a lit seam. */
-function block(k: TownKit, x: number, y: number, z: number, l: number, h: number, w: number, ch = 0.12): void {
+export function block(k: TownKit, x: number, y: number, z: number, l: number, h: number, w: number, ch = 0.12): void {
   const s = new Shape([new Vector2(-w / 2, 0), new Vector2(w / 2, 0), new Vector2(w / 2, h - ch), new Vector2(w / 2 - ch, h), new Vector2(-w / 2 + ch, h), new Vector2(-w / 2, h - ch)]);
   const g = flat(s, l);
   g.translate(0, 0, -l / 2).rotateY(PI / 2);
@@ -935,7 +845,7 @@ function block(k: TownKit, x: number, y: number, z: number, l: number, h: number
 }
 
 /** Energy mast: tapering spire with floating rings. */
-function spireMast(k: TownKit, x: number, y: number, z: number, h: number, r: number): void {
+export function spireMast(k: TownKit, x: number, y: number, z: number, h: number, r: number): void {
   k.cyl('ceramic', x, y, z, r * 0.24, r, h, 14);
   for (const v of [0.35, 0.55, 0.75]) {
     ring(k, x, y + h * v, z, r * (1.7 - v), 0.012);
@@ -1104,45 +1014,6 @@ function nuclear(k: TownKit, kind: string, v: number): boolean {
       k.cyl('ceramic', -1.16, 0.05, 0.5, 0.14, 0.14, 0.5, 18);
       ring(k, -1.16, 0.4, 0.5, 0.143, 0.01);
       flag(k, -1.22, 0.05, 1.22, 1.3, 0.4);
-      return true;
-    }
-    case 'airfield': {
-      // Sky port: a floating pad on pylons with landing lights, control spire and lift.
-      k.cyl('ceramicDark', 0, 0, 0, 1.36, 1.42, 0.06, 8, PI / 8);
-      k.cyl('ceramic', 0, 0.05, 0.12, 0.42, 0.62, 0.34, 24);
-      for (let i = 0; i < 8; i++) {
-        const p = new Face(k, 0, 0.12, (i / 8) * TAU + 0.2);
-        const a = p.point(0.5, 0);
-        const b = (i / 8) * TAU + 0.2;
-        k.tube('ceramicDark', a.x, 0.06, a.z, 0.68, 0.045, 0.03, 0.55, b);
-      }
-      k.cyl('ceramic', 0, 0.38, 0.12, 1.18, 1.0, 0.1, 40);
-      k.cyl('tarmac', 0, 0.475, 0.12, 1.1, 1.1, 0.014, 40);
-      ring(k, 0, 0.47, 0.12, 1.17, 0.02);
-      ring(k, 0, 0.487, 0.12, 0.62, 0.01);
-      k.add(new TorusGeometry(0.86, 0.012, 4, 44).rotateX(PI / 2), 'white', new Vector3(0, 0.486, 0.12));
-      for (let i = 0; i < 4; i++) {
-        const p = new Face(k, 0, 0.12, (i / 4) * TAU + PI / 4);
-        p.box('white', 0.42, 0.486, 0, 0.3, 0.006, 0.05);
-        p.box('yellow', 0.98, 0.486, 0, 0.14, 0.006, 0.12);
-      }
-      for (let i = 0; i < 12; i++) {
-        const p = new Face(k, 0, 0.12, (i / 12) * TAU).point(1.12, 0);
-        k.ball('paneLit', p.x, 0.5, p.z, 0.02);
-      }
-      k.within(-0.92, 0.05, -0.98, 0, () => {
-        k.cyl('ceramic', 0, 0, 0, 0.17, 0.27, 1.3, 20);
-        k.cyl('ceramicDark', 0, 1.24, 0, 0.36, 0.2, 0.08, 24);
-        k.cyl('curtain', 0, 1.32, 0, 0.38, 0.35, 0.18, 24);
-        k.cyl('ceramic', 0, 1.5, 0, 0.26, 0.4, 0.09, 24);
-        ring(k, 0, 1.51, 0, 0.4, 0.013);
-        spireMast(k, 0, 1.58, 0, 0.5, 0.06);
-      });
-      k.within(1.02, 0.05, -0.98, 0, () => {
-        block(k, 0, 0, 0, 0.62, 0.52, 0.62);
-        dish(k, 0, 0.52, 0, 0.2, 0.6, 'ceramic');
-      });
-      flag(k, -1.18, 0.05, 1.16, 1.1, 0.4);
       return true;
     }
     case 'silo': {

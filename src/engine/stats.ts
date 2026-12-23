@@ -1,5 +1,5 @@
 import { Terrain, idx, inBounds } from './map';
-import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
+import { KINDS, damageOf, kindDef, maxHpOf, reachOf, type EntityKind } from '../entities/types';
 import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
 import { decreeMul } from '../entities/decrees';
 import { studyAdd, studyMul } from '../entities/studies';
@@ -9,16 +9,13 @@ import { underwater } from './depth';
 import type { EntityId, GameState, Player } from './state';
 
 /**
- * Effective stats of an entity: base kind and faction, the era of its unit
- * line, researched upgrades and veterancy rank. Everything that needs a unit's
+ * Effective stats of an entity: base kind and faction, its owner's era, researched upgrades and veterancy rank. Everything that needs a unit's
  * max HP, damage, range or armour goes through here.
  */
 
-/** The era a unit is equipped for: its line's refit era (never above the player's era). */
-export function unitEra(pl: Pick<Player, 'era' | 'lineEra'>, kind: EntityKind): number {
-  const line = lineOf(kind);
-  if (!line) return pl.era;
-  return Math.min(pl.era, Math.max(line.minEra, pl.lineEra?.[line.id] ?? 0));
+/** The era a unit is equipped for: every unit is re-equipped the moment its owner advances (systems/advance.ts). */
+export function unitEra(pl: Pick<Player, 'era'>, _kind: EntityKind): number {
+  return pl.era;
 }
 
 /** Researched level of a stat for a line (0..3). */
@@ -55,11 +52,17 @@ export function dugGun(s: GameState, id: EntityId): boolean {
   return dugIn(s, id) && gunsWhenDug(s.c.kind[id], unitEra(owner(s, id), s.c.kind[id]));
 }
 
+/** Basic reach of an entity in tiles, with the weapon of its owner's era. Under 2 it strikes by hand. */
+export function baseReach(s: GameState, id: EntityId): number {
+  const pl = owner(s, id);
+  return reachOf(kindDef(s.c.kind[id], pl.faction), pl.era);
+}
+
 /** What digging in changes for this soldier's weapon, if it is dug in. */
 function dugBonus(s: GameState, id: EntityId): { range: number; damage: number } | null {
   if (!dugIn(s, id)) return null;
   if (dugGun(s, id)) return DIG.gun;
-  return (kindDef(s.c.kind[id], owner(s, id).faction).attack?.range ?? 0) >= 2 ? DIG.missile : DIG.hand;
+  return baseReach(s, id) >= 2 ? DIG.missile : DIG.hand;
 }
 
 export function maxHpFor(s: GameState, id: EntityId): number {
@@ -84,7 +87,7 @@ export function damageFor(s: GameState, id: EntityId): number {
 export function rangeFor(s: GameState, id: EntityId): number {
   const pl = owner(s, id);
   const kind = s.c.kind[id];
-  const base = (kindDef(kind, pl.faction).attack?.range ?? 0) + (kind === 'flak' || kind === 'flaktrack' ? studyAdd(pl, 'radar') : 0);
+  const base = baseReach(s, id) + (kind === 'flak' || kind === 'flaktrack' ? studyAdd(pl, 'radar') : 0);
   if (dugGun(s, id)) return DIG.gun.range;
   const dug = dugBonus(s, id)?.range ?? 0;
   return base >= 2 ? base + dug + techBonus(pl, s.c.kind[id], 'range') + DEFENCE_LEVELS[levelOf(s, id) - 1].range : base + dug;
@@ -136,9 +139,13 @@ export function speedFor(s: GameState, id: EntityId): number {
 
 /** Ticks between attacks (rank and rapid fire). */
 export function cooldownTicks(s: GameState, id: EntityId): number {
-  const base = (kindDef(s.c.kind[id], owner(s, id).faction).attack?.cooldown ?? 1) * 20;
+  const def = kindDef(s.c.kind[id], owner(s, id).faction);
+  const gun = dugGun(s, id);
+  // A machine gun's rate counts from the blow of the weapon it replaces, not from the slower rifle.
+  const rifle = def.firearm && !gun && owner(s, id).era >= def.firearm.era ? def.firearm.cooldown : undefined;
+  const base = (rifle ?? def.attack?.cooldown ?? 1) * 20;
   if (KINDS[s.c.kind[id]].isBuilding) return Math.round(base);
-  return Math.max(1, Math.round((base / (1 + RANKS[rankOf(s, id)].rate)) * (moveActive(s, id, 'rapidFire') ? 0.5 : 1) / (dugGun(s, id) ? DIG.gun.rate : 1)));
+  return Math.max(1, Math.round((base / (1 + RANKS[rankOf(s, id)].rate)) * (moveActive(s, id, 'rapidFire') ? 0.5 : 1) / (gun ? DIG.gun.rate : 1)));
 }
 
 /**
@@ -155,10 +162,22 @@ export function keepHealthRatio(s: GameState, ids: EntityId[], change: () => voi
   });
 }
 
+/** Turn a player's towers of a retired kind into what they are in this era (`KindDef.becomes`); level, garrison, queue and share of health stay. */
+export function renewTowers(s: GameState, player: number): void {
+  const era = s.players[player].era;
+  const old = s.entities.filter((id) => {
+    const next = KINDS[s.c.kind[id]].becomes;
+    return s.c.owner[id] === player && next?.retired && era >= next.era;
+  });
+  keepHealthRatio(s, old, () => {
+    for (const id of old) s.c.kind[id] = KINDS[s.c.kind[id]].becomes!.kind;
+  });
+}
+
 /**
  * Visual upgrade state for the renderer (read-only): `rank` is the veterancy
  * rank 0..3, `gear` the highest stat-upgrade level researched for the unit's
- * line 0..3, and `era` the line's refit era. Rebuild a model when any changes.
+ * line 0..3, and `era` the one it is equipped for. Rebuild a model when any changes.
  */
 export function unitLook(s: GameState, id: EntityId): { rank: number; gear: number; era: number } {
   const kind = s.c.kind[id];
