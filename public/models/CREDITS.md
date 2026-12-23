@@ -30,8 +30,8 @@ from, or made to look like, another game.
 Licence texts: `licenses/`. The pack files were converted to self-contained `.glb` with
 textures capped at 512 px by `tools/assets/stage.sh`, which also lists each source file.
 Poly Haven models were simplified and resized to 512 px with gltf-transform.
-Trees, grass and wheat are built in code (`src/render3d/trees.ts`) and textured with the
-ambientCG leaf and bark sets below. Weapons, tools, hats and
+Trees, grass and berry bushes are built in code (`src/render3d/trees.ts`) and textured with the
+ambientCG leaf and bark sets below; fields (`fields.ts`) and mines (`minerals.ts`) are also built in code. Weapons, tools, hats and
 helmets are procedural (`props.ts`, `folk.ts`).
 
 ## Ground textures (`public/textures`)

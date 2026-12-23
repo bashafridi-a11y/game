@@ -1,3 +1,4 @@
+import { youngField } from './fields';
 import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
@@ -411,6 +412,13 @@ export interface ModelBuilding {
 }
 
 export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number): ModelBuilding | null {
+  if (kind === 'farm') {
+    // Ploughed at once, then the crop comes up as the work goes on.
+    const { bed, shoots } = youngField(size);
+    const root = new Group();
+    root.add(bed, shoots);
+    return { root, model: shoots, scaffold: null, height: 0.3 };
+  }
   const spec = buildingSpec(kind, era, team, variant);
   const model = assets.fitted(spec.model, { footprint: size * spec.fill }, spec.yaw ?? 0);
   if (!model) return null;
@@ -437,7 +445,7 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
       rise.add(p);
     }
   }
-  const scaffold = kind === 'farm' ? null : assets.fitted('hex/scaffolding', { footprint: size * 0.95 });
+  const scaffold = assets.fitted('hex/scaffolding', { footprint: size * 0.95 });
   if (scaffold) {
     reskin(scaffold, 'building', 1, team, teamColor);
     scaffold.visible = false;

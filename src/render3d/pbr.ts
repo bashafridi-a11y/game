@@ -224,3 +224,104 @@ export function realSurface(m: Material, mode: SurfaceMode, set: SurfaceSet, tea
   surfaceCache.set(key, mat);
   return mat;
 }
+
+/** Lay a photo over a material from above, in world space, so neighbouring pieces join without a seam. */
+export function worldTextured(m: MeshStandardMaterial, tex: Texture, scale: number, key: string): void {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.tWorld = { value: tex };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_MAIN}`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\n${VERT_PARS}\nuniform sampler2D tWorld;`)
+      .replace(
+        '#include <map_fragment>',
+        `{
+  vec3 a = texture2D(tWorld, vWPos.xz * ${scale.toFixed(3)}).rgb;
+  vec3 b = texture2D(tWorld, vWPos.zx * ${(scale * 2.7).toFixed(3)} + 0.37).rgb;
+  diffuseColor.rgb *= a * 0.6 + b * 0.6;
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => key;
+}
+
+/**
+ * Rock seen from every side: a photo projected along the three axes, darker near the ground, with
+ * optional veins of gold (and the pale quartz it comes in) wandering through it.
+ */
+export function rockTextured(m: MeshStandardMaterial, tex: Texture, normal: Texture, scale: number, veins: boolean): void {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.tRock = { value: tex };
+    sh.uniforms.tRockN = { value: normal };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERT_PARS}\nvarying float vLift;`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\n${VERT_MAIN}
+#ifdef USE_INSTANCING
+  vWNrm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+#endif
+vLift = position.y;`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+${VERT_PARS}
+varying float vLift;
+uniform sampler2D tRock, tRockN;
+float gVein;
+float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float n3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `gVein = 0.0;
+{
+  vec3 n = normalize(vWNrm);
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  vec3 p = vWPos * ${scale.toFixed(3)};
+  vec3 c = texture2D(tRock, p.zy).rgb * w.x + texture2D(tRock, p.xz).rgb * w.y + texture2D(tRock, p.xy).rgb * w.z;
+  c = mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.35) * 1.5;
+  // Dust on the ledges, damp and shade at the foot.
+  c *= mix(0.86, 1.14, smoothstep(0.1, 0.8, n.y)) * mix(0.62, 1.0, smoothstep(0.0, 0.16, vLift));
+  diffuseColor.rgb *= c;
+${
+  veins
+    ? `  vec3 q = vWPos + (n3(vWPos * 5.0) - 0.5) * 0.22;
+  float ridge = 1.0 - abs(n3(q * vec3(4.6, 3.4, 4.6)) * 2.0 - 1.0);
+  float rich = smoothstep(0.3, 0.55, n3(vWPos * 2.3 + 7.0));
+  float quartz = smoothstep(0.86, 0.95, ridge) * rich;
+  gVein = smoothstep(0.93, 0.965, ridge + (n3(vWPos * 30.0) - 0.5) * 0.1) * rich;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.4, 1.25, 0.95), quartz * 0.7);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.58, 0.07), gVein);`
+    : ''
+}
+}`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.36, gVein);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.8, gVein);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.07, 0.045, 0.0) * gVein;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+{
+  vec3 n = normalize(vWNrm);
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  vec3 p = vWPos * ${scale.toFixed(3)};
+  vec2 tx = texture2D(tRockN, p.zy).xy * 2.0 - 1.0;
+  vec2 ty = texture2D(tRockN, p.xz).xy * 2.0 - 1.0;
+  vec2 tz = texture2D(tRockN, p.xy).xy * 2.0 - 1.0;
+  vec3 d = vec3(0.0, tx.y, tx.x) * w.x + vec3(ty.x, 0.0, ty.y) * w.y + vec3(tz.x, tz.y, 0.0) * w.z;
+  normal = normalize((viewMatrix * vec4(normalize(n + d * 0.7), 0.0)).xyz);
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => `rock${veins}`;
+}

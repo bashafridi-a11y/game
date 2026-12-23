@@ -960,6 +960,10 @@ export class Renderer3D {
    * hut to be placed or knight to appear does not freeze the picture while its materials compile.
    */
   private warmUp(s: GameState): void {
+    if (!this.warmed.has('fields')) {
+      this.warmed.add('fields');
+      this.warming.push(() => this.scatter?.warmFields());
+    }
     for (const p of s.players)
       for (const era of [p.era, p.era + 1]) {
         const key = `${p.faction}|${p.color}|${era}`;

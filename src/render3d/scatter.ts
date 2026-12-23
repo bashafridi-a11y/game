@@ -2,8 +2,6 @@ import {
   BufferGeometry,
   Box3,
   Color,
-  DodecahedronGeometry,
-  IcosahedronGeometry,
   DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedMesh,
@@ -15,15 +13,16 @@ import {
   Vector3,
   type Material,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
+import { RESOURCE_AMOUNT, ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { Assets } from './assets';
-import { BERRIES, DECOR, GOLD, GRASS, STONE, TREES_BROAD, TREES_PINE, WHEAT } from './catalog';
+import { BERRIES, DECOR, GOLD, GRASS, STONE, TREES_BROAD, TREES_PINE } from './catalog';
 
 const PALMS = ['proc/palm/0', 'proc/palm/1', 'proc/palm/2'];
 const CACTI = ['proc/cactus/0', 'proc/cactus/1'];
-import { broadleafTree, cactus, climateMaterials, grassClump, palmTree, pineTree, treeMaterials, vegetationMaterials } from './trees';
+import { CUTS, Edge, fieldMaterials, rowSpot, sheaf, soilTile, standing, stubbleRow, wheatRow } from './fields';
+import { goldOutcrop, mineralMaterials, stoneOutcrop } from './minerals';
+import { berryBush, broadleafTree, cactus, climateMaterials, grassClump, palmTree, pineTree, treeMaterials, vegetationMaterials } from './trees';
 import { Biome } from '../entities/maptypes';
 import { groundY } from './height';
 import { HEIGHT_PX } from './camera3d';
@@ -100,39 +99,20 @@ export function inView(v: ViewBox, x0: number, y0: number, size: number, rise: n
 }
 
 const UP = new Vector3(0, 1, 0);
-const GOLD_MAT = new MeshStandardMaterial({ color: '#d9a93a', metalness: 1, roughness: 0.32 });
-const BERRY_MAT = new MeshStandardMaterial({ color: '#8e1424', roughness: 0.35, metalness: 0 });
+const BERRY_MAT = new MeshStandardMaterial({ color: '#a00716', roughness: 0.45, metalness: 0, emissive: '#200003' });
 
-/** Random points on the upper surface of a normalised geometry, for nuggets and berries. */
-function surfacePoints(geo: BufferGeometry, n: number, seed: number, minY: number): Vector3[] {
-  const pos = geo.getAttribute('position');
-  const nrm = geo.getAttribute('normal');
-  const out: Vector3[] = [];
-  for (let k = 0; out.length < n && k < n * 40; k++) {
-    const i = Math.floor(hash2(k, seed, 77) * pos.count);
-    if (nrm && nrm.getY(i) < 0.05) continue;
-    if (pos.getY(i) < minY) continue;
-    out.push(new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
-  }
-  return out;
-}
-
-function scatterGems(points: Vector3[], gem: BufferGeometry, size: number, seed: number): BufferGeometry {
-  const list = points.map((p, k) => {
-    const g = gem.clone();
-    const s = size * (0.6 + hash2(k, seed, 3) * 0.8);
-    const axis = new Vector3(hash2(k, 1, seed), 1, hash2(k, 2, seed)).normalize();
-    g.applyMatrix4(new Matrix4().compose(p, new Quaternion().setFromAxisAngle(axis, hash2(k, 3, seed) * 6), new Vector3(s, s * 0.8, s)));
-    return g;
-  });
-  return mergeGeometries(list, false)!;
+/** How used up a tile looks: standing half rows for crops, thirds left for mines. */
+export function levelOf(r: number, amount: number): number {
+  if (r === ResourceKind.Crop) return standing(amount, RESOURCE_AMOUNT[ResourceKind.Crop]);
+  if (r === ResourceKind.Gold || r === ResourceKind.Stone) return Math.max(1, Math.min(3, Math.ceil((amount / RESOURCE_AMOUNT[r]) * 3)));
+  return 0;
 }
 
 export class Scatter {
   readonly root = new Object3D();
   private protos = new Map<string, Proto>();
   private snapshot: Uint8Array;
-  private cropLevel: Uint8Array;
+  private level: Uint8Array;
   private blocked = new Set<number>();
   private chunks: Chunk[] = [];
   private cols: number;
@@ -141,7 +121,7 @@ export class Scatter {
   constructor(private m: TileMap, private seed: number, private assets: Assets) {
     const n = m.width * m.height;
     this.snapshot = new Uint8Array(n).fill(255);
-    this.cropLevel = new Uint8Array(n);
+    this.level = new Uint8Array(n);
     this.cols = Math.ceil(m.width / CHUNK);
     for (let y0 = 0; y0 < m.height; y0 += CHUNK)
       for (let x0 = 0; x0 < m.width; x0 += CHUNK) {
@@ -214,46 +194,58 @@ export class Scatter {
         p = { parts: [{ geo: cactus(i + 1), mat: climateMaterials().cactus, shadow: true }] };
       } else if (kind === 'grass') {
         p = { parts: [{ geo: grassClump(i + 1, 3), mat: vegetationMaterials().grass, shadow: false }] };
+      } else if (kind === 'gold' || kind === 'stone') {
+        const o = kind === 'gold' ? goldOutcrop(i + 1) : stoneOutcrop(i + 1);
+        const mm = mineralMaterials();
+        p = { parts: [{ geo: o.body, mat: mm[kind], shadow: true }] };
+        if (o.nuggets) p.parts.push({ geo: o.nuggets, mat: mm.nugget, shadow: false });
+      } else if (kind === 'berry') {
+        const b = berryBush(i + 1);
+        p = { parts: [{ geo: b.leaves, mat: treeMaterials().leaves, shadow: true }, { geo: b.fruit, mat: BERRY_MAT, shadow: false }] };
       } else {
-        // Wheat: a dense patch of tall blades, greener while young.
-        const clumps: BufferGeometry[] = [];
-        for (let k = 0; k < 9; k++) {
-          const g = grassClump(i * 17 + k + 3, 2);
-          g.applyMatrix4(new Matrix4().makeTranslation(((k % 3) - 1) * 0.33, 0, (Math.floor(k / 3) - 1) * 0.33));
-          clumps.push(g);
-        }
-        p = { parts: [{ geo: mergeGeometries(clumps)!, mat: vegetationMaterials().wheat[i], shadow: true }] };
+        const fm = fieldMaterials();
+        const part: Part =
+          kind === 'soil' ? { geo: soilTile(i), mat: fm.soil, shadow: false }
+          : kind === 'wheat' ? { geo: wheatRow(i), mat: fm.wheat, shadow: true }
+          : kind === 'stubble' ? { geo: stubbleRow(i), mat: fm.stubble, shadow: false }
+          : { geo: sheaf(), mat: fm.wheat, shadow: true };
+        p = { parts: [part] };
       }
     } else {
       const src = this.loaded(base);
       if (!src) return null;
       p = { parts: [...src.parts] };
-      if (variant === 'gold') {
-        const pts = surfacePoints(src.parts[0].geo, 26, base.length, 0.12);
-        // Warm the host rock a little so mines read at a glance, then stud it with nuggets.
+      if (variant === 'grey' || variant === 'sand') {
+        // The scanned granite is dark, wet and orange: cool it to grey stone, or bleach it to desert sandstone.
+        const [keep, tone] = variant === 'grey' ? ['0.3', '0.95, 0.97, 1.0'] : ['0.25', '2.6, 2.05, 1.45'];
         p.parts = p.parts.map((q) => {
           const m = (q.mat as MeshStandardMaterial).clone();
-          m.color.multiply(new Color(1.12, 1.0, 0.8));
-          return { ...q, mat: m };
-        });
-        p.parts.push({ geo: scatterGems(pts, new DodecahedronGeometry(1, 0), 0.07, 5), mat: GOLD_MAT, shadow: true });
-      } else if (variant === 'grey') {
-        // Scanned desert granite reads orange; cool it to a temperate grey stone.
-        p.parts = p.parts.map((q) => {
-          const m = (q.mat as MeshStandardMaterial).clone();
+          m.metalness = 0;
+          m.metalnessMap = m.roughnessMap = null;
+          m.roughness = 0.95;
           m.onBeforeCompile = (sh) => {
-            sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, 0.3) * vec3(0.95, 0.97, 1.0); }');
+            sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\n{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, ${keep}) * vec3(${tone}); }`);
           };
-          m.customProgramCacheKey = () => 'greyrock';
+          m.customProgramCacheKey = () => `${variant}rock`;
           return { ...q, mat: m };
         });
-      } else if (variant === 'berry') {
-        const pts = surfacePoints(src.parts[0].geo, 40, base.length + 9, 0.35);
-        p.parts.push({ geo: scatterGems(pts, new IcosahedronGeometry(1, 1), 0.045, 9), mat: BERRY_MAT, shadow: false });
       }
     }
     this.protos.set(name, p);
     return p;
+  }
+
+  /** One of everything a new farm or a harvest adds, to prepare before it is first needed. */
+  warmFields(): Object3D {
+    const o = new Object3D();
+    for (const name of ['proc/soil/0', 'proc/wheat/0', 'proc/stubble/0', 'proc/sheaf/0'])
+      for (const part of this.proto(name)!.parts) {
+        const im = new InstancedMesh(part.geo, part.mat, 1);
+        im.setColorAt(0, new Color('#ffffff'));
+        im.receiveShadow = true;
+        o.add(im);
+      }
+    return o;
   }
 
   private treeKind(x: number, y: number): 'pine' | 'broad' | 'palm' | 'snowpine' | 'snowbroad' {
@@ -279,10 +271,10 @@ export class Scatter {
     const m = this.m;
     const n = m.width * m.height;
     for (let i = 0; i < n; i++) {
-      const lv = m.resource[i] === ResourceKind.Crop ? Math.min(3, Math.floor((m.amount[i] / 176) * 4)) : 0;
-      if (this.snapshot[i] !== m.resource[i] || this.cropLevel[i] !== lv) {
+      const lv = levelOf(m.resource[i], m.amount[i]);
+      if (this.snapshot[i] !== m.resource[i] || this.level[i] !== lv) {
         this.snapshot[i] = m.resource[i];
-        this.cropLevel[i] = lv;
+        this.level[i] = lv;
         this.touch(i % m.width, Math.floor(i / m.width));
       }
     }
@@ -391,11 +383,14 @@ export class Scatter {
           if (biome === Biome.Jungle && h1 > 0.4) place(TREES_BROAD[Math.floor(h2 * TREES_BROAD.length)], x + 0.2 + h2 * 0.6, y + 0.2 + h1 * 0.6, 1.2 + h3 * 0.5, h1 * 6.283, tint * 0.95);
           if (biome === Biome.Jungle) place('ph/fern_02', x + 0.5 - jx, y + 0.5 - jz, 0.3 + h2 * 0.15, h2 * 6.283, tint);
         } else if (r === ResourceKind.Gold) {
-          place(GOLD[Math.floor(h3 * GOLD.length)], x + 0.5, y + 0.5, 0.32 + h1 * 0.1, h2 * 6.283, 1, 1.6);
+          // Worked-out rock sinks a little with every load taken.
+          const s = 0.8 + 0.1 * this.level[i];
+          place(GOLD[Math.floor(h3 * GOLD.length)], x + 0.5, y + 0.5, s + h1 * 0.12, h2 * 6.283, tint);
         } else if (r === ResourceKind.Stone) {
-          place(STONE[Math.floor(h3 * STONE.length)], x + 0.5, y + 0.5, 0.36 + h1 * 0.12, h2 * 6.283, 1, 1.5);
+          const s = 0.8 + 0.1 * this.level[i];
+          place(STONE[Math.floor(h3 * STONE.length)], x + 0.5, y + 0.5, s + h1 * 0.12, h2 * 6.283, tint);
         } else if (r === ResourceKind.Berries) {
-          place(BERRIES[Math.floor(h3 * BERRIES.length)], x + 0.5 + jx * 0.5, y + 0.5 + jz * 0.5, 0.42 + h1 * 0.12, h2 * 6.283, tint, 1.3);
+          place(BERRIES[Math.floor(h3 * BERRIES.length)], x + 0.5 + jx * 0.4, y + 0.5 + jz * 0.4, 0.5 + h1 * 0.1, h2 * 6.283, tint, 1.05);
         } else if (r === ResourceKind.Fish) {
           // A shoal: tuna milling just under the surface, one breaking it.
           for (let k = 0; k < 4; k++) {
@@ -404,20 +399,28 @@ export class Scatter {
             place('real/fish-tuna', x + 0.5 + Math.cos(a) * d, y + 0.5 + Math.sin(a) * d, 0.09 + h1 * 0.03, a + 1.6, 1, 1, k === 0 ? -0.03 : -0.09 - h2 * 0.05);
           }
         } else if (r === ResourceKind.Crop) {
-          const lv = this.cropLevel[i];
-          for (let k = 0; k < 4; k++) {
-            const ox = (k % 2) * 0.5 + 0.25;
-            const oz = Math.floor(k / 2) * 0.5 + 0.25;
-            place(WHEAT[lv], x + ox, y + oz, 0.12 + lv * 0.06, hash2(x * 2 + k, y, 7) * 6.283, tint, 3.2 / (1 + lv * 0.5));
+          const open = (dx: number, dy: number) => x + dx < 0 || y + dy < 0 || x + dx >= m.width || y + dy >= m.height || m.resource[idx(m, x + dx, y + dy)] !== ResourceKind.Crop;
+          const edges = (open(-1, 0) ? Edge.West : 0) | (open(1, 0) ? Edge.East : 0) | (open(0, -1) ? Edge.North : 0) | (open(0, 1) ? Edge.South : 0);
+          place(`proc/soil/${edges}`, x + 0.5, y + 0.5, 1, 0, 1);
+          const left = this.level[i];
+          for (let k = 0; k < CUTS; k++) {
+            const [ox, oz] = rowSpot(k);
+            const v = Math.floor(hash2(x * 8 + k, y, 7) * 4);
+            const shade = 0.92 + hash2(x * 8 + k, y, 8) * 0.16;
+            if (k < left) place(`proc/wheat/${v}`, x + ox, y + oz, 0.36 + hash2(x, y * 8 + k, 9) * 0.05, 0, shade, 2.6);
+            else place(`proc/stubble/${v}`, x + ox, y + oz, 0.08, 0, shade, 12);
           }
+          // Cut rows are bound into sheaves and left standing to dry.
+          if (left <= CUTS - 3) place('proc/sheaf/0', x + 0.68, y + 0.82, 0.34, h1 * 6.283, tint);
+          if (left <= 2) place('proc/sheaf/0', x + 0.3, y + 0.58, 0.31, h2 * 6.283, tint);
         } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i) && (biome === Biome.Desert || biome === Biome.Snow)) {
           // Dry or frozen ground: no meadow, just the odd cactus, shrub, rock or dead trunk.
           const roll = hash2(x, y, 31);
           if (biome === Biome.Desert) {
             if (roll < 0.035) place(CACTI[Math.floor(h3 * CACTI.length)], x + 0.5 + jx, y + 0.5 + jz, 0.45 + h1 * 0.35, h2 * 6.283, tint);
-            else if (roll < 0.09) place('ph/shrub_04', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.18 + h3 * 0.1, h3 * 6.283, 0.75);
-            else if (roll < 0.13) place('ph/rock_07', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.1 + h3 * 0.1, h3 * 6.283, 1);
-            else if (roll < 0.15) place('ph/dead_tree_trunk', x + 0.5, y + 0.5, 0.18, h3 * 6.283, 0.9);
+            else if (roll < 0.09) place('ph/shrub_04', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.18 + h3 * 0.1, h3 * 6.283, 1.2);
+            else if (roll < 0.13) place('ph/rock_07#sand', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.1 + h3 * 0.1, h3 * 6.283, 1);
+            else if (roll < 0.133) place('ph/dead_tree_trunk', x + 0.5, y + 0.5, 0.11, h3 * 6.283, 0.9);
           } else if (roll < 0.06) place(roll < 0.03 ? 'ph/rock_moss_set_02' : 'ph/tree_stump_01', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.14 + h3 * 0.08, h3 * 6.283, 1.1);
         } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i)) {
           const forest = near(x, y, ResourceKind.Tree);
