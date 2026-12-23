@@ -95,8 +95,6 @@ export function shotSound(kind: EntityKind, era: number, range: number, heal: bo
   }
   if (kind === 'siege' || kind === 'siegeship' || kind === 'bombard') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'castle') return era <= 3 ? 'bow' : era >= 7 ? 'railgun' : era === 6 ? 'rocket' : 'cannon';
-  if (kind === 'repeater' && era >= 4 && era < 7) return 'mg';
-  if (kind === 'firetower') return era >= 7 ? 'railgun' : 'fire';
   if (kind === 'warship' || kind === 'destroyer') return era <= 3 ? 'bow' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'tank') return era >= 7 ? 'railgun' : 'tank_fire';
   if (kind === 'bomber') return null; // bombs are heard where they land

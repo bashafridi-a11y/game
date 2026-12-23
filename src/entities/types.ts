@@ -7,7 +7,7 @@ import type { ResearchItem } from './upgrades';
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
 export type EntityKind =
-  | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
+  | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'bombard' | 'castle' | 'dock'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'signature' | 'tank' | 'aircraft' | 'unique' | 'hero'
   | 'fisher' | 'warship' | 'siegeship' | 'transport' | 'submarine' | 'destroyer' | 'carrier' | 'missileship'
   | 'fighter' | 'bomber' | 'flaktrack' | 'flak'
@@ -88,8 +88,8 @@ export interface KindDef {
   maxOne?: boolean;
   /** Carries a gun from this era on: shoots this far, every `cooldown` seconds, instead of striking by hand. */
   firearm?: { era: number; range: number; cooldown: number };
-  /** When its owner reaches this era, units of this kind already on the field turn into another. */
-  becomes?: { era: number; kind: EntityKind };
+  /** When its owner reaches this era, those already standing turn into another kind. `retired`: from then on the old kind can no longer be made. */
+  becomes?: { era: number; kind: EntityKind; retired?: boolean };
   /** Counter class used by the bonus-damage table. */
   role?: UnitRole;
   /** Shots per attack at each level (see defences.ts), spread over different enemies in reach. */
@@ -166,15 +166,13 @@ export const KINDS: Record<EntityKind, KindDef> = {
   wall: { name: 'Wall', size: 1, maxHp: 700, isBuilding: true, popCap: 0, pop: 0, sight: 2, speed: 0, cost: { stone: 5, wood: 2 }, buildTime: 6, buildable: true, fortification: true },
   gate: { name: 'Gate', size: 1, maxHp: 900, isBuilding: true, popCap: 0, pop: 0, sight: 3, speed: 0, cost: { stone: 20, wood: 15 }, buildTime: 14, buildable: true, fortification: true },
   tower: { name: 'Tower', size: 2, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 9, speed: 0, cost: { wood: 50, stone: 125 }, buildTime: 40, buildable: true, trains: ['fortify'], attack: { damage: 5, range: 7, cooldown: 2 }, shots: [1, 1, 2], antiAir: true, garrison: 5, minEra: 1 },
-  // Tower types: many quick shots, one big blast far away, or a wash of fire up close.
-  repeater: { name: 'Repeater Tower', size: 2, maxHp: 1000, isBuilding: true, popCap: 0, pop: 0, sight: 8, speed: 0, cost: { wood: 100, stone: 125, gold: 40 }, buildTime: 45, buildable: true, trains: ['fortify'], attack: { damage: 2.5, range: 6, cooldown: 0.5 }, shots: [1, 1, 2], antiAir: true, bonus: { infantry: 1.2, air: 1.5, vehicle: 0.5, siege: 0.6 }, garrison: 5, minEra: 2 },
-  bombard: { name: 'Bombard Tower', size: 2, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 10, speed: 0, cost: { wood: 100, stone: 200, gold: 80 }, buildTime: 55, buildable: true, trains: ['fortify'], attack: { damage: 20, range: 9, cooldown: 4.5 }, splash: [1.2, 1.4, 1.8], minRange: 2.5, vsBuildings: 2, bonus: { siege: 1.6, vehicle: 1.6, naval: 1.6 }, garrison: 5, minEra: 3 },
-  firetower: { name: 'Fire Tower', size: 2, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 7, speed: 0, cost: { wood: 140, stone: 100, gold: 30 }, buildTime: 45, buildable: true, trains: ['fortify'], attack: { damage: 8, range: 3.5, cooldown: 1.2 }, splash: [1.2, 1.4, 1.7], bonus: { infantry: 1.25, cavalry: 1.25, vehicle: 0.6 }, garrison: 5, minEra: 2 },
+  // The heavy guard tower: throws stones, then shells, and becomes the rocket tower in the Modern Era.
+  bombard: { name: 'Stone Tower', size: 2, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 10, speed: 0, cost: { wood: 100, stone: 200, gold: 80 }, buildTime: 55, buildable: true, trains: ['fortify'], attack: { damage: 20, range: 9, cooldown: 4.5 }, splash: [1.2, 1.4, 1.8], minRange: 2.5, vsBuildings: 2, bonus: { siege: 1.6, vehicle: 1.6, naval: 1.6 }, garrison: 5, minEra: 3, becomes: { era: 6, kind: 'rockettower', retired: true } },
   // Air defence: blind to anything on the ground.
   flak: { name: 'Flak Battery', size: 2, maxHp: 1000, isBuilding: true, popCap: 0, pop: 0, sight: 11, speed: 0, cost: { wood: 120, stone: 100, gold: 70 }, buildTime: 40, buildable: true, trains: ['fortify'], attack: { damage: 12, range: 9, cooldown: 1.5 }, shots: [1, 1, 2], splash: [1.2, 1.4, 1.7], antiAir: true, airOnly: true, bonus: { air: 1.8 }, garrison: 5, garrisonFire: 0.2, minEra: 5 },
   // Launchers that track their targets by themselves: tubes full of small rockets, against aircraft and ground alike...
   rocketpost: { name: 'Rocket Post', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 9, speed: 0, cost: { wood: 100, stone: 80, gold: 90 }, buildTime: 35, buildable: true, trains: ['fortify'], attack: { damage: 3, range: 7.5, cooldown: 4.5 }, salvo: { rockets: [8, 10, 12], reach: 2.5, gap: 2 }, antiAir: true, vsBuildings: 0.6, bonus: { air: 1.5, vehicle: 0.8 }, minEra: 6 },
-  rockettower: { name: 'Rocket Tower', size: 2, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 10, speed: 0, cost: { wood: 100, stone: 180, gold: 130 }, buildTime: 50, buildable: true, trains: ['fortify'], attack: { damage: 3.4, range: 8.5, cooldown: 3.5 }, salvo: { rockets: [6, 9, 12], reach: 3, gap: 2 }, antiAir: true, vsBuildings: 0.6, bonus: { air: 1.5, vehicle: 0.8 }, garrison: 5, garrisonFire: 0.2, minEra: 6 },
+  rockettower: { name: 'Rocket Tower', size: 2, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 10, speed: 0, cost: { wood: 100, stone: 180, gold: 130 }, buildTime: 50, buildable: true, trains: ['fortify'], attack: { damage: 3.4, range: 8.5, cooldown: 3.5 }, salvo: { rockets: [6, 9, 12], reach: 3, gap: 2 }, antiAir: true, vsBuildings: 0.6, bonus: { air: 1.5, vehicle: 1.25 }, garrison: 5, garrisonFire: 0.2, minEra: 6 },
   // ...and one great missile that flies across half the map but is useless up close.
   missilesite: { name: 'Missile Site', size: 2, maxHp: 1000, isBuilding: true, popCap: 0, pop: 0, sight: 9, speed: 0, cost: { wood: 150, stone: 150, gold: 200 }, buildTime: 55, buildable: true, trains: ['fortify'], attack: { damage: 30, range: 13, cooldown: 9 }, missile: { speed: 9 }, splash: [1.4, 1.6, 2], minRange: 4, vsBuildings: 2, bonus: { siege: 1.4, vehicle: 1.4, naval: 1.6 }, minEra: 6 },
   castle: { name: 'Castle', size: 4, maxHp: 4200, isBuilding: true, popCap: 10, pop: 0, sight: 11, speed: 0, cost: { wood: 200, stone: 500, gold: 100 }, buildTime: 110, buildable: true, trains: ['unique', 'cavalry', 'siege', 'hero', 'fortify'], attack: { damage: 7, range: 8, cooldown: 1.6 }, shots: [4, 5, 6], antiAir: true, garrison: 15, garrisonFire: 0.15, minEra: 3 },
@@ -228,7 +226,8 @@ export function hasRally(kind: EntityKind): boolean {
 }
 
 export function unlocked(kind: EntityKind, era: number): boolean {
-  return era >= (KINDS[kind].minEra ?? 0);
+  const { minEra = 0, becomes } = KINDS[kind];
+  return era >= minEra && !(becomes?.retired && era >= becomes.era);
 }
 
 /** Military kinds (for AI and HUD grouping). */

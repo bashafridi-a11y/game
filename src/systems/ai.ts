@@ -3,7 +3,7 @@ import { ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { RESOURCE_NAME } from '../engine/resources';
 import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
-import { TOWER_KINDS, isStronghold } from '../entities/defences';
+import { isStronghold } from '../entities/defences';
 import { ERAS } from '../entities/eras';
 import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
@@ -479,11 +479,11 @@ function think(s: GameState, p: number): void {
   // --- Defences: towers on the approaches, then a wall with a gate across the enemy's road.
   const [ex, ey] = enemyDir(s, p, home);
   // (Flak batteries are the air wing's business, see aiAir.ts.)
-  const GROUND_TOWERS = TOWER_KINDS.filter((k) => !KINDS[k].airOnly && !KINDS[k].salvo && !KINDS[k].missile);
+  const GROUND_TOWERS: EntityKind[] = ['tower', unlocked('rockettower', pl.era) ? 'rockettower' : 'bombard'];
   const towers = mine(s, p).filter((id) => GROUND_TOWERS.includes(s.c.kind[id]));
   const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
   if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
-    // One of each type in turn; a plain tower while the next type is locked or too dear.
+    // The two types in turn; a plain tower while the next type is locked or too dear.
     const next = GROUND_TOWERS[towers.length % GROUND_TOWERS.length];
     const kind = unlocked(next, pl.era) && canAfford(res, costOf(next, pl.faction)) ? next : 'tower';
     // Each tower watches another side; when that side is full of town, the next one will do.
@@ -495,8 +495,8 @@ function think(s: GameState, p: number): void {
       if (build(kind, [home[0] + dx * 8, home[1] + dy * 8], 0, i ? 7 : 4)) break;
     }
   }
-  // The Modern Era's launchers come on top: rocket towers and posts by the road the enemy takes, a missile site behind.
-  const launchers = lv.research === 'none' ? [] : (['rockettower', 'rocketpost', 'missilesite'] as const);
+  // The Modern Era's launchers come on top: a rocket post by the road the enemy takes, a missile site behind.
+  const launchers = lv.research === 'none' ? [] : (['rocketpost', 'missilesite'] as const);
   const nextLauncher = launchers.find((k) => unlocked(k, pl.era) && !mine(s, p, k).length && !sites.some((id) => s.c.kind[id] === k));
   if (nextLauncher && workers.length >= 12 && towers.length >= 2 && !sites.some((id) => isStronghold(s.c.kind[id])) && canAfford(res, costOf(nextLauncher, pl.faction))) {
     const out = nextLauncher === 'missilesite' ? -5 : 7;

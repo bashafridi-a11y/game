@@ -61,7 +61,7 @@ function announce(s: GameState, player: number, was: number, had: Set<EntityKind
     return now === before ? [] : [`${before} → ${now}`];
   });
   const troops = changes(['melee', 'ranged', 'cavalry', 'siege', 'signature']);
-  const buildings = changes(['barracks', 'stable', 'workshop']);
+  const buildings = changes(['barracks', 'stable', 'workshop', 'bombard']);
   if (troops.length) say(s, -1, player, `Your troops are re-equipped: ${troops.join(', ')}.`);
   if (buildings.length) say(s, -1, player, `Your buildings are converted: ${buildings.join(', ')}.`);
 }

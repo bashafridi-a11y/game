@@ -5,7 +5,7 @@ import { factionOf } from '../entities/factions';
 import { KINDS, unlocked, type EntityKind } from '../entities/types';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState } from '../engine/state';
-import { maxHpFor } from '../engine/stats';
+import { maxHpFor, renewTowers } from '../engine/stats';
 import { findSpot } from './ai';
 import { applyCommand } from './commands';
 import { passableFn } from './movement';
@@ -106,6 +106,7 @@ function line(s: GameState, who: keyof typeof SPEAKERS, text: string): void {
 function setEra(s: GameState, p: number, era: number): void {
   const pl = s.players[p];
   pl.era = era;
+  renewTowers(s, p);
   for (const id of own(s, p)) s.c.health[id] = maxHpFor(s, id);
 }
 

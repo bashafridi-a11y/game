@@ -808,7 +808,6 @@ export class Renderer3D {
         }
         // The big dish follows its satellite across the sky.
         if (e.mb?.dish && cons === undefined) e.mb.dish.rotation.y = Math.sin(t * 0.22 + id) * 0.55;
-        if (e.mb?.flame !== undefined && cons === undefined && Math.random() < dt * 14) this.fx3.emit(era >= 7 ? 'plasma' : 'fire', cx, by + e.mb.flame, cz, 1, 1.4);
         const top = e.height * k + by;
         if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') {
           // Burning: flames licking over the roof, a column of black smoke, a flickering glow.

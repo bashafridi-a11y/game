@@ -58,8 +58,8 @@ describe('aircraft, guns and vehicles', () => {
   }
 
   it('arms every tower at every level', () => {
-    for (const [kind, first] of [['flak', 5], ['bombard', 3], ['castle', 3], ['salvo', 6], ['missile', 6]] as const) {
-      for (let era = first; era < 8; era++) for (let level = 1; level <= 3; level++) {
+    for (const [kind, first, last] of [['flak', 5, 7], ['bombard', 3, 5], ['castle', 3, 7], ['salvo', 6, 7], ['missile', 6, 7]] as const) {
+      for (let era = first; era <= last; era++) for (let level = 1; level <= 3; level++) {
         const gun = towerGun(kind, era, level, '#3f6fb0');
         if (gun) expect(sound((gun as unknown as { root?: Object3D }).root ?? (gun as unknown as Object3D)), `${kind} ${era}`).toBeGreaterThan(100);
       }

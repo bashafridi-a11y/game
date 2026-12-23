@@ -72,12 +72,10 @@ const SHIP_BLURB: Partial<Record<EntityKind, string>> = {
 const MILITARY_SLOT = 11;
 /** The Defences page of the worker's build menu. Walls and gates keep their keys on the main page too. */
 const DEFENCES: [EntityKind, number, string][] = [
-  ['tower', 7, 'all-round: good reach, sees far, hits aircraft'],
-  ['repeater', 0, 'a stream of quick shots: cuts down foot soldiers and aircraft; weak against vehicles and siege'],
-  ['bombard', 1, 'one heavy blast, longest reach: smashes groups, siege, vehicles and ships; cannot hit aircraft or anything right beside it'],
-  ['firetower', 2, 'a wash of fire up close: burns whole groups of foot soldiers and riders; short reach'],
+  ['tower', 7, 'arrows, and bullets in later eras: steady fire at anyone in reach, sees far, hits aircraft; shelters 5'],
+  ['bombard', 1, 'throws stones, and shells in later eras: one heavy blast with a long reach, smashes groups, siege, vehicles and ships; cannot hit aircraft or anything right beside it'],
   ['flak', 4, 'shoots only at aircraft: long reach, bursts that hurt whole formations; research radar here for more reach'],
-  ['rockettower', 6, 'turns by itself to follow aircraft and ground troops, each salvo spread over several of them; shelters 5'],
+  ['rockettower', 1, 'takes over from the stone and shell towers: turns by itself to follow aircraft and ground troops, each salvo spread over several of them; shelters 5'],
   ['rocketpost', 5, 'a launcher on the ground: the same self-guided salvos as the rocket tower, cheaper but lower and weaker'],
   ['missilesite', 10, 'one heavy missile with the longest reach of all, at anything on the ground your side can see; useless up close and against aircraft'],
   ['castle', 3, 'the strongest building: a volley at several enemies at once, shelters 15, houses 10, trains elite troops'],

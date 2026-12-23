@@ -9,7 +9,7 @@ import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
 import { MEND_RANGE } from '../systems/flight';
 import { COVER, COVER_BY_ERA, DIG } from '../entities/digin';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
-import { ADVANCE_TIME, COUNTERS, KINDS, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { ADVANCE_TIME, COUNTERS, KINDS, unlocked, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, STATS, TECH_LEVELS, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
 import { MAX_QUEUE } from '../systems/production';
@@ -54,7 +54,7 @@ const num = (x: number) => (Math.round(x * 10) / 10).toString();
 /** Every name a kind takes across the eras, in order, e.g. "Clubman → Spearman → …". */
 export function eraNames(kind: EntityKind): string {
   const names: string[] = [];
-  for (let e = KINDS[kind].minEra ?? 0; e < ERAS.length; e++) {
+  for (let e = KINDS[kind].minEra ?? 0; e < ERAS.length && unlocked(kind, e); e++) {
     const n = eraName(kind, e, KINDS[kind].name);
     if (names[names.length - 1] !== n) names.push(n);
   }
@@ -137,12 +137,10 @@ function buildingsTable(): Block {
 /** The tower types and the castle side by side. */
 function defencesTable(): Block {
   const best: Record<string, string> = {
-    tower: 'all-round; hits aircraft',
-    repeater: 'foot soldiers, aircraft; weak against vehicles and siege',
-    bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
-    firetower: 'crowds of foot soldiers and riders up close',
+    tower: 'arrows, later bullets: soldiers and aircraft',
+    bombard: 'stones, later shells: groups, siege, vehicles, ships; no aircraft, nothing right beside it',
     flak: 'aircraft only: long reach, bursts hurt whole formations',
-    rockettower: 'aircraft and crowds: follows its targets by itself, spreads its rockets over several',
+    rockettower: 'takes over from the stone and shell towers. Aircraft, vehicles and crowds: follows its targets by itself, spreads its rockets over several',
     rocketpost: 'the same salvos from the ground, for less',
     missilesite: 'buildings, siege and vehicles far away; no aircraft, nothing close',
     castle: 'everything: fires at several enemies at once',
@@ -392,13 +390,13 @@ export function manualPages(): Page[] {
         { p: 'Each trade and each arm has its own building, and that building researches better ways to do its job. Military buildings are on the Military page of the worker\'s menu, towers and walls on the Defences page.' },
         buildingsTable(),
         { h: 'Towers and castles' },
-        { p: 'With workers selected, open Defences to see every tower type. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A badge at its foot counts them.' },
+        { p: 'With workers selected, open Defences. Guard towers come in two types: one shoots arrows and later bullets, the other throws stones, later shells, and turns into a rocket tower in the Modern Era by itself. Flak batteries are for aircraft only. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A badge at its foot counts them.' },
         defencesTable(),
         { p: `Select a tower or castle and press ${k('upgrades')} to raise it a level; select several to raise them together. Each building pays its own way and keeps shooting while the work goes on.` },
         {
           list: [
             ...DEFENCE_LEVELS.slice(1).map((l, i) => `Level ${l.name}: ${levelBonus(i + 2)}. Opens ${i ? 'two eras' : 'one era'} after the building itself.`),
-            'Higher levels of the Fire and Bombard towers also blast a wider area. At level III the arrow and repeater towers fire two shots at once, and a castle fires six.',
+            'Higher levels of the stone and shell towers also blast a wider area. At level III the arrow tower fires two shots at once, and a castle fires six.',
           ],
         },
         { p: `Each building can queue up to ${MAX_QUEUE} items. Units wait if you are out of housing.` },

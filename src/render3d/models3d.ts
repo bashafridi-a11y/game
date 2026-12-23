@@ -478,7 +478,6 @@ export interface ModelBuilding {
   turret?: Object3D;
   /** A big dish that turns on its pedestal (satellite station). */
   dish?: Object3D;
-  flame?: number;
   /** Where chimneys and hearths smoke, in building space. */
   smoke?: Vector3[];
 }

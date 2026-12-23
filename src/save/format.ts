@@ -1,4 +1,5 @@
 import { createGame, deserialize, serialize, type GameState } from '../engine/state';
+import { renewTowers } from '../engine/stats';
 import { ERAS } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
 import { KINDS, eraScale } from '../entities/types';
@@ -175,12 +176,23 @@ export function normalizeState(s: GameState): GameState {
     if (!proto || typeof proto !== 'object') continue;
     for (const rec of Object.values(comps[comp] as Raw)) if (rec && typeof rec === 'object' && !Array.isArray(rec)) fillMissing(rec as Raw, proto as Raw);
   }
+  // Tower types that are gone: they stand on as guard towers.
+  for (const id of s.entities) {
+    const hp = OLD_TOWERS[s.c.kind[id] as string];
+    if (!hp) continue;
+    s.c.kind[id] = 'tower';
+    s.c.health[id] = Math.round((s.c.health[id] * KINDS.tower.maxHp) / hp);
+  }
+  for (const p of s.players) renewTowers(s, p.id);
   // Buildings that gained a queue since (towers, now that they can be upgraded).
   for (const id of s.entities) {
     if (KINDS[s.c.kind[id]]?.trains && !s.c.production[id]) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   }
   return s;
 }
+
+/** Repeater and fire towers from saves made while there were four tower types, with the hit points they had. */
+const OLD_TOWERS: Record<string, number> = { repeater: 1000, firetower: 1200 };
 
 function fillMissing(target: Raw, tpl: Raw): void {
   for (const [k, v] of Object.entries(tpl)) if (target[k] === undefined) target[k] = structuredClone(v);

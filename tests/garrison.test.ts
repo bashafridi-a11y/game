@@ -109,7 +109,7 @@ describe('garrison firepower', () => {
   }
 
   it('castles, towers and the capital all shoot harder with soldiers inside', () => {
-    for (const [kind, men] of [['castle', 15], ['tower', 5], ['repeater', 5], ['bombard', 5], ['capital', 10]] as const) {
+    for (const [kind, men] of [['castle', 15], ['tower', 5], ['bombard', 5], ['capital', 10]] as const) {
       const empty = barrage(kind, 0);
       const full = barrage(kind, men);
       expect(full.boost).toBeGreaterThan(2.9);
@@ -123,7 +123,7 @@ describe('garrison firepower', () => {
     expect(barrage('tower', 5, 1).extra).toBe(6);
     expect(barrage('tower', 0, 1).extra).toBe(0);
     const s = arena();
-    const fire = spawn(s, 'firetower', 0, 28, 28);
+    const fire = spawn(s, 'bombard', 0, 28, 28);
     s.c.inside[spawn(s, 'ranged', 0, 10, 10)] = fire;
     expect(crewShots(s, fire)).toBe(0); // blast weapons keep one big shot
   });
