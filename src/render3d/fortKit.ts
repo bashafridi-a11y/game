@@ -39,7 +39,7 @@ export const METAL = '#3a3d40';
 export class Kit {
   /** Added to every part's height (a building standing on a plinth). */
   lift = 0;
-  private parts = new Map<string, BufferGeometry[]>();
+  protected parts = new Map<string, BufferGeometry[]>();
   get empty(): boolean {
     return this.parts.size === 0;
   }
@@ -115,6 +115,8 @@ const PLAIN: Record<string, () => MeshStandardMaterial> = {
   olive: () => plain('olive', () => new MeshStandardMaterial({ color: '#5d6248', roughness: 0.6, metalness: 0.3 })),
   fire: () => plain('fire', () => new MeshStandardMaterial({ color: '#6a2c00', emissive: new Color('#ff8000'), emissiveIntensity: 0.9 })),
 };
+/** One of the named plain materials ('iron', 'gold', 'glass'...). */
+export const plainMaterial = (name: string): MeshStandardMaterial | undefined => PLAIN[name]?.();
 function clothMat(teamColor: string): MeshStandardMaterial {
   return plain(`cloth|${teamColor}`, () => new MeshStandardMaterial({ color: teamColor, roughness: 0.85, side: DoubleSide }));
 }

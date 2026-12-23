@@ -173,6 +173,11 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   - `makePoser` runs two-bone arm IK over the rig's idle and walk clips; `poseFor(stance, anim, tool, t)` is the pure pose table (tested). Props (`props.ts`) are built along +Y with the blade or shield face toward +Z.
   - **Gatherer badge:** wide straw hat (yellow hard hat and safety vest from the Modern Era), back basket, pale clothes, tool on the shoulder, haul heaped in the basket. No other unit may wear these (`tests/folk.test.ts`).
   - three.js strips the dot from Blender bone names (`hand.R` is `handR`; the woman's bones start `woman_`): use `boneOf` in `gear.ts`. Buildings stand on a trodden-earth `apron` (world3d.ts).
+- **Town buildings** (`town3d.ts` `makeTown`): capital, house, storehouse, barracks, factory, airfield, silo and dock are built in code for every era, in `townEarly.ts` (eras 0-2), `townClassic.ts` (3-4) and `townModern.ts` (5-7), with several house designs per era (`HOUSES`). Only when no design exists does `makeModelBuilding` fall back to the pack models.
+  - `townKit.ts` (`TownKit`, on top of the `Kit` in `fortKit.ts`) holds the shared parts: roofs, timber framing, windows, doors, chimneys, yard props. Surfaces are names from `PHOTO` (photo or painted pattern) and `FLAT` (plain colour), or `#rrggbb`; `tests/town.test.ts` catches unknown names.
+  - One building is one mesh and one draw call: all surfaces share one material, with the photos in a texture array and a palette row number (`surf`) on each vertex. Never add a second material per building.
+  - The camera sees the +X and +Z walls and the tops, so doors, signs and yards go there. Team colour belongs on flags, banners, awnings and trim (`cloth`, `awning`, `team`); keep other blues and reds muted.
+  - `k.smokeAt` marks chimneys (`ModelBuilding.smoke`). `apron` in `world3d.ts` is the worn ground round a building, tinted by biome. `makePier` in `navy3d.ts` builds the era's jetty or quay.
 - `pbr.ts`: `realSurface()` re-skins flat-coloured pack models with triplanar photo materials
   (roof, wood, plaster, stone, metal from `textures/pbr`), classifying each pixel by its pack colour.
 - `trees.ts`: procedural broadleaf and pine trees (tube trunks with bark textures, leaf cards from

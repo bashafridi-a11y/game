@@ -8,6 +8,7 @@ import { buildingSpec, unitSpec, type Team } from './catalog';
 import { adornRank, adornRider, dressHorse, upArmour } from './gear';
 import { dressFolk, makePoser, makeVisor, type Load, type Poser } from './folk';
 import { makeProp } from './props';
+import { makeTown } from './town3d';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import type { Anim3, Tool3 } from './units3d';
 
@@ -409,6 +410,8 @@ export interface ModelBuilding {
   muzzle?: number;
   turret?: Object3D;
   flame?: number;
+  /** Where chimneys and hearths smoke, in building space. */
+  smoke?: Vector3[];
 }
 
 export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number): ModelBuilding | null {
@@ -418,6 +421,13 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
     const root = new Group();
     root.add(bed, shoots);
     return { root, model: shoots, scaffold: null, height: 0.3 };
+  }
+  const town = makeTown(kind, era, size, team, variant);
+  if (town) {
+    const root = new Group();
+    town.scaffold.visible = false;
+    root.add(town.model, town.scaffold);
+    return { root, ...town };
   }
   const spec = buildingSpec(kind, era, team, variant);
   const model = assets.fitted(spec.model, { footprint: size * spec.fill }, spec.yaw ?? 0);
