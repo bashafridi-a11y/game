@@ -1,5 +1,5 @@
 import {
-  AgXToneMapping,
+  ACESFilmicToneMapping,
   EquirectangularReflectionMapping,
   PMREMGenerator,
   CanvasTexture,
@@ -266,6 +266,12 @@ const RING_MAT = new MeshBasicMaterial({ color: '#f5e7a1', transparent: true, op
 const HOVER_MAT = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false });
 const FOE_MAT = new MeshBasicMaterial({ color: '#ff5a42', transparent: true, opacity: 0.9, depthWrite: false });
 const GHOST_MAT = new MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.5, depthWrite: false });
+/**
+ * Where the sun stands. It shines from the left of the screen, a little toward the viewer, so of
+ * the two walls the camera sees (+X and +Z) the left one is sunlit and the right one lies in shade.
+ */
+const SUN = new Vector3(-24, 34, 30);
+
 const discMats = new Map<string, MeshBasicMaterial>();
 const discMat = (color: string) => {
   let m = discMats.get(color);
@@ -288,11 +294,11 @@ void main(){
   c.rgb = mix(c.rgb, uHaze, haze);
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   // Rich, warm, saturated look: classic hand-painted strategy-game palette.
-  c.rgb = mix(vec3(l), c.rgb, 1.24);
-  c.rgb *= vec3(1.05, 1.01, 0.9);
+  c.rgb = mix(vec3(l), c.rgb, 1.04);
+  c.rgb *= vec3(1.04, 1.0, 0.95);
   // The curve is only valid up to 1: beyond it turns negative, and hot orange would go green.
   vec3 s = min(c.rgb, 1.0);
-  c.rgb = s * s * (3.0 - 2.0 * s) * 0.35 + c.rgb * 0.65;
+  c.rgb = s * s * (3.0 - 2.0 * s) * 0.2 + c.rgb * 0.8;
   c.rgb *= mix(vec3(0.95, 0.98, 1.04), vec3(1.04, 1.0, 0.95), smoothstep(0.1, 0.7, l));
   vec2 d = vUv - 0.5;
   c.rgb *= 1.0 - dot(d, d) * 0.3;
@@ -326,8 +332,8 @@ export class Renderer3D {
   private gl: WebGLRenderer;
   private scene = new Scene();
   private camera = makeCamera();
-  private sun = new DirectionalLight('#fff0d8', 2.6);
-  private hemi = new HemisphereLight('#d8e8ff', '#4a3c28', 1.25);
+  private sun = new DirectionalLight('#ffe9c4', 4.6);
+  private hemi = new HemisphereLight('#c8dcff', '#4a3c28', 0.75);
   private ctx: CanvasRenderingContext2D;
   private composer: EffectComposer;
   private gtao: GTAOPass | null = null;
@@ -369,8 +375,8 @@ export class Renderer3D {
   constructor(glCanvas: HTMLCanvasElement, private overlay: HTMLCanvasElement, opts: { fx?: 'low' | 'high' } = {}) {
     this.gl = new WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
     this.gl.outputColorSpace = SRGBColorSpace;
-    this.gl.toneMapping = AgXToneMapping;
-    this.gl.toneMappingExposure = 1.32;
+    this.gl.toneMapping = ACESFilmicToneMapping;
+    this.gl.toneMappingExposure = 1.15;
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = PCFShadowMap;
     this.gl.setClearColor('#0d0b08');
@@ -386,7 +392,7 @@ export class Renderer3D {
       this.scene.environment = pm.fromEquirectangular(hdr).texture;
       pm.dispose();
       hdr.dispose();
-      this.scene.environmentIntensity = 0.55;
+      this.scene.environmentIntensity = 0.5;
     });
     this.scene.add(this.hemi);
     this.sun.castShadow = true;
@@ -1217,7 +1223,7 @@ export class Renderer3D {
     const texel = (2 * reach) / this.sun.shadow.mapSize.x;
     const tgt = new Vector3(Math.round(target.x / texel) * texel, 0, Math.round(target.z / texel) * texel);
     this.sun.target.position.copy(tgt);
-    this.sun.position.copy(tgt).add(new Vector3(-30, 44, -14));
+    this.sun.position.copy(tgt).add(SUN);
     this.sun.target.updateMatrixWorld();
     this.composer.render(dtMs / 1000);
 
