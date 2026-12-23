@@ -1,4 +1,4 @@
-import { contextTool, cursorCss } from './ui/cursors';
+import { contextTool, cursorCss, type CursorTool } from './ui/cursors';
 import './style.css';
 import { CommandQueue } from './engine/commands';
 import { startLoop } from './engine/loop';
@@ -17,6 +17,7 @@ import { Placement } from './ui/placement';
 import { attackLines } from './ui/attackLines';
 import { rallyFlags } from './ui/rally';
 import { installOrders } from './ui/orders';
+import { GarrisonTip } from './ui/garrison';
 import { FrontierPanel } from './ui/frontier';
 import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
@@ -120,6 +121,8 @@ const vis = new Visibility(state, LOCAL_PLAYER);
 if (params.has('reveal') || spectate) vis.revealAll = true;
 minimap.vis = vis;
 selection.isVisible = vis.canSee;
+if (renderer instanceof Renderer3D) selection.heightOf = renderer.heightOf;
+const garrisonTip = new GarrisonTip(hudRoot, LOCAL_PLAYER);
 const audio = installAudio({ state, cam, commands, selected: selection.selected, player: LOCAL_PLAYER, canvas, canSee: vis.canSee, tileVisible: (x, y) => vis.tile(x, y) === 2 });
 hud.onAttackMove = () => {
   selection.override = {
@@ -332,10 +335,11 @@ startLoop({
     if (!selection.override) {
       let cur = '';
       let under: EntityId | null = null;
+      let tool: CursorTool | null = null;
       if (input.mouse.inside) {
         const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
         under = selection.pick(w.x, w.y);
-        const tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, under, w.x, w.y, hover !== null);
+        tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, under, w.x, w.y, hover !== null);
         if (tool) cur = cursorCss(tool);
       }
       if (cur !== lastCursor) {
@@ -343,7 +347,11 @@ startLoop({
         canvas.style.cursor = cur;
       }
       if (renderer instanceof Renderer3D) renderer.hoverId = under;
-    } else lastCursor = '?';
+      garrisonTip.update(state, selection.box || !canvas.matches(':hover') || modalOpen() || saves.isOpen || story ? null : under, selection.ownSelected(), tool, input.mouse);
+    } else {
+      lastCursor = '?';
+      garrisonTip.hide();
+    }
     tutorial?.update(performance.now());
     renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     saves.afterRender();

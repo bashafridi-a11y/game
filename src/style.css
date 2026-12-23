@@ -558,3 +558,17 @@ body.story-on #hud, body.story-on .mission-panel { visibility: hidden; }
 .decree-name { font-family: var(--hud-font); font-size: 17px; color: #f1dea8; }
 .decree-text { font-size: 13px; line-height: 1.35; }
 .decree-later { padding: 4px 11px; cursor: pointer; border-radius: 7px; border: 1px solid var(--edge); background: var(--glass); color: #f1dea8; font: 13px var(--ui-font); }
+
+/* Tag beside the pointer: garrison the building under it. */
+#hud > .garrison-tip {
+  position: absolute; top: 0; left: 0; z-index: 5; display: none; flex-direction: column; gap: 2px;
+  padding: 7px 11px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+  background: var(--glass); border: 1px solid var(--edge); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  font-family: var(--ui-font); font-size: 12px; color: var(--ink-dim);
+}
+#hud > .garrison-tip.show { display: flex; }
+.garrison-tip b { font-size: 14px; color: var(--gold); }
+.garrison-tip span { color: var(--ink); }
+.garrison-tip i { font-style: normal; font-size: 11px; }
+.garrison-tip i:empty { display: none; }
+.garrison-tip.no b { color: #e8a08a; }

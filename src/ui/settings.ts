@@ -47,7 +47,7 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
   ['cancel', 'Cancel last queued'],
   ['strike', 'Launch strike'],
   ['upgrades', 'Upgrades page'],
-  ['shelter', 'Shelter in / let out'],
+  ['shelter', 'Garrison / let out'],
   ['alarm', 'Alarm: workers take shelter / all clear'],
   ['panUp', 'Pan up'],
   ['panDown', 'Pan down'],

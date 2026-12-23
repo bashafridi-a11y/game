@@ -5,7 +5,7 @@
  * edges and one light from the upper left, so it stays crisp at any size or pixel ratio.
  * `glyphCanvas` adds a soft shadow, which lifts the glyph off grass, sand and snow alike.
  */
-export type ToolGlyph = 'axe' | 'pick' | 'basket' | 'sickle' | 'hammer' | 'sack' | 'sword';
+export type ToolGlyph = 'axe' | 'pick' | 'basket' | 'sickle' | 'hammer' | 'sack' | 'sword' | 'garrison';
 export type ResourceGlyph = 'wood' | 'food' | 'gold' | 'stone' | 'pop';
 
 export const GLYPH = 24;
@@ -150,6 +150,13 @@ export function drawTool(g: G, tool: ToolGlyph): void {
         shape(g, 'M-4.2 5.4C-4.6 4.6 -4.2 4 -3.6 4.1C-1.6 4.5 1.6 4.5 3.6 4.1C4.2 4 4.6 4.6 4.2 5.4C1.6 5.5 -1.6 5.5 -4.2 5.4Z', BRASS, [-1, 4], [1, 5.8]);
         ball(g, 0, 10.4, 1.1, BRASS);
       });
+      break;
+    case 'garrison':
+      // A small stone tower with an open door, and an arrow leading in.
+      shape(g, 'M8.2 21.2L8.8 9.4L7.4 8.2L7.4 3.4L10 3.4L10 5.2L12.4 5.2L12.4 3.4L15.2 3.4L15.2 5.2L17.6 5.2L17.6 3.4L20.2 3.4L20.2 8.2L18.8 9.4L19.4 21.2Z', ['#f1ede2', '#c3bdae', '#7f7a70'], [8, 4], [20, 21]);
+      stroke(g, 'M8.8 9.4L18.8 9.4M9 12L10.8 12M16.6 12.4L18.6 12.4M17.4 15.6L18.8 15.6', 0.4, 'rgba(60, 54, 44, 0.55)');
+      shape(g, 'M10.9 21.2L10.9 15.6C10.9 11.8 16.7 11.8 16.7 15.6L16.7 21.2Z', ['#4a3826', '#1c140c'], [11, 12], [16, 21], 0.3);
+      shape(g, 'M2.2 16.2L8.6 16.2L8.6 13.6L14.2 17.6L8.6 21.6L8.6 19L2.2 19Z', ['#fff0b0', '#f2c94c', '#b17a1c'], [6, 13], [9, 22]);
       break;
   }
 }

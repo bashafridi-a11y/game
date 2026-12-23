@@ -4,12 +4,13 @@ import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 import { drawTool, glyphCanvas, type ToolGlyph } from '../render/glyphs';
 import { needsRepair } from '../systems/economy';
+import { planGarrison } from './garrison';
 
 /**
  * Context cursors: when the selection can act on what is under the mouse,
  * the cursor becomes a tool that says what a right-click will do (axe over
  * trees, pick over gold and stone, basket over berries, sickle over crops,
- * hammer to build or repair, sack to drop off, sword to attack). Icons are
+ * hammer to build or repair, sack to drop off, sword to attack, tower door to garrison). Icons are
  * vector glyphs (`render/glyphs.ts`) rasterised into small PNG data URLs, which
  * WebKit (the Mac app) and Chromium both accept as CSS cursors.
  */
@@ -22,7 +23,7 @@ const DENSITY = 4;
 
 /** Where the click lands on each icon (its working edge). */
 const HOTSPOT: Record<CursorTool, [number, number]> = {
-  axe: [2, 11], pick: [2, 13], basket: [12, 12], sickle: [3, 10], hammer: [3, 9], sack: [12, 12], sword: [2, 2],
+  axe: [2, 11], pick: [2, 13], basket: [12, 12], sickle: [3, 10], hammer: [3, 9], sack: [12, 12], sword: [2, 2], garrison: [12, 12],
 };
 
 const cache = new Map<CursorTool, string>();
@@ -54,10 +55,11 @@ export function contextTool(s: GameState, own: EntityId[], player: number, targe
   const fighters = own.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
   if (target !== null) {
     if (s.c.owner[target] !== player) return fighters.length ? 'sword' : null;
-    if (!workers.length || !KINDS[s.c.kind[target]].isBuilding) return null;
+    const inside = planGarrison(s, player, own, target)?.go.length ? 'garrison' : null;
+    if (!workers.length || !KINDS[s.c.kind[target]].isBuilding) return inside;
     if (s.c.construction[target] !== undefined || needsRepair(s, target)) return 'hammer';
     if (workers.some((id) => s.c.worker[id].carry > 0 && takes(s.c.kind[target], s.c.worker[id].carryKind))) return 'sack';
-    return null;
+    return inside;
   }
   const tx = Math.floor(wx);
   const ty = Math.floor(wy);
