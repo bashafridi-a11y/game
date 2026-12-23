@@ -75,6 +75,7 @@ import { makeWake, type Wake } from './wake';
 import { makePier } from './yard3d';
 import { registerAir } from './air3d';
 import { registerArms } from './arms3d';
+import { inkWidth } from './craftKit';
 import { registerVehicles } from './vehicles3d';
 import { registerRecon } from './recon3d';
 import { isSailable, type TileMap } from '../engine/map';
@@ -1119,6 +1120,7 @@ export class Renderer3D {
     this.fx3.update(dt);
 
     // Camera and the sun's shadow frustum follow the view.
+    inkWidth(0.9 / (cam.zoom * 45));
     const target = aimCamera(this.camera, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH);
     const reach = (Math.max(cam.viewW, cam.viewH) / (cam.zoom * 45)) * 0.75 + 4;
     const sh = this.sun.shadow.camera;
