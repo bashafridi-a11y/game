@@ -1,4 +1,5 @@
-import { CARRY_CAP, GATHER_RATE } from '../engine/resources';
+import { STUDIES, STUDY_LEVELS, studiesAt, studyCost } from '../entities/studies';
+import { CARRY_CAP, YARD_BONUS, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
 import { ERAS, eraName } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
@@ -7,7 +8,7 @@ import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
 import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
-import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
 import { MAX_QUEUE } from '../systems/production';
 import { SCHEMES, keyLabel, keyOf, type KeyAction } from './settings';
@@ -35,7 +36,7 @@ export interface Page {
 }
 
 const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'farm', 'barracks', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -114,11 +115,15 @@ function buildingsTable(): Block {
         const d = KINDS[k];
         const does: string[] = [];
         if (d.popCap) does.push(`houses ${d.popCap}`);
-        if (d.dropSite) does.push('resource drop-off');
+        if (d.dropSite) does.push(d.accepts ? `drop-off for ${d.accepts.join(' and ')}, worth ${pct(YARD_BONUS - 1)} more here` : 'drop-off for every resource');
         if (d.trains) {
           const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : !isUnitItem(t) ? '' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
           if (items.some(Boolean)) does.push(`makes ${items.filter(Boolean).join(', ')}`);
         }
+        const lines = linesAt(k);
+        if (lines.length) does.push(`upgrades ${lines.map((l) => l.name.toLowerCase()).join(' and ')} units`);
+        const studies = studiesAt(k);
+        if (studies.length) does.push(`researches ${studies.map((d) => d.label.toLowerCase()).join(', ')}`);
         if (k === 'farm') does.push('becomes crop tiles to harvest');
         if (d.attack) does.push('shoots nearby enemies');
         return [eraNames(k), ERAS[d.minEra ?? 0].name, costText(d.cost), `${d.size}×${d.size}`, does.join('; ')];
@@ -220,6 +225,15 @@ function statsTable(): Block {
   return { table: { head: ['Upgrade', 'Name', 'Total effect', 'Needs', `Cost (${foot.name}${'/'}${missile.name})`, 'Time'], rows } };
 }
 
+function studiesTable(): Block {
+  return {
+    table: {
+      head: ['Study', 'At', 'Levels', 'Top level gives', 'Needs', 'First level costs'],
+      rows: STUDIES.map((d) => [d.label, eraName(d.building, d.eras[0], KINDS[d.building].name), d.names.join(', '), d.describe(STUDY_LEVELS * d.perLevel), d.eras.map((e) => ERAS[e].name).join(', '), costText(studyCost(d, 1))]),
+    },
+  };
+}
+
 export function manualPages(): Page[] {
   return [
     {
@@ -232,10 +246,10 @@ export function manualPages(): Page[] {
         {
           list: [
             'Select your workers (drag a box around them) and right-click trees, berry bushes, gold or stone to gather.',
-            `Workers carry up to ${CARRY_CAP} and walk back to your capital or a storehouse to drop it off.`,
+            `Workers carry up to ${CARRY_CAP} and walk back to your capital, a storehouse or the yard of their trade to drop it off.`,
             'Select your capital and train more workers (Q). More workers means a faster economy.',
             'Build houses before you run out of room: the population counter at the top turns red when you are capped.',
-            'Build a storehouse near distant wood, gold or stone so workers walk less.',
+            `Build a lumber yard beside the trees and a quarry beside gold and stone: workers walk less and each load counts ${pct(YARD_BONUS - 1)} more.`,
             'Build a barracks and train soldiers before the enemy comes calling.',
             'When you can afford it, select your capital and advance to the next era.',
           ],
@@ -314,10 +328,10 @@ export function manualPages(): Page[] {
           keys: [
             [`${k('panUp')} ${k('panLeft')} ${k('panDown')} ${k('panRight')} / arrows`, 'Pan the camera (also: push the mouse to a screen edge)'],
             [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
-            [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
+            [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
             [k('shelter'), 'Shelter: send units into the nearest tower, castle or capital, or let everyone out'],
             [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
-            [k('upgrades'), 'Upgrades page at a barracks, factory or airfield (press again for the next line); raises a tower or castle a level'],
+            [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airfield or dock (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
@@ -363,6 +377,7 @@ export function manualPages(): Page[] {
       title: 'Buildings',
       blocks: [
         { p: 'Select workers and pick a building from the command panel, then left-click to place it (right-click or Esc cancels). Several workers build faster. Names change as your eras advance.' },
+        { p: 'Each trade and each arm has its own building, and that building researches better ways to do its job. Military buildings are on the Military page of the worker\'s menu, towers and walls on the Defences page.' },
         buildingsTable(),
         { h: 'Towers and castles' },
         { p: 'With workers selected, open Defences to see every tower type. Stats grow with your era. Soldiers sheltering inside add firepower.' },
@@ -382,7 +397,7 @@ export function manualPages(): Page[] {
       title: 'Eras',
       blocks: [
         { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
-        { p: 'Soldiers do not change by themselves: refit their line at the barracks (or factory or airfield) to bring them into the new era. See Upgrades.' },
+        { p: 'Soldiers do not change by themselves: refit their line at the building that trains them to bring them into the new era. See Upgrades.' },
         erasTable(),
         { h: 'Strikes' },
         { p: `In the final era a Strike Silo charges a strike (${costText(STRIKE.cost)}, ${STRIKE.time}s). Launch it anywhere (L): after a 3 second warning it hits everything within ${STRIKE.radius} tiles, friend and foe.` },
@@ -407,7 +422,7 @@ export function manualPages(): Page[] {
       id: 'factions',
       title: 'Factions and heroes',
       blocks: [
-        { p: 'Each people has economic bonuses, a unique unit (barracks, from the Medieval Era) and a hero (capital, from the Iron Age, one at a time). Heroes are fearless and rally nearby troops.' },
+        { p: 'Each people has economic bonuses, a unique unit (barracks, or stables for the Sun Lancers, from the Medieval Era) and a hero (capital, from the Iron Age, one at a time). Heroes are fearless and rally nearby troops.' },
         ...factionBlocks(),
       ],
     },
@@ -448,10 +463,13 @@ export function manualPages(): Page[] {
       id: 'upgrades',
       title: 'Upgrades and refits',
       blocks: [
-        { p: 'Select a barracks, factory or airfield and press B (Upgrades). Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
+        { p: 'Select the building that trains a unit and press B (Upgrades): barracks for foot and missile soldiers, stables for cavalry, siege workshop for engines, then factory, airfield and dock. Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
         linesTable(),
         statsTable(),
         { p: 'Mounted, siege, vehicle and air upgrades cost more (×1.2 to ×1.8). Range only applies to lines that shoot.' },
+        { h: 'Studies' },
+        { p: 'Every other building improves its own work: axes at the lumber yard, picks at the quarry, farming at the storehouse, bigger homes at a house. The academy teaches sciences that help everything you own. Select the building and press the study; each has three levels and one building studies one thing at a time.' },
+        studiesTable(),
         { h: 'Refits' },
         { p: `After you advance, the Upgrades button shows a ★. Refit a line (${REFIT_TIME}s) and every unit in it, plus all new ones, becomes the current era's version with its gear and stats. For example, a Foot refit into the Bronze Age costs ${costText(refitCost(LINES[0], 1))}.` },
       ],

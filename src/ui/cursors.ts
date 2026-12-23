@@ -1,3 +1,4 @@
+import { takes } from '../engine/world';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
@@ -55,7 +56,7 @@ export function contextTool(s: GameState, own: EntityId[], player: number, targe
     if (s.c.owner[target] !== player) return fighters.length ? 'sword' : null;
     if (!workers.length || !KINDS[s.c.kind[target]].isBuilding) return null;
     if (s.c.construction[target] !== undefined || needsRepair(s, target)) return 'hammer';
-    if (KINDS[s.c.kind[target]].dropSite && workers.some((id) => s.c.worker[id].carry > 0)) return 'sack';
+    if (workers.some((id) => s.c.worker[id].carry > 0 && takes(s.c.kind[target], s.c.worker[id].carryKind))) return 'sack';
     return null;
   }
   const tx = Math.floor(wx);

@@ -131,7 +131,7 @@ export function trainingSteps(): Step[] {
     },
     {
       id: 'dropoff',
-      text: 'Watch them work. When their arms are full they carry it home to your capital (or a storehouse) and your stock at the top goes up. Wait for a load of wood to arrive.',
+      text: 'Watch them work. When their arms are full they carry it home to your capital (or a lumber yard or storehouse nearby) and your stock at the top goes up. Wait for a load of wood to arrive.',
       done: (c) => c.s.players[c.player].resources.wood > c.start.resources.wood,
       manual: 'economy',
     },

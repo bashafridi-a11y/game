@@ -1,0 +1,143 @@
+import type { StudyId } from '../entities/studies';
+import { ASH, BRASS, GRAIN, IRON, LEAF, LINEN, STEEL, ball, drawResource, drawTool, glyphCanvas, shape, stroke, type G, type Ramp } from './glyphs';
+
+/**
+ * Icons for the studies (entities/studies.ts), in the same slim vector style
+ * as the tool and resource glyphs, with a pip for every level learned.
+ */
+const PAPER: Ramp = ['#fdf4da', '#e9d8ab', '#b89a5e'];
+const STONE: Ramp = ['#eceff0', '#b6bec4', '#6f7982'];
+const CLAY: Ramp = ['#e9a37c', '#b9603c', '#6e3018'];
+const GLASS: Ramp = ['#d8f2f4', '#7fc0c8', '#2f6d78'];
+
+/** A small mark in a corner of the box: what the tool is for. */
+function corner(g: G, draw: () => void, x = 11.5, y = 11.5, k = 0.5): void {
+  g.save();
+  g.translate(x, y);
+  g.scale(k, k);
+  draw();
+  g.restore();
+}
+
+/** A two-wheeled cart, load on top. */
+function cart(g: G, load: () => void): void {
+  corner(g, load, 5.2, 0.4, 0.58);
+  stroke(g, 'M17 14.6L22.4 11.6', 1.7, 'rgba(30, 22, 16, 0.85)');
+  stroke(g, 'M17 14.6L22.4 11.6', 0.9, '#a9713c');
+  shape(g, 'M2.6 11.6L18.8 11.6L17.4 16.6L4.2 16.6Z', ASH, [4, 11], [14, 18]);
+  stroke(g, 'M3.4 13.4L18.2 13.4M3.9 15.1L17.8 15.1', 0.35, GRAIN);
+  ball(g, 10.6, 17.8, 3.9, ASH);
+  ball(g, 10.6, 17.8, 2.6, IRON);
+  stroke(g, 'M10.6 14.3L10.6 21.3M7.1 17.8L14.1 17.8M8.1 15.3L13.1 20.3M13.1 15.3L8.1 20.3', 0.6, '#c99a5e');
+}
+
+function wheat(g: G, x: number, y: number): void {
+  stroke(g, `M${x} ${y + 15}C${x} ${y + 9} ${x + 0.4} ${y + 5} ${x + 1} ${y}`, 0.9, '#b98a34');
+  for (let i = 0; i < 4; i++)
+    for (const s of [-1, 1]) {
+      const cy = y + 1 + i * 2.3;
+      shape(g, `M${x + 0.6} ${cy + 2}C${x + 0.6 + s * 2.8} ${cy + 1.4} ${x + 0.6 + s * 3} ${cy - 0.6} ${x + 0.6 + s * 2.2} ${cy - 1.8}C${x + 0.6 + s * 0.8} ${cy - 1} ${x + 0.6} ${cy} ${x + 0.6} ${cy + 2}Z`, BRASS, [x - 1, cy - 2], [x + 2, cy + 2], 0.3);
+    }
+}
+
+const DRAW: Record<StudyId, (g: G) => void> = {
+  forestry: (g) => drawTool(g, 'axe'),
+  timbercarts: (g) => cart(g, () => drawResource(g, 'wood')),
+  stonework: (g) => {
+    drawTool(g, 'pick');
+    corner(g, () => drawResource(g, 'stone'));
+  },
+  goldwork: (g) => {
+    drawTool(g, 'pick');
+    corner(g, () => drawResource(g, 'gold'));
+  },
+  orecarts: (g) => cart(g, () => drawResource(g, 'gold')),
+  farming: (g) => {
+    wheat(g, 7, 4);
+    wheat(g, 16, 4);
+    wheat(g, 11.5, 2.5);
+    shape(g, 'M2 19.4C8 17.6 16 17.6 22 19.4L22 21.4C16 20.4 8 20.4 2 21.4Z', ['#9a6b42', '#6d4526', '#3f2614'], [4, 18], [14, 22], 0.35);
+  },
+  foodcarts: (g) => drawTool(g, 'basket'),
+  homes: (g) => {
+    shape(g, 'M5 11.4L19 11.4L19 20.6L5 20.6Z', LINEN, [6, 11], [18, 21]);
+    stroke(g, 'M5.4 15.8L18.6 15.8M9.2 11.8L9.2 20.4M14.8 11.8L14.8 20.4', 0.6, '#6d4526');
+    shape(g, 'M12 3L21.6 11.8L2.4 11.8Z', CLAY, [7, 4], [17, 12]);
+    shape(g, 'M10.4 16.4L13.6 16.4L13.6 20.6L10.4 20.6Z', ['#8a5a34', '#4a2c16'], [10, 16], [14, 21], 0.3);
+  },
+  hardiness: (g) => {
+    shape(g, 'M8 3.6L10.2 5.4C11.2 6.2 12.8 6.2 13.8 5.4L16 3.6L20.4 6.6L18.2 10.6L17 10L17.4 20.4C14 21.4 10 21.4 6.6 20.4L7 10L5.8 10.6L3.6 6.6Z', ['#c98f5a', '#8f5a30', '#52301a'], [6, 4], [18, 20]);
+    stroke(g, 'M12 7L12 20.6', 0.6, 'rgba(40, 20, 8, 0.7)');
+    stroke(g, 'M10.6 9L13.4 10.4M13.4 9L10.6 10.4M10.6 12L13.4 13.4M13.4 12L10.6 13.4', 0.5, '#ecd2a0');
+    shape(g, 'M6.8 15.6L17.2 15.6L17.3 17.4L6.7 17.4Z', ['#6a4426', '#3a2412'], [8, 15], [16, 18], 0.3);
+    shape(g, 'M10.8 15.2L13.2 15.2L13.2 17.8L10.8 17.8Z', BRASS, [11, 15], [13, 18], 0.3);
+  },
+  pace: (g) => {
+    shape(g, 'M10.6 3L13.4 3C13.6 9 17 14 21.4 21.4L2.6 21.4C7 14 10.4 9 10.6 3Z', STONE, [6, 4], [18, 22]);
+    stroke(g, 'M10.3 6.2L13.7 6.2M9.4 9.4L14.6 9.4M7.8 13L16.2 13M5.6 17L18.4 17M12 3.4L12 6M11 6.4L11 9.2M13.2 9.6L13.8 12.8M10 9.6L9.4 12.8M12 13.2L12 16.8M8 13.2L7 16.8M16 13.2L17 16.8M9.4 17.2L8.6 21M14.6 17.2L15.4 21', 0.45, 'rgba(50, 56, 62, 0.7)');
+  },
+  nets: (g) => {
+    stroke(g, 'M4.6 5C9 9 15 9 19.4 5M3.4 9.4C8 14 16 14 20.6 9.4M4.2 14C8.6 18.4 15.4 18.4 19.8 14M4.6 5C3 10 4 15 8 20M19.4 5C21 10 20 15 16 20M9.6 7.6C8.6 12 9.4 17 11.4 21M14.4 7.6C15.4 12 14.6 17 12.6 21', 0.8, '#d8c394');
+    shape(g, 'M5.4 13.2C8 9.6 13 9.4 16 12.6L19.4 10.2L18.8 16L16 13.8C13 17 8 16.8 5.4 13.2Z', ['#e6f3fa', '#8fb6cc', '#41687e'], [8, 10], [14, 17]);
+    ball(g, 8.4, 12.7, 0.6, IRON);
+    for (const x of [4.6, 12, 19.4]) ball(g, x, x === 12 ? 8 : 5, 1.2, CLAY);
+  },
+  masonry: (g) => {
+    for (const [x, y, w] of [[3, 15.6, 8.6], [12, 15.6, 9], [6, 10.4, 8.4], [14.8, 10.4, 6.2], [3, 10.4, 2.6], [9.4, 5.2, 8]]) shape(g, `M${x} ${y}h${w}v4.8h${-w}Z`, STONE, [x, y], [x + w, y + 5], 0.35);
+  },
+  construction: (g) => {
+    stroke(g, 'M5.4 20.8L5.4 3.6L19 3.6M5.4 8.6L10.4 3.6', 2.4, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, 'M5.4 20.8L5.4 3.6L19 3.6M5.4 8.6L10.4 3.6', 1.5, '#b57d45');
+    stroke(g, 'M17.4 4.2L17.4 12.4', 0.6, '#e8dcb8');
+    shape(g, 'M13.6 12.4L21.2 12.4L21.2 17.6L13.6 17.6Z', STONE, [14, 12], [21, 18]);
+    ball(g, 17.4, 4, 1.5, BRASS);
+    shape(g, 'M2.6 20L10 20L10 21.8L2.6 21.8Z', ASH, [3, 20], [9, 22], 0.35);
+  },
+  ballistics: (g) => {
+    stroke(g, 'M3 20.4C6 8 13 4.6 19 11.6', 0.8, 'rgba(255, 236, 180, 0.9)');
+    for (const r of [5.2, 3.4, 1.5]) ball(g, 17.6, 15.6, r, r === 3.4 ? LINEN : ['#f0806a', '#c63a28', '#741a10']);
+    ball(g, 7.2, 10.6, 2, IRON);
+  },
+  medicine: (g) => {
+    shape(g, 'M4.4 11.6L19.6 11.6C19.2 16.4 16.6 19.4 14.2 20L14.8 21.4L9.2 21.4L9.8 20C7.4 19.4 4.8 16.4 4.4 11.6Z', STONE, [6, 12], [17, 21]);
+    stroke(g, 'M14 12.4L19.4 3.6', 2.6, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, 'M14 12.4L19.4 3.6', 1.7, '#d9b27c');
+    shape(g, 'M10.4 11.8C6 11 4.6 7.4 5.4 3.4C9.6 4.2 11.6 7.4 10.4 11.8Z', LEAF, [5, 4], [11, 11]);
+    stroke(g, 'M10 11.2C9 8.4 7.6 6 6 4.4', 0.4, 'rgba(240, 252, 210, 0.7)');
+  },
+  drill: (g) => {
+    stroke(g, 'M5.8 2.8L5.8 21.6', 1.8, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, 'M5.8 2.8L5.8 21.6', 1, '#b57d45');
+    shape(g, 'M6.4 4C10 2.6 14 6 20.6 4.2L18 8.6L20.6 13C14 14.8 10 11.6 6.4 13Z', ['#9cc3f0', '#4f86cd', '#28508f'], [7, 4], [17, 14]);
+    shape(g, 'M12.4 5.8L13.3 7.7L15.4 8L13.9 9.4L14.2 11.4L12.4 10.4L10.6 11.4L10.9 9.4L9.4 8L11.5 7.7Z', BRASS, [10, 6], [15, 11], 0.25);
+    ball(g, 5.8, 2.8, 1.2, BRASS);
+  },
+  scholarship: (g) => {
+    shape(g, 'M12 6.4C9.4 4.4 5.6 4 2.4 4.8L2.4 18.4C5.6 17.6 9.4 18 12 20C14.6 18 18.4 17.6 21.6 18.4L21.6 4.8C18.4 4 14.6 4.4 12 6.4Z', PAPER, [4, 5], [18, 20]);
+    stroke(g, 'M12 6.6L12 19.8', 0.7, 'rgba(90, 60, 24, 0.8)');
+    stroke(g, 'M4.4 8C6.4 7.6 8.6 7.9 10.4 8.8M4.4 10.8C6.4 10.4 8.6 10.7 10.4 11.6M4.4 13.6C6.4 13.2 8.6 13.5 10.4 14.4M19.6 8C17.6 7.6 15.4 7.9 13.6 8.8M19.6 10.8C17.6 10.4 15.4 10.7 13.6 11.6M19.6 13.6C17.6 13.2 15.4 13.5 13.6 14.4', 0.5, 'rgba(80, 54, 24, 0.65)');
+  },
+  charging: (g) => {
+    shape(g, 'M6 5.4C6 3.6 14 3.6 14 5.4L14 20.6L6 20.6Z', ['#f2b04a', '#c9731e', '#6e3808'], [6, 5], [14, 20]);
+    stroke(g, 'M6.2 9.4L13.8 9.4M6.2 15.8L13.8 15.8', 0.7, 'rgba(60, 28, 6, 0.6)');
+    shape(g, 'M18.4 3.4L13 13L16.4 13L14.6 21L21.6 10.4L17.8 10.4Z', ['#fff6c0', '#ffd84a', '#d29a10'], [14, 4], [20, 20]);
+    shape(g, 'M8.4 11L11.6 11L11.6 14L8.4 14Z', GLASS, [8, 11], [12, 14], 0.3);
+  },
+};
+
+const cache = new Map<string, HTMLCanvasElement>();
+
+/** Square icon for a study with `level` pips. */
+export function studyIcon(id: StudyId, level: number, size = 60): HTMLCanvasElement {
+  const key = `${id}|${level}|${size}`;
+  let c = cache.get(key);
+  if (!c) {
+    c = glyphCanvas((g) => {
+      g.lineCap = g.lineJoin = 'round';
+      DRAW[id](g);
+      for (let i = 0; i < level; i++) ball(g, 2.6 + i * 3.2, 21.8, 1.3, STEEL.map((_, k) => ['#fff3b0', '#ffd84a', '#b98a10'][k]));
+    }, size);
+    cache.set(key, c);
+  }
+  return c;
+}

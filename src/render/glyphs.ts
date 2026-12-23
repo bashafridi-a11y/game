@@ -11,20 +11,20 @@ export type ResourceGlyph = 'wood' | 'food' | 'gold' | 'stone' | 'pop';
 export const GLYPH = 24;
 const EDGE = 'rgba(30, 22, 16, 0.85)';
 
-type G = CanvasRenderingContext2D;
+export type G = CanvasRenderingContext2D;
 type Point = [number, number];
 /** Colour stops across a surface, light side first. */
-type Ramp = readonly string[];
-const ASH: Ramp = ['#e6c08a', '#c08a50', '#7d5128'];
-const STEEL: Ramp = ['#ffffff', '#d3dae1', '#8794a2'];
-const IRON: Ramp = ['#98a2ad', '#626c77', '#363e48'];
-const BRASS: Ramp = ['#fbe6a6', '#d0a24a', '#855a1c'];
+export type Ramp = readonly string[];
+export const ASH: Ramp = ['#e6c08a', '#c08a50', '#7d5128'];
+export const STEEL: Ramp = ['#ffffff', '#d3dae1', '#8794a2'];
+export const IRON: Ramp = ['#98a2ad', '#626c77', '#363e48'];
+export const BRASS: Ramp = ['#fbe6a6', '#d0a24a', '#855a1c'];
 const WICKER: Ramp = ['#e6c794', '#bf9258', '#80562b'];
-const LINEN: Ramp = ['#f3e6c8', '#d3b988', '#8f7044'];
+export const LINEN: Ramp = ['#f3e6c8', '#d3b988', '#8f7044'];
 const BERRY: Ramp = ['#f0707a', '#c2263f', '#6f0f26'];
-const LEAF: Ramp = ['#b5d67c', '#6f9f45', '#3c6428'];
+export const LEAF: Ramp = ['#b5d67c', '#6f9f45', '#3c6428'];
 const BARK: Ramp = ['#a87c50', '#74502f', '#432b18'];
-const GRAIN = 'rgba(84, 50, 20, 0.45)';
+export const GRAIN = 'rgba(84, 50, 20, 0.45)';
 
 function blend(g: G, ramp: Ramp, from: Point, to: Point): CanvasGradient {
   const f = g.createLinearGradient(...from, ...to);
@@ -33,7 +33,7 @@ function blend(g: G, ramp: Ramp, from: Point, to: Point): CanvasGradient {
 }
 
 /** Fills an SVG path with `ramp` running between two points, with a hairline outline and a bevelled rim. */
-function shape(g: G, d: string, ramp: Ramp, from: Point, to: Point, outline = 0.45): void {
+export function shape(g: G, d: string, ramp: Ramp, from: Point, to: Point, outline = 0.45): void {
   const p = new Path2D(d);
   // The outline goes under the fill, so only its outer half shows and thin parts stay thin.
   g.lineWidth = outline * 2;
@@ -49,14 +49,14 @@ function shape(g: G, d: string, ramp: Ramp, from: Point, to: Point, outline = 0.
   g.restore();
 }
 
-function stroke(g: G, d: string, width: number, color: string): void {
+export function stroke(g: G, d: string, width: number, color: string): void {
   g.lineWidth = width;
   g.strokeStyle = color;
   g.stroke(new Path2D(d));
 }
 
 /** A glossy round fruit or knob. */
-function ball(g: G, x: number, y: number, r: number, ramp: Ramp): void {
+export function ball(g: G, x: number, y: number, r: number, ramp: Ramp): void {
   g.beginPath();
   g.arc(x, y, r, 0, Math.PI * 2);
   g.lineWidth = 0.8;

@@ -3,7 +3,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
 import { alarmOn, alarmWorkers, allClear, assignShelter, letOut } from './alarm';
 import { defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
-import { canAfford, canPlace, pay } from '../engine/world';
+import { canAfford, canPlace, pay, takes } from '../engine/world';
 import { KINDS, STRIKE, hasRally, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { orderAttack, orderAttackMove, setPassive } from './combat';
@@ -173,7 +173,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
         for (const id of workers) orderBuild(s, id, cmd.target);
       } else if (KINDS[s.c.kind[cmd.target]].dropSite) {
         // Fishing boats unload only at docks.
-        for (const id of workers) if (s.c.kind[id] !== 'fisher' || s.c.kind[cmd.target] === 'dock') orderDropOff(s, id);
+        for (const id of workers) if (takes(s.c.kind[cmd.target], s.c.worker[id].carryKind) && (s.c.kind[id] !== 'fisher' || s.c.kind[cmd.target] === 'dock')) orderDropOff(s, id);
       }
       break;
     }

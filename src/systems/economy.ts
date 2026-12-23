@@ -1,10 +1,11 @@
 import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds } from '../engine/map';
-import { CARRY_CAP, FISH_CARRY, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
+import { CARRY_CAP, FISH_CARRY, YARD_BONUS, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
 import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type WorkerJob } from '../engine/state';
 import { distToEntity, distToRect, nearestDropSite, nearestResource, canReach, moveKey, SEA } from '../engine/world';
 import { KINDS } from '../entities/types';
 import { maxHpFor } from '../engine/stats';
 import { factionOf } from '../entities/factions';
+import { CARRY_STUDY, GATHER_STUDY, studyAdd, studyMul } from '../entities/studies';
 import { decreeMul, decreeSpeed } from '../entities/decrees';
 import { orderPath, passFor } from './movement';
 
@@ -13,9 +14,11 @@ const REACH = 0.85;
 const GIVE_UP_TICKS = 20 * 8;
 const RESEEK_RADIUS = 8;
 
-/** How much a gatherer carries per trip. */
+/** How much a gatherer carries per trip of what it is gathering now. */
 export function carryCap(s: GameState, id: EntityId): number {
-  return s.c.kind[id] === 'fisher' ? FISH_CARRY : CARRY_CAP;
+  if (s.c.kind[id] === 'fisher') return FISH_CARRY;
+  const name = RESOURCE_NAME[s.c.worker[id]?.resKind as ResourceKind];
+  return CARRY_CAP + (name ? studyAdd(s.players[s.c.owner[id]], CARRY_STUDY[name]) : 0);
 }
 
 /** Can this gatherer work this resource? Fishing boats fish; workers do everything on land. */
@@ -27,7 +30,7 @@ export function canGather(s: GameState, id: EntityId, kind: ResourceKind): boole
 /** Where a gatherer unloads: fishing boats only at docks. */
 function dropFor(s: GameState, id: EntityId) {
   const p = s.c.position[id];
-  return nearestDropSite(s, s.c.owner[id], p.x, p.y, s.c.kind[id] === 'fisher' ? 'dock' : undefined);
+  return nearestDropSite(s, s.c.owner[id], p.x, p.y, s.c.worker[id].carryKind, s.c.kind[id] === 'fisher' ? 'dock' : undefined);
 }
 
 export function setIdle(w: WorkerJob): void {
@@ -183,7 +186,7 @@ export function economySystem(s: GameState): void {
         w.phase = 'work';
         w.stuck = 0;
         const def = KINDS[s.c.kind[site]];
-        const work = (SIM_DT * decreeSpeed(s.players[owner].decrees, 'build')) / def.buildTime;
+        const work = (SIM_DT * decreeSpeed(s.players[owner].decrees, 'build') * studyMul(s.players[owner], 'construction')) / def.buildTime;
         const done = Math.min(1, s.c.construction[site] + work);
         const max = maxHpFor(s, site);
         s.c.health[site] = Math.min(max, s.c.health[site] + max * work);
@@ -215,7 +218,7 @@ export function economySystem(s: GameState): void {
       }
       if (distToEntity(s, p.x, p.y, drop) <= REACH) {
         delete s.c.mover[id];
-        if (w.carryKind) s.players[owner].resources[w.carryKind] += w.carry;
+        if (w.carryKind) s.players[owner].resources[w.carryKind] += w.carry * (KINDS[s.c.kind[drop]].accepts ? YARD_BONUS : 1);
         w.carry = 0;
         w.stuck = 0;
         w.phase = 'toRes';
@@ -249,7 +252,7 @@ export function economySystem(s: GameState): void {
         w.carryKind = name;
         w.carry = 0;
       }
-      w.work += GATHER_RATE[name] * (factionOf(s.players[owner].faction).gather[name] ?? 1) * decreeMul(s.players[owner].decrees, 'gather', name) * SIM_DT;
+      w.work += GATHER_RATE[name] * (factionOf(s.players[owner].faction).gather[name] ?? 1) * decreeMul(s.players[owner].decrees, 'gather', name) * studyMul(s.players[owner], kind === ResourceKind.Fish ? 'nets' : GATHER_STUDY[name]) * SIM_DT;
       while (w.work >= 1 && s.map.amount[i] > 0) {
         w.work -= 1;
         w.carry += 1;

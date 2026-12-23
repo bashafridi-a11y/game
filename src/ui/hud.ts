@@ -8,8 +8,11 @@ import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, describeLevel, isStronghold } from '
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
 import { KINDS, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
+import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, damageFor, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
+import { studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
@@ -34,14 +37,24 @@ const TERRAIN_NAME: Record<number, string> = {
 // Bindings live in settings.ts (Controls screen); slotKey(i) is the i-th button's key.
 const BUILDS: [EntityKind, number, string][] = [
   ['house', 0, '+5 population'],
-  ['storehouse', 1, 'resource drop-off'],
-  ['barracks', 2, 'trains soldiers, cavalry and siege'],
+  ['storehouse', 1, 'drop-off for every resource; researches farming and baskets'],
   ['farm', 3, 'becomes crop tiles to harvest for food'],
-  ['factory', 4, 'builds armoured vehicles'],
-  ['airfield', 5, 'builds aircraft'],
-  ['silo', 6, 'charges and launches area strikes'],
+  ['lumberyard', 4, 'drop-off for wood, worth 10% more here; researches axes and timber carts'],
+  ['quarry', 5, 'drop-off for stone and gold, worth 10% more here; researches picks, mining and ore carts'],
+  ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
+  ['academy', 6, 'researches sciences: masonry, engineering, ballistics, medicine, logistics, scholarship'],
   ['dock', 10, 'on the shore: fishing boats, warships and transports; drop-off for food'],
 ];
+/** The Military page: one building for each arm. */
+const MILITARY: [EntityKind, number, string][] = [
+  ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
+  ['stable', 0, 'trains and upgrades cavalry'],
+  ['workshop', 1, 'builds and upgrades siege weapons'],
+  ['factory', 3, 'builds and upgrades armoured vehicles'],
+  ['airfield', 4, 'builds and upgrades aircraft'],
+  ['silo', 5, 'charges and launches area strikes'],
+];
+const MILITARY_SLOT = 11;
 /** The Defences page of the worker's build menu. Walls and gates keep their keys on the main page too. */
 const DEFENCES: [EntityKind, number, string][] = [
   ['tower', 7, 'all-round: good reach, sees far, hits aircraft'],
@@ -140,8 +153,8 @@ export class Hud {
   private armory = -1;
   private armoryFor = 0;
   private readonly bells = [bellIcon(false), bellIcon(true)];
-  /** Is the worker's build menu on its Defences page? */
-  private defences = false;
+  /** Page of the worker's build menu. */
+  private page: 'main' | 'military' | 'defences' = 'main';
   /** Starts attack-move targeting (wired by main). */
   onAttackMove: (() => void) | null = null;
   /** Unit panel filter: keep only (or with remove, drop) one kind from the selection. */
@@ -313,7 +326,7 @@ export class Hud {
     if (first !== this.armoryFor) {
       this.armoryFor = first;
       this.armory = -1;
-      this.defences = false;
+      this.page = 'main';
     }
     if (this.armory >= lines.length) this.armory = -1;
     if (this.armory >= 0 && own.length === 1) {
@@ -340,6 +353,10 @@ export class Hud {
       def.trains
         .filter((item) => !isUnitItem(item) || unlocked(item, pl.era + 1))
         .forEach((item, i) => out.push(train(first, item, slotKey(i))));
+      // Studies of this building's trade follow what it trains.
+      const base = out.length;
+      if (own.every((id) => s.c.kind[id] === kind))
+        studiesAt(kind).forEach((d, i) => out.push(train(own.find((id) => !s.c.production[id]?.queue.length) ?? first, `study.${d.id}` as StudyItem, slotKey(base + i))));
       if (kind === 'silo') {
         const ready = s.c.production[first]?.ready ?? 0;
         out.push({
@@ -383,13 +400,23 @@ export class Hud {
           hidden,
         });
       };
-      if (this.defences) {
-        this.actionsTitle.textContent = 'Defences';
-        for (const d of DEFENCES) add(d);
-        out.push({ key: keyOf('upgrades'), tag: 'back', label: '◂ Back', hint: 'Back to the other buildings', enabled: true, run: () => this.openDefences(false) });
+      if (this.page !== 'main') {
+        this.actionsTitle.textContent = this.page === 'defences' ? 'Defences' : 'Military';
+        for (const d of this.page === 'defences' ? DEFENCES : MILITARY) add(d);
+        out.push({ key: keyOf('upgrades'), tag: 'back', label: '◂ Back', hint: 'Back to the other buildings', enabled: true, run: () => this.openPage('main') });
         return out;
       }
       for (const d of BUILDS) add(d);
+      if (unlocked('stable', pl.era))
+        out.push({
+          key: slotKey(MILITARY_SLOT),
+          tag: 'military',
+          label: 'Military ▸',
+          hint: `One building for each arm: ${MILITARY.filter(([k]) => unlocked(k, pl.era)).map(([k]) => displayName(k, pl.era, pl.faction)).join(', ')}`,
+          enabled: true,
+          icon: portrait('stable', pl.era, pl.faction, pl.color, 30),
+          run: () => this.openPage('military'),
+        });
       const lead = DEFENCES.find(([k]) => unlocked(k, pl.era))![0];
       out.push({
         key: slotKey(DEFENCES_SLOT),
@@ -398,7 +425,7 @@ export class Hud {
         hint: `Towers, walls${unlocked('castle', pl.era) ? ', gates and castles' : ' and gates'}`,
         enabled: true,
         icon: portrait(lead, pl.era, pl.faction, pl.color, 30),
-        run: () => this.openDefences(true),
+        run: () => this.openPage('defences'),
       });
       for (const d of DEFENCES) if (d[0] === 'wall' || d[0] === 'gate') add(d, true);
     }
@@ -441,8 +468,8 @@ export class Hud {
     return out;
   }
 
-  private openDefences(on: boolean): void {
-    this.defences = on;
+  private openPage(page: Hud['page']): void {
+    this.page = page;
     this.lastActionKey = '';
   }
 
@@ -474,6 +501,7 @@ export class Hud {
   /** A research button: a stat upgrade level or a line refit. */
   private research(s: GameState, b: EntityId, item: ResearchItem, key: string): Action {
     const pl = s.players[this.player];
+    if (isStudy(item)) return this.study(s, b, item, key);
     const r = parseResearch(item);
     const cost = itemCost(s, b, item) ?? {};
     const reason = blockReason(s, b, item);
@@ -503,6 +531,28 @@ export class Hud {
       hint: done
         ? `${r.line.name} ${st.label.toLowerCase()} fully upgraded (${st.describe(have * st.perLevel)})`
         : `${st.names[lvl - 1]} (${r.line.name} ${st.label} ${ROMAN[lvl]}): ${st.describe(lvl * st.perLevel)} in total for ${r.line.kinds.map((k) => displayName(k, unitEra(pl, k), pl.faction)).join(' and ')} · ${costText(cost)} · ${time}s${reason ? ` (${reason})` : ''}`,
+    };
+  }
+
+  /** A study button: the next level of a trade's or the academy's technology. */
+  private study(s: GameState, b: EntityId, item: StudyItem, key: string): Action {
+    const pl = s.players[this.player];
+    const d = studyOf(item);
+    const have = studyLevel(pl, d.id);
+    const icon = studyIcon(d.id, have);
+    if (have >= STUDY_LEVELS) return { key, tag: item, label: `${d.label} max`, enabled: false, icon, run: () => {}, hint: `${d.label} fully researched: ${d.describe(have * d.perLevel)}` };
+    const cost = itemCost(s, b, item) ?? {};
+    const reason = blockReason(s, b, item);
+    const time = Math.round(itemTime(item, pl.faction, have + 1) / studyMul(pl, 'scholarship'));
+    return {
+      key,
+      tag: item,
+      label: `${d.label} ${ROMAN[have + 1]}`,
+      cost,
+      enabled: !reason,
+      icon,
+      run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
+      hint: `Research ${d.names[have]}: ${d.describe((have + 1) * d.perLevel)}${have ? ' in total' : ''} · ${costText(cost)} · ${time}s${reason ? ` (${reason})` : ''}`,
     };
   }
 
@@ -572,7 +622,8 @@ export class Hud {
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
       bits.push(`Sight ${def.sight}`);
-      if (def.popCap) bits.push(`Housing +${def.popCap}`);
+      if (def.popCap) bits.push(`Housing +${def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[s.c.owner[id]], 'homes') : 0)}`);
+      if (def.accepts) bits.push(`Takes ${def.accepts.join(' and ')}, +${Math.round((YARD_BONUS - 1) * 100)}% a load`);
       this.status.append(head, sub, bar, el('div', 'status-stats', bits.join('   ·   ')));
       if (vet && s.c.owner[id] === this.player) {
         const next = RANKS[vet.rank + 1];
@@ -688,6 +739,7 @@ export class Hud {
 
   private itemName(pl: GameState['players'][number], item: ProductionItem): string {
     if (!isResearch(item)) return displayName(item as EntityKind, unitEra(pl, item as EntityKind), pl.faction);
+    if (isStudy(item)) return studyOf(item).names[Math.min(STUDY_LEVELS - 1, studyLevel(pl, studyOf(item).id))];
     const r = parseResearch(item);
     if (r.refit) return `${r.line.name} refit`;
     const lvl = Math.min(TECH_LEVELS, techLevel(pl, r.line.id, r.stat!) + 1);

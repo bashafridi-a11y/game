@@ -1,6 +1,7 @@
 import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
+import { takes } from '../engine/world';
 import type { SelectionController } from './selection';
 import { KINDS } from '../entities/types';
 import { isStronghold } from '../entities/defences';
@@ -16,11 +17,11 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
   sel.rightClickHandler = (wx, wy, target) => {
     const own = sel.ownSelected().filter((id) => s.c.kind[id] && !s.c.construction[id] && s.c.position[id] && s.c.kind[id] !== 'capital');
     const workers = own.filter((id) => s.c.worker[id]);
-    const others = own.filter((id) => !s.c.worker[id] && s.c.kind[id] !== 'house' && s.c.kind[id] !== 'storehouse' && s.c.kind[id] !== 'barracks');
+    const others = own.filter((id) => !s.c.worker[id] && !KINDS[s.c.kind[id]].isBuilding);
     const moveOthers = () => others.length && cmds.push({ type: 'move', player, ids: others, x: wx, y: wy });
 
     const ownBuilding = target !== null && s.c.owner[target] === player && KINDS[s.c.kind[target]].isBuilding;
-    const canHelp = ownBuilding && (s.c.construction[target!] !== undefined || needsRepair(s, target!) || (!!KINDS[s.c.kind[target!]].dropSite && workers.some((id) => s.c.worker[id].carry > 0)));
+    const canHelp = ownBuilding && (s.c.construction[target!] !== undefined || needsRepair(s, target!) || workers.some((id) => s.c.worker[id].carry > 0 && takes(s.c.kind[target!], s.c.worker[id].carryKind)));
     if (target !== null && workers.length && canHelp) {
       cmds.push({ type: 'help', player, ids: workers, target });
       moveOthers();

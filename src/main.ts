@@ -278,6 +278,7 @@ let lastCursor = '';
 // Dev builds only: a handle for headless screenshots and debugging (camera, state, fast-forward).
 if (import.meta.env.DEV) {
   (window as unknown as { __epochs: unknown }).__epochs = {
+    selection,
     state,
     cam,
     commands,

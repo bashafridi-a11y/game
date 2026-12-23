@@ -698,10 +698,10 @@ export class Renderer3D {
           }
           if (Math.random() < dt * (2 + 4 * heat)) this.fx3.emit('blacksmoke', cx, top * 0.9, cz, 1, 0.6 + heat * 0.8);
           if (Math.random() < dt * 2) this.fx3.light(cx, top + 0.3, cz, 0.6, 6 + 10 * heat);
-        } else if (cons === undefined && e.mb?.smoke?.length && Math.random() < dt * (kind === 'factory' ? 3 : 1.5)) {
+        } else if (cons === undefined && e.mb?.smoke?.length && Math.random() < dt * (kind === 'factory' || kind === 'workshop' ? 3 : 1.5)) {
           // Chimneys and hearths of lived-in houses and working yards.
           const at = e.mb.smoke[Math.floor(Math.random() * e.mb.smoke.length)];
-          this.fx3.emit('smoke', cx + at.x, by + at.y, cz + at.z, 1, kind === 'factory' ? 0.8 : 0.45);
+          this.fx3.emit('smoke', cx + at.x, by + at.y, cz + at.z, 1, kind === 'factory' || kind === 'workshop' ? 0.8 : 0.45);
         }
         if (cons !== undefined && Math.random() < dt * 1.2) this.fx3.emit('dust', cx + (Math.random() - 0.5) * def.size, by, cz + (Math.random() - 0.5) * def.size, 1, 0.6);
         if (sel || hpRatio < 1) {

@@ -4,7 +4,7 @@ import { FACTION_PATCHES, kindDef, type EntityKind, type KindPatch } from './typ
 
 /**
  * Playable cultures. Each has economic bonuses, a unique unit (trained at the
- * barracks from the Medieval Era) and a hero (one at a time, from the Iron Age).
+ * barracks, or the stables for riders, from the Medieval Era) and a hero (one at a time, from the Iron Age).
  * All names and designs are original to Epochs.
  */
 export interface FactionDef {
@@ -105,6 +105,9 @@ export const FACTIONS: FactionDef[] = [
     advanceTime: 0.75,
     cropYield: 1,
     patches: {
+      // The Lancers ride: they train at the stables.
+      barracks: { trains: ['melee', 'ranged'] },
+      stable: { trains: ['cavalry', 'unique'] },
       unique: { name: 'Sun Lancer', maxHp: 90, speed: 2.1, attack: { damage: 9, range: 0.8, cooldown: 1.7 }, role: 'cavalry' },
       hero: { name: 'Empress Saffira', maxHp: 300, speed: 2.2, attack: { damage: 17, range: 0.9, cooldown: 1.3 }, regen: 1.5, role: 'cavalry' },
     },

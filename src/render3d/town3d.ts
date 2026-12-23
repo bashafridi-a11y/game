@@ -20,7 +20,8 @@ export interface TownModel {
   smoke: Vector3[];
 }
 
-const TEAM_COLOR: Record<Team, string> = { blue: '#3f6fb0', red: '#b0402f' };
+export const TEAM_COLOR: Record<Team, string> = { blue: '#3f6fb0', red: '#b0402f' };
+export const GLOW: Record<Team, string> = { blue: '#58c8ff', red: '#ff7a4a' };
 /** How many different houses each era has. */
 export const HOUSES = [3, 3, 3, 4, 3, 3, 3, 2];
 const cache = new Map<string, TownModel | null>();
@@ -38,7 +39,7 @@ export function makeTown(kind: EntityKind, era: number, size: number, team: Team
     const k = new TownKit();
     if (!drawTown(k, kind, era, v, team)) t = null;
     else {
-      const model = k.build(era, team, TEAM_COLOR[team], team === 'blue' ? '#58c8ff' : '#ff7a4a');
+      const model = k.build(era, team, TEAM_COLOR[team], GLOW[team]);
       const height = new Box3().setFromObject(model).max.y;
       t = { model, scaffold: scaffolding(size, Math.min(height, size * 0.75), era, team), height, smoke: k.smoke };
     }
@@ -48,7 +49,7 @@ export function makeTown(kind: EntityKind, era: number, size: number, team: Team
 }
 
 /** Poles, planks and ladders round a building site. */
-function scaffolding(size: number, h: number, era: number, team: Team): Group {
+export function scaffolding(size: number, h: number, era: number, team: Team): Group {
   const k = new TownKit();
   const pole = era >= 6 ? 'iron' : 'log';
   const w = size / 2 - 0.08;

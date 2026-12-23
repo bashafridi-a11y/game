@@ -1,3 +1,4 @@
+import { isWorks, makeWorks } from './works3d';
 import { youngField } from './fields';
 import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
@@ -421,6 +422,14 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
     const root = new Group();
     root.add(bed, shoots);
     return { root, model: shoots, scaffold: null, height: 0.3 };
+  }
+  if (isWorks(kind)) {
+    // The buildings of the trades and arms, with loaded models (horses, engines) standing in their yards.
+    const works = makeWorks(assets, kind, era, size, team);
+    for (const p of works.props) if (p.name.startsWith('vehicles/')) reskin(p, 'building', era, team, team === 'blue' ? '#3f6fb0' : '#b0402f');
+    const root = new Group();
+    root.add(works.model, works.scaffold);
+    return { root, ...works };
   }
   const town = makeTown(kind, era, size, team, variant);
   if (town) {

@@ -131,11 +131,13 @@ describe('battle moves', () => {
 });
 
 describe('research', () => {
-  it('barracks offer stat upgrades and refits for their lines', () => {
+  it('each arm is upgraded at the building that trains it', () => {
     const items = researchAt('barracks');
     expect(items).toContain('foot.attack');
     expect(items).toContain('missile.range');
-    expect(items).toContain('refit.mounted');
+    expect(items).not.toContain('refit.mounted');
+    expect(researchAt('stable')).toContain('refit.mounted');
+    expect(researchAt('workshop')).toContain('siege.attack');
     expect(items).not.toContain('vehicle.attack');
     expect(researchAt('factory')).toContain('vehicle.armour');
   });
