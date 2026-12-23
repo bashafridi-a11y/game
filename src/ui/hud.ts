@@ -22,6 +22,9 @@ import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf,
 import { diveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
+import { itemLock, kindLock, lockText } from '../systems/unlocks';
+import type { ChapterDef } from '../entities/campaign';
+import { lockBadge } from './lockBadge';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
 import { portrait, showUnit } from './portrait';
 import { ICONS } from './icons';
@@ -107,6 +110,8 @@ interface Action {
   enabled: boolean;
   /** Works from its key only: no button (walls and gates on the main build page). */
   hidden?: boolean;
+  /** The campaign chapter that opens it, while the story holds it back. */
+  lock?: ChapterDef | null;
   icon?: HTMLCanvasElement;
   /** A unit whose still replaces the drawn icon once it is taken. */
   unit?: { kind: EntityKind; era: number; faction: string; color: string };
@@ -357,6 +362,7 @@ export class Hud {
         cost,
         hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' || item === 'scan' ? label : `${KINDS[item].flying || KINDS[item].naval ? 'Build' : 'Train'} ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
         enabled: !reason,
+        lock: itemLock(s, b, item),
         icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : item === 'scan' ? portrait('satstation', pl.era, pl.faction, pl.color, 30) : portrait(item, unitEra(pl, item), pl.faction, pl.color, 30),
         unit: item === 'advance' || item === 'strike' || item === 'scan' ? undefined : { kind: item, era: unitEra(pl, item), faction: pl.faction, color: pl.color },
         run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
@@ -437,13 +443,15 @@ export class Hud {
         if (!unlocked(k, pl.era)) return;
         const name = displayName(k, pl.era, pl.faction);
         const cost = costOf(k, pl.faction);
+        const lock = kindLock(s, k);
         out.push({
           key: slotKey(slot),
           tag: k,
           label: name,
           cost,
-          hint: `Build ${name}: ${costText(cost)} · ${what}`,
-          enabled: canAfford(pl.resources, cost),
+          hint: `Build ${name}: ${costText(cost)} · ${what}${lock ? ` (${lockText(lock)})` : ''}`,
+          enabled: !lock && canAfford(pl.resources, cost),
+          lock,
           icon: portrait(k, pl.era, pl.faction, pl.color, 30),
           run: () => this.placement.start(k),
           hidden,
@@ -589,6 +597,7 @@ export class Hud {
       cost,
       hint: `Raise ${displayName(kind, pl.era, pl.faction)} to level ${name}: ${describeLevel(kind, next)} · ${costText(cost)}${ids.length > 1 ? ' for this one' : ''} · ${Math.round(itemTime('fortify', pl.faction, next, kind))}s. It keeps shooting meanwhile.${reason ? ` (${reason})` : ''}`,
       enabled: !reason,
+      lock: itemLock(s, id, 'fortify'),
       icon,
       run: () => this.cmds.push({ type: 'train', player: this.player, ids: ready, item: 'fortify' }),
     };
@@ -612,6 +621,7 @@ export class Hud {
       label: done ? `${st.label} max` : `${st.label} ${ROMAN[lvl]}`,
       cost: done ? undefined : cost,
       enabled: !reason,
+      lock: itemLock(s, b, item),
       icon: techIcon(r.stat, have),
       run,
       hint: done
@@ -636,6 +646,7 @@ export class Hud {
       label: `${d.label} ${ROMAN[have + 1]}`,
       cost,
       enabled: !reason,
+      lock: itemLock(s, b, item),
       icon,
       run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
       hint: `Research ${d.names[have]}: ${d.describe((have + 1) * d.perLevel)}${have ? ' in total' : ''} · ${costText(cost)} · ${time}s${reason ? ` (${reason})` : ''}`,
@@ -658,6 +669,10 @@ export class Hud {
         }
         b.append(el('span', 'cmd-label', a.label), el('span', 'cmd-key', keyLabel(a.key)));
         if (a.cost) b.append(el('span', 'cmd-cost', shortCost(a.cost)));
+        if (a.lock) {
+          b.append(lockBadge(a.lock));
+          b.classList.add('locked');
+        }
         b.title = a.hint;
         if (a.tag) b.dataset.tag = a.tag;
         b.disabled = !a.enabled;

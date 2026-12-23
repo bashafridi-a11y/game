@@ -4,12 +4,13 @@ import { idx, inBounds } from '../engine/map';
 import { alarmOn, alarmWorkers, allClear, assignShelter, letOut } from './alarm';
 import { SIM_HZ, defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
 import { canAfford, canPlace, pay, takes } from '../engine/world';
-import { KINDS, SCAN, STRIKE, hasRally, unlocked } from '../entities/types';
+import { KINDS, SCAN, STRIKE, hasRally } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { canDigIn, digIn } from './digin';
 import { rangeFor } from '../engine/stats';
 import { canHit, gap, orderAttack, orderAttackMove, setPassive } from './combat';
 import { canGather, needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
+import { available } from './unlocks';
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 import { proclaim } from './decrees';
@@ -181,7 +182,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
       const def = KINDS[cmd.kind];
       const workers = owned.filter((id) => s.c.kind[id] === 'worker');
       const cost = costOf(cmd.kind, player.faction);
-      if (!def.buildable || !unlocked(cmd.kind, player.era) || !workers.length || !canPlace(s, cmd.kind, cmd.x, cmd.y) || !canAfford(player.resources, cost)) break;
+      if (!def.buildable || !available(s, cmd.player, cmd.kind) || !workers.length || !canPlace(s, cmd.kind, cmd.x, cmd.y) || !canAfford(player.resources, cost)) break;
       pay(player.resources, cost);
       const site = spawn(s, cmd.kind, cmd.player, cmd.x, cmd.y);
       s.c.construction[site] = 0;
@@ -193,7 +194,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'buildLine': {
       const def = KINDS[cmd.kind];
       const workers = owned.filter((id) => s.c.kind[id] === 'worker');
-      if (!def.buildable || def.size !== 1 || !unlocked(cmd.kind, player.era) || !workers.length) break;
+      if (!def.buildable || def.size !== 1 || !available(s, cmd.player, cmd.kind) || !workers.length) break;
       const cost = costOf(cmd.kind, player.faction);
       let first: EntityId = 0;
       for (const [x, y] of lineTiles(cmd.x0, cmd.y0, cmd.x1, cmd.y1).slice(0, MAX_LINE)) {

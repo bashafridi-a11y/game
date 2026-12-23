@@ -6,6 +6,7 @@ import { defOf, garrisonOf, populationOf, populationWithQueued, say, type Entity
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
 import { isStronghold } from '../entities/defences';
 import { ERAS } from '../entities/eras';
+import { available, nextEra } from './unlocks';
 import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, motorised, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost } from './production';
@@ -475,7 +476,7 @@ function think(s: GameState, p: number): void {
     ['satstation', lv.research === 'none' ? 0 : 1, 18],
   ];
   for (const [kind, count, minWorkers] of want) {
-    if (!unlocked(kind, pl.era) || workers.length < minWorkers) continue;
+    if (!available(s, p, kind) || workers.length < minWorkers) continue;
     if (mine(s, p, kind).length >= count || sites.some((id) => s.c.kind[id] === kind)) continue;
     if (build(kind, home, 5, 16)) break;
   }
@@ -486,10 +487,10 @@ function think(s: GameState, p: number): void {
   const GROUND_TOWERS: EntityKind[] = ['tower', unlocked('rockettower', pl.era) ? 'rockettower' : 'bombard'];
   const towers = mine(s, p).filter((id) => GROUND_TOWERS.includes(s.c.kind[id]));
   const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
-  if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
+  if (available(s, p, 'tower') && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
     // The two types in turn; a plain tower while the next type is locked or too dear.
     const next = GROUND_TOWERS[towers.length % GROUND_TOWERS.length];
-    const kind = unlocked(next, pl.era) && canAfford(res, costOf(next, pl.faction)) ? next : 'tower';
+    const kind = available(s, p, next) && canAfford(res, costOf(next, pl.faction)) ? next : 'tower';
     // Each tower watches another side; when that side is full of town, the next one will do.
     const sides = [0, 0.8, -0.8, Math.PI];
     for (let i = 0; i < sides.length; i++) {
@@ -501,7 +502,7 @@ function think(s: GameState, p: number): void {
   }
   // The Modern Era's launchers come on top: a rocket post by the road the enemy takes, a missile site behind.
   const launchers = lv.research === 'none' ? [] : (['rocketpost', 'missilesite'] as const);
-  const nextLauncher = launchers.find((k) => unlocked(k, pl.era) && !mine(s, p, k).length && !sites.some((id) => s.c.kind[id] === k));
+  const nextLauncher = launchers.find((k) => available(s, p, k) && !mine(s, p, k).length && !sites.some((id) => s.c.kind[id] === k));
   if (nextLauncher && workers.length >= 12 && towers.length >= 2 && !sites.some((id) => isStronghold(s.c.kind[id])) && canAfford(res, costOf(nextLauncher, pl.faction))) {
     const out = nextLauncher === 'missilesite' ? -5 : 7;
     build(nextLauncher, [home[0] + ex * out, home[1] + ey * out], 0, 8);
@@ -530,16 +531,20 @@ function think(s: GameState, p: number): void {
   }
 
   // Save up for the next era once a small guard exists (unless under attack).
-  const nextEra = ERAS[pl.era + 1];
+  // At a story chapter's ceiling the same sum is still put by, once, and the army stays
+  // near the size it has while saving, so the enemy does not turn the price of an era into soldiers.
+  const beyond = nextEra(s, p) ? null : ERAS[pl.era + 1];
+  const ahead = nextEra(s, p) ?? (beyond && !canAfford(res, beyond.advanceCost) ? beyond : null);
   // A big enough army saves even while a few workers are missing, so several barracks cannot eat the next era.
   const guard = Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize));
-  const saving = !!nextEra && army.length >= guard && (workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack) || army.length >= guard * 2);
+  const armyCap = beyond ? Math.min(lv.armyCap, Math.ceil(guard * 1.5)) : lv.armyCap;
+  const saving = !!ahead && army.length >= guard && (workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack) || army.length >= guard * 2);
 
   // --- Strongholds, out of spare stone only (Easy sticks to plain towers): one
   // castle on the enemy's side of town, then raise the works a level at a time.
   if (lv.research !== 'none' && !saving && workers.length >= 14) {
     const spare = (c: Partial<Resources>) => res.wood - (c.wood ?? 0) >= 100 && res.gold - (c.gold ?? 0) >= 50 && res.stone - (c.stone ?? 0) >= 50;
-    if (unlocked('castle', pl.era) && !mine(s, p, 'castle').length && !sites.some((id) => isStronghold(s.c.kind[id]))) {
+    if (available(s, p, 'castle') && !mine(s, p, 'castle').length && !sites.some((id) => isStronghold(s.c.kind[id]))) {
       if (spare(costOf('castle', pl.faction))) build('castle', [home[0] + ex * 7, home[1] + ey * 7], 0, 9);
     } else {
       const works = mine(s, p).filter((id) => isStronghold(s.c.kind[id]) && s.c.construction[id] === undefined);
@@ -558,7 +563,7 @@ function think(s: GameState, p: number): void {
 
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
-    const opts = (kindDefOf(k, pl.faction).trains ?? []).filter((it) => isUnitItem(it) && unlocked(it, pl.era) && !WING_KINDS.includes(it));
+    const opts = (kindDefOf(k, pl.faction).trains ?? []).filter((it) => isUnitItem(it) && available(s, p, it) && !WING_KINDS.includes(it));
     // Barracks: mostly foot, leaning on the elite once they unlock.
     if (k === 'barracks') opts.push('melee');
     if (opts.includes('unique')) opts.push('unique');
@@ -607,7 +612,7 @@ function think(s: GameState, p: number): void {
   }
   for (const b of producers) {
     if (saving) break;
-    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= (s.c.kind[b] === 'airfield' ? 1 : 2) || popQ >= pop.max - (workers.length < workerTarget ? 3 : 1) || army.length >= lv.armyCap) continue;
+    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= (s.c.kind[b] === 'airfield' ? 1 : 2) || popQ >= pop.max - (workers.length < workerTarget ? 3 : 1) || army.length >= armyCap) continue;
     const opts = roster(b);
     if (!opts.length) continue;
     let item = opts[(ai.thinkCount + b) % opts.length];
@@ -628,7 +633,7 @@ function think(s: GameState, p: number): void {
     if (cost && res.food - (cost.food ?? 0) >= 50 && (['food', 'wood', 'gold', 'stone'] as const).every((k) => !cost[k] || res[k] - cost[k]! >= (hold[k] ?? 0))) issue(s, { type: 'train', player: p, ids: [b], item });
   }
   if (capital && !saving && s.c.production[capital].queue.length < 2) {
-    if (unlocked('hero', pl.era) && !blockReason(s, capital, 'hero') && res.food > 400) issue(s, { type: 'train', player: p, ids: [capital], item: 'hero' });
+    if (available(s, p, 'hero') && !blockReason(s, capital, 'hero') && res.food > 400) issue(s, { type: 'train', player: p, ids: [capital], item: 'hero' });
     else if (army.length >= 6 && mine(s, p, 'healer').length < Math.floor(army.length / 8) && !blockReason(s, capital, 'healer')) issue(s, { type: 'train', player: p, ids: [capital], item: 'healer' });
   }
 
@@ -662,7 +667,7 @@ function think(s: GameState, p: number): void {
   if (grounded.length) issue(s, { type: 'survey', player: p, ids: grounded });
 
   // --- Advance eras when the economy can carry it.
-  const next = ERAS[pl.era + 1];
+  const next = nextEra(s, p);
   const advancing = mine(s, p).some((id) => s.c.production[id]?.queue.includes('advance'));
   if (capital && next && !advancing && workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack) && canAfford(res, next.advanceCost)) {
     issue(s, { type: 'train', player: p, ids: [capital], item: 'advance' });

@@ -10,6 +10,7 @@ import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, defenceTime
 import { STUDY_LEVELS, isStudy, studyCost, studyLevel, studyMul, studyOf } from '../entities/studies';
 import { keepHealthRatio, levelOf, techLevel } from '../engine/stats';
 import type { Player } from '../engine/state';
+import { itemLock, lockText } from './unlocks';
 import { groupMove, passableFn, sailableFn } from './movement';
 import { canGather, orderGather } from './economy';
 import { startSurvey } from './recon';
@@ -103,6 +104,8 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
   if (!pr || s.c.construction[building] !== undefined) return 'Not ready';
   const research = isResearch(item);
   if (research ? !researchAt(s.c.kind[building]).includes(item) : !kindDef(s.c.kind[building], s.players[s.c.owner[building]].faction).trains?.includes(item)) return 'Not trained here';
+  const lock = itemLock(s, building, item);
+  if (lock) return lockText(lock);
   if (pr.queue.length >= MAX_QUEUE) return 'Queue full';
   const player = s.players[s.c.owner[building]];
   if (research) {

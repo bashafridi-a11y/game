@@ -2,8 +2,8 @@ import { populationOf, populationWithQueued, type EntityId, type GameState, type
 import { canAfford, distToEntity } from '../engine/world';
 import { idx, inBounds } from '../engine/map';
 import { maxHpFor, rangeFor } from '../engine/stats';
-import { KINDS, WING_KINDS, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
-import { ERAS } from '../entities/eras';
+import { KINDS, WING_KINDS, type EntityKind, type ProductionItem } from '../entities/types';
+import { available, nextEra } from './unlocks';
 import { difficulty } from '../entities/difficulty';
 import { applyCommand } from './commands';
 import { blockReason, costOf, itemCost } from './production';
@@ -70,7 +70,7 @@ export function bombTarget(s: GameState, p: number, home: [number, number]): Ent
 
 /** One think of the air war. Returns what the next aircraft (or the airfield) costs while it waits for the money. */
 export function airThink(s: GameState, p: number, ctx: AirContext): Partial<Resources> | null {
-  if (!unlocked('flak', s.players[p].era)) return null;
+  if (!(['flak', 'airfield'] as const).some((k) => available(s, p, k))) return null;
   const wish = wingAndFlak(s, p, ctx);
   flyWing(s, p, ctx.home);
   return wish;
@@ -88,7 +88,7 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
   // --- Flak: one battery on the enemy's side of town, more when their aircraft have been seen.
   const flak = own('flak');
   const flakWant = lv.research === 'none' ? (seen >= 1 ? 1 : 0) : Math.min(3, (seen > 0 || pl.era >= 6 ? 1 : 0) + Math.floor(seen / 3));
-  if (flak.length < flakWant && !flak.some((id) => s.c.construction[id] !== undefined) && (!saving || seen >= 1) && canAfford(pl.resources, costOf('flak', pl.faction))) {
+  if (available(s, p, 'flak') && flak.length < flakWant && !flak.some((id) => s.c.construction[id] !== undefined) && (!saving || seen >= 1) && canAfford(pl.resources, costOf('flak', pl.faction))) {
     const turn = [0, 2.2, -2.2][flak.length];
     const dx = toFoe[0] * Math.cos(turn) - toFoe[1] * Math.sin(turn);
     const dy = toFoe[0] * Math.sin(turn) + toFoe[1] * Math.cos(turn);
@@ -100,7 +100,7 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
   const fighters = own('fighter');
   const fields = own('airfield').filter((id) => s.c.construction[id] === undefined);
   const field = fields.find((id) => baysFree(s, id) > 0) ?? fields[0];
-  if (field === undefined) return own('airfield').length ? null : costOf('airfield', pl.faction);
+  if (field === undefined) return own('airfield').length || !available(s, p, 'airfield') ? null : costOf('airfield', pl.faction);
   if (baysFree(s, field) <= 0) return null;
   const queue = s.c.production[field].queue;
   const count = (k: EntityKind, have: EntityId[]) => have.length + queue.filter((q) => q === k).length;
@@ -115,7 +115,7 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
     return null;
   };
   // Money beyond what the next era costs may go into bombers.
-  const era = ERAS[pl.era + 1]?.advanceCost;
+  const era = nextEra(s, p)?.advanceCost;
   const spare = (item: EntityKind & ProductionItem) => (['wood', 'gold'] as const).every((k) => pl.resources[k] >= (era?.[k] ?? 0) + (itemCost(s, field, item)![k] ?? 0));
   // Enemies in the air are answered even while saving for the next era.
   if (count('fighter', fighters) < fighterWant && (!saving || seen >= 1)) return buy('fighter');

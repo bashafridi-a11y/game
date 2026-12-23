@@ -3,6 +3,7 @@ import { populationOf, populationWithQueued, type EntityId, type GameState, type
 import { SEA, canAfford, distToEntity, nearestResource, regionLabels, regionSizes } from '../engine/world';
 import { hiddenFrom } from '../engine/depth';
 import { maxHpFor } from '../engine/stats';
+import { available, kindLock } from './unlocks';
 import { FLEET_KINDS, KINDS, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { difficulty } from '../entities/difficulty';
 import { applyCommand } from './commands';
@@ -78,7 +79,7 @@ const CARRIER_REACH = 15;
 
 /** The kind of ship this fleet is shortest of. */
 export function nextShip(era: number, have: (k: EntityKind) => number, total: number, subsAbout: boolean, can: (k: EntityKind) => boolean = () => true): EntityKind {
-  if (era < 5) return unlocked('siegeship', era) && have('siegeship') * 3 < total ? 'siegeship' : 'warship';
+  if (era < 5) return unlocked('siegeship', era) && can('siegeship') && have('siegeship') * 3 < total ? 'siegeship' : 'warship';
   let best: EntityKind = 'warship';
   let most = -Infinity;
   for (const [k, share] of FLEET_MIX) {
@@ -142,7 +143,7 @@ export function navyThink(s: GameState, p: number, ctx: NavyContext): Partial<Re
 
   // A fleet, if this sea reaches the enemy's shore.
   const foeCoast = foeHome && coastNear(s, foeHome[0], foeHome[1], FOE_COAST_RANGE, sea);
-  if (!foeCoast || !unlocked('warship', pl.era)) return null;
+  if (!foeCoast || !available(s, p, 'warship')) return null;
   const ships = s.entities.filter((id) => s.c.owner[id] === p && FLEET_KINDS.includes(s.c.kind[id]));
   const shipWant = Math.min(10, Math.round((2 + pl.era) * lv.waveSize));
   const building = FLEET_KINDS.reduce((n, k) => n + queued(k), 0);
@@ -152,7 +153,7 @@ export function navyThink(s: GameState, p: number, ctx: NavyContext): Partial<Re
   const carriers = mine(s, p, 'carrier');
   // One carrier, once there is a fleet to screen it; the next ship waits while its price is put by.
   let wish: Partial<Resources> | null = null;
-  const wantCarrier = !saving && lv.research !== 'none' && unlocked('carrier', pl.era) && hasNeeds(s, p, 'carrier') && !carriers.length && !queued('carrier') && ships.length >= 3 && popQ < pop.max - 6;
+  const wantCarrier = !saving && lv.research !== 'none' && available(s, p, 'carrier') && hasNeeds(s, p, 'carrier') && !carriers.length && !queued('carrier') && ships.length >= 3 && popQ < pop.max - 6;
   if (wantCarrier && pr.queue.length < 2) {
     const cost = itemCost(s, dock, 'carrier')!;
     wish = cost;
@@ -160,7 +161,7 @@ export function navyThink(s: GameState, p: number, ctx: NavyContext): Partial<Re
   }
   for (const c of carriers) flyCarrier(s, p, c, saving);
   if (!wantCarrier && (!saving || ships.length < 2) && ships.length + building < shipWant && pr.queue.length < 2 && popQ < pop.max - 2) {
-    const item = nextShip(pl.era, have, ships.length + building, subsAbout, (k) => hasNeeds(s, p, k));
+    const item = nextShip(pl.era, have, ships.length + building, subsAbout, (k) => hasNeeds(s, p, k) && !kindLock(s, k));
     const cost = itemCost(s, dock, item);
     if (cost) wish = cost;
     if (cost && !blockReason(s, dock, item) && res.food >= 100 && res.wood - (cost.wood ?? 0) >= 60) issue({ type: 'train', player: p, ids: [dock], item });

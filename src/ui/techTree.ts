@@ -1,4 +1,8 @@
 import type { GameState, Player, Resources } from '../engine/state';
+import type { ChapterDef } from '../entities/campaign';
+import { chapterIndex } from '../entities/campaignTech';
+import { eraLock, kindLock, lockText, researchLock } from '../systems/unlocks';
+import { lockBadge } from './lockBadge';
 import { ERAS } from '../entities/eras';
 import { FACTIONS, displayName, factionOf } from '../entities/factions';
 import { ADVANCE_TIME, KINDS, damageOf, kindDef, maxHpOf, reachOf, type EntityKind } from '../entities/types';
@@ -225,8 +229,21 @@ export function openTechTree(): void {
     if (pl) line('You', status(item, row, pl));
     foot.replaceChildren(art, text);
   };
+  /** In the campaign: the later chapter that brings this, if the story still holds it back. */
+  const sealed = (item: TreeItem, row: TreeRow): ChapterDef | null => {
+    if (!mine() || !source) return null;
+    const s = source.state;
+    if (item.type === 'kind') {
+      // A later version needs its era as well as the unit itself: whichever comes last.
+      const [a, b] = [kindLock(s, item.kind), eraLock(s, item.era)];
+      return a && b ? (chapterIndex(a.id) > chapterIndex(b.id) ? a : b) : a ?? b;
+    }
+    return kindLock(s, row.building) ?? (item.type === 'research' ? researchLock(s, item.era) : null);
+  };
   const status = (item: TreeItem, row: TreeRow, pl: Player): string => {
     if (item.type === 'research' && learned(item)) return 'already learned';
+    const c = sealed(item, row);
+    if (c) return lockText(c);
     if (pl.era < item.era) return `opens in the ${ERAS[item.era].name}`;
     if (item.type === 'kind' && displayName(item.kind, pl.era, faction) !== item.name) return `now the ${displayName(item.kind, pl.era, faction)}`;
     if (item.type === 'kind' && KINDS[item.kind].isBuilding) return owned(item.kind) ? `you have ${owned(item.kind)}` : 'ready to build';
@@ -234,15 +251,17 @@ export function openTechTree(): void {
     return b.some((k) => owned(k)) ? 'ready' : `first build: ${displayName(b[0], pl.era, faction)}`;
   };
   const hook = (e: HTMLElement, item: TreeItem, row: TreeRow) => {
+    const c = sealed(item, row);
+    if (c) e.append(lockBadge(c));
     e.addEventListener('mouseenter', () => describe(item, row, e));
     e.addEventListener('focus', () => describe(item, row, e));
   };
-  const later = (item: TreeItem) => !!mine() && mine()!.era < item.era;
+  const later = (item: TreeItem, row: TreeRow) => !!mine() && (mine()!.era < item.era || !!sealed(item, row));
 
   // ---- Cards.
   const kindCard = (item: KindItem, row: TreeRow): HTMLElement => {
     const building = KINDS[item.kind].isBuilding;
-    const b = h('button', `tt-card${building ? ' building' : ''}${item.from ? '' : ' new'}${later(item) ? ' later' : ''}`);
+    const b = h('button', `tt-card${building ? ' building' : ''}${item.from ? '' : ' new'}${later(item, row) ? ' later' : ''}`);
     b.dataset.kind = item.kind;
     b.append(pics.frameOf(item.kind, item.era, faction), h('span', 'tt-name', item.name));
     hook(b, item, row);
@@ -258,7 +277,7 @@ export function openTechTree(): void {
       for (const m of makes) {
         if (m.type === 'kind') wrap.append(kindCard(m, row));
         else {
-          const b = h('button', `tt-card new${later(m) ? ' later' : ''}`);
+          const b = h('button', `tt-card new${later(m, row) ? ' later' : ''}`);
           const pic = h('div', 'tt-pic glyph');
           const img = h('img');
           img.alt = '';
@@ -283,7 +302,7 @@ export function openTechTree(): void {
           wrap.append(h('span', 'tt-line', r.line));
           line = r.line;
         }
-        const b = h('button', `tt-chip${learned(r) ? ' done' : ''}${later(r) ? ' later' : ''}`);
+        const b = h('button', `tt-chip${learned(r) ? ' done' : ''}${later(r, row) ? ' later' : ''}`);
         b.setAttribute('aria-label', `${r.name}: ${r.text}`);
         const img = h('img');
         img.alt = '';
@@ -313,6 +332,11 @@ export function openTechTree(): void {
         cost.title = `Advance from your capital: ${costText(e.advanceCost)}, about ${Math.round(ADVANCE_TIME * factionOf(faction).advanceTime)} seconds`;
         cell.append(cost);
       } else cell.append(h('span', 'tt-cost', 'where you begin'));
+      const shut = mine() && source ? eraLock(source.state, i) : null;
+      if (shut) {
+        cell.append(lockBadge(shut));
+        cell.title = lockText(shut);
+      }
       if (mine()?.era === i) cell.append(h('div', 'tt-here', 'Now'));
       top.append(cell);
     });
