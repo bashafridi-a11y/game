@@ -642,10 +642,10 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
       f.cyl('steel', x, 0.015, z, 0.34, 0.38, 0.05, 28);
       glowRing(f, x, 0.07, z, 0.28, 0.014);
     }
-    props.push(['real/gaz', -0.75, 0.16, 0.72, 0.82, 0.2], ['real/gaz', 1.0, 0.16, 0.72, 0.82, -0.3]);
+    props.push(['proc/skimmer', -0.75, 0.16, 0.72, 0.82, 0.2 + Math.PI / 2], ['proc/skimmer', 1.0, 0.16, 0.72, 0.82, -0.3 + Math.PI / 2]);
   } else {
     for (const x of [-1.2, -0.6, 0, 0.6]) f.box(PLASTER, x, 0.018, 0.75, 0.02, 0.006, 0.8);
-    props.push(['real/gaz', -0.9, 0.02, 0.72, 0.86, 0], ['real/gaz', -0.3, 0.02, 0.72, 0.86, 0], ['real/uaz', 0.32, 0.02, 0.7, 0.95, 0]);
+    props.push(['proc/scoutcar', -0.9, 0.02, 0.72, 0.86, 0], ['proc/scoutcar', -0.3, 0.02, 0.72, 0.86, 0], ['proc/rockettruck', 0.32, 0.02, 0.7, 1.0, 0]);
     // Fuel point.
     f.put('steel', new CylinderGeometry(0.17, 0.17, 0.56, 18), 1.12, 0.3, 0.95, Math.PI / 2);
     for (const z of [0.76, 1.14]) f.box('iron', 1.12, 0, z, 0.26, 0.16, 0.05);

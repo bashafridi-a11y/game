@@ -2,16 +2,17 @@ import { isWorks, makeWorks } from './works3d';
 import { youngField } from './fields';
 import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
-import type { EntityKind } from '../entities/types';
+import { KINDS, type EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { gaitFor, makeGait, type GaitRig } from './gait';
 import { buildingSpec, unitSpec, type Team } from './catalog';
 import { adornRank, adornRider, dressHorse } from './gear';
 import { dressFolk, makePoser, makeVisor, type Load, type Poser } from './folk';
 import { makeProp } from './props';
-import { hasTrim, makeTrim } from './trims3d';
+import { type Action, makeAction } from './action';
+import { fitTrim, hasTrim } from './trims3d';
 import { makeTown } from './town3d';
-import { craftPaint, paintHull } from './craftKit';
+import { craftPaint, repaint } from './craftKit';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import type { Anim3, Tool3 } from './units3d';
 
@@ -32,19 +33,12 @@ function reskin(root: Object3D, mode: 'building' | 'vehicle', era: number, team:
   });
 }
 
-
-/** Repaint the owner's parts of a machine built with craftKit.ts. */
-function recolour(root: Object3D, color: string): void {
-  root.traverse((o) => {
-    const mesh = o as Mesh;
-    if (mesh.isMesh && (mesh.material as Material).name === 'craft') mesh.material = craftPaint(color);
-  });
-}
-
 export interface ModelUnit {
   root: Group;
   body: Group;
   height: number;
+  /** Turrets, barrels and throwing arms, for machines that have them. */
+  action: Action | null;
   update: (anim: Anim3, dt: number, tool: Tool3, load?: Load | null, speed?: number) => void;
   die: () => void;
   /** Flyers: tip the craft about its own middle (after `update`). `bank` rolls into a turn, `pitch` raises the nose. */
@@ -196,9 +190,6 @@ float steelOf(vec3 c) {
   return m;
 }
 
-/** Metres from tail to muzzle of the modern tank, whose model has units of its own. */
-const TANK_LENGTH = 9;
-
 let seedCounter = 0;
 
 export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string, rank = 0, gear = 0, variant = 0): ModelUnit | null {
@@ -245,12 +236,6 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     }
     gait = makeGait(rigScene);
     if (spec.visor) makeVisor(rigScene, color);
-    if (spec.ride === 'real/abrams') {
-      const size = assets.box(spec.ride)!.size;
-      v.traverse((o) => {
-        if ((o as Mesh).isMesh) paintHull(o as Mesh, era >= 7 ? 'greyDark' : 'olive', TANK_LENGTH / Math.max(size.x, size.z), color);
-      });
-    }
     if (spec.team || spec.rack) {
       v.traverse((o) => {
         const mesh = o as Mesh;
@@ -266,7 +251,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           m.metalness = 0;
           mesh.material = m;
         } else if (mm.name === 'craft') {
-          mesh.material = craftPaint(color);
+          mesh.material = craftPaint(color, mesh.geometry.userData.shade);
         } else if (mm.name === 'proc-owner') {
           // Procedural hulls: sails, strakes and stripes simply take the owner's colour.
           const m = mm.clone();
@@ -298,25 +283,13 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (spec.deck) {
       const d = assets.fitted(spec.deck.model, { length: spec.deck.len });
       if (d) {
-        recolour(d, color);
+        repaint(d, color);
         d.position.set(spec.deck.z, spec.deck.y, 0);
         d.rotation.y = Math.PI / 2;
         body.add(d);
       }
     }
-    if (hasTrim(spec.ride)) {
-      const trim = makeTrim(spec.ride, era, gear, rank, color);
-      if (trim) {
-        if (spec.ride === 'real/abrams') {
-          // This one is modelled lengthways along X, in units of its own.
-          trim.scale.setScalar(Math.max(b.size.x, b.size.z) / TANK_LENGTH);
-          trim.rotation.y = Math.PI / 2;
-        }
-        // The car's bonnet points to -Z.
-        if (spec.ride === 'real/gaz') trim.rotation.y = Math.PI;
-        v.children[0].children[0].add(trim);
-      }
-    }
+    if (hasTrim(spec.ride)) fitTrim(v.children[0].children[0], spec.ride, gear, rank, color);
     if (spec.rack) {
       // Rocket pods: two banks of launch tubes on a tilted frame over the rear deck.
       const len = spec.rideLen ?? 1;
@@ -369,10 +342,11 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (prev) a.crossFadeFrom(prev, 0.2, false);
     rideCur = name;
   };
+  const action = makeAction(body);
   // Propellers, rotors and radars (air3d.ts) turn on their own axis.
   const spinners: Array<[Object3D, 'x' | 'y' | 'z', number]> = [];
   root.traverse((o) => {
-    if (/^spin-[xyz]$/.test(o.name)) spinners.push([o, o.name[5] as 'x' | 'y' | 'z', hover ? 26 : 1.6]);
+    if (/^spin-[xyz]$/.test(o.name)) spinners.push([o, o.name[5] as 'x' | 'y' | 'z', KINDS[kind].flying ? 26 : 1.6]);
   });
   // Drone propellers.
   const rotors: Object3D[] = [];
@@ -392,6 +366,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     root,
     body,
     height,
+    action,
     lean: hover ? (yaw, bank, pitch) => {
       body.rotation.set(bank, yaw, pitch, 'YXZ');
       body.position.add(swung.copy(pivot).applyEuler(body.rotation).negate().add(pivot));
@@ -468,7 +443,7 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
   if (isWorks(kind)) {
     // The buildings of the trades and arms, with loaded models (horses, engines) standing in their yards.
     const works = makeWorks(assets, kind, era, size, team);
-    for (const p of works.props) if (p.name.startsWith('proc/')) recolour(p, team === 'blue' ? '#3f6fb0' : '#b0402f');
+    for (const p of works.props) if (p.name.startsWith('proc/')) repaint(p, team === 'blue' ? '#3f6fb0' : '#b0402f');
     const root = new Group();
     root.add(works.model, works.scaffold);
     return { root, ...works };

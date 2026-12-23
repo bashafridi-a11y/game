@@ -61,18 +61,24 @@ function flakBarrel(c: Craft, x: number, y: number, len: number, r: number): voi
   for (let i = 0; i < 6; i++) c.ring('steel', x, y, 0.42 + i * 0.075, r * 1.85, r * 0.2, 'z', 14);
 }
 
-/** Tracks as separate links round sprung road wheels, with the hull above them. */
-function trackedHull(c: Craft, p: Paint, len: number, w: number): void {
+/** A part of the hull that turns round the vertical axis at `z`; `make` still builds in the hull's own coordinates. */
+export function turretAt(c: Craft, z: number, make: (c: Craft) => void): void {
+  c.within(0, 0, z, {}, () => c.sub('turret', (t) => t.within(0, 0, -z, {}, () => make(t))));
+}
+
+/** Tracks as separate links round sprung road wheels, with the hull above them. `skirt` is the depth of the side plates (0 = open). */
+export function trackedHull(c: Craft, p: Paint, len: number, w: number, o: { wheels?: number; radius?: number; skirt?: number } = {}): void {
   const h = len / 2;
-  c.slab(p, [[h, 1.02], [h - 0.55, 0.52], [-h + 0.5, 0.48], [-h, 0.85], [-h + 0.05, 1.5], [h - 1.5, 1.5], [h - 0.1, 1.18]], w);
+  c.slab(p, [[h, 1.02], [h - 0.55, 0.52], [-h + 0.5, 0.48], [-h, 0.85], [-h + 0.05, 1.5], [h - 1.5, 1.5], [h - 0.1, 1.18]], w - 0.26);
   for (const s of [1, -1]) {
-    const x = s * (w / 2 + 0.24);
+    // Broad tracks: they fill the space under the fenders and show their cleats at both ends.
+    const x = s * (w / 2 + 0.2);
     // The run of the track: over the return rollers, round sprocket and idler, flat on the ground.
     const r = 0.42;
     const [z0, z1] = [-h + 0.5, h - 0.55];
     const flat = z1 - z0;
     const total = flat * 2 + TAU * r;
-    const n = Math.round(total / 0.2);
+    const n = Math.round(total / 0.24);
     for (let i = 0; i < n; i++) {
       const d = (i / n) * total;
       let [z, y, a] = [0, 0, 0];
@@ -86,38 +92,43 @@ function trackedHull(c: Craft, p: Paint, len: number, w: number): void {
         [z, y, a] = [z0 - Math.sin(t) * r, 0.03 + r + Math.cos(t) * r, Math.PI + t];
       }
       c.within(x, y, z, { pitch: a }, () => {
-        c.box('gunmetal', 0, 0, 0, 0.46, 0.05, 0.17);
-        c.box('gunmetal', 0, -0.03, 0, 0.46, 0.04, 0.05);
+        c.box('iron', 0, 0, 0, 0.64, 0.07, 0.2);
+        c.box('gunmetal', 0, -0.055, 0, 0.66, 0.06, 0.08);
       });
     }
     for (const z of [z0, z1]) {
-      c.turn('greyDark', x, 0.45, z, [[-0.2, 0], [-0.2, 0.32], [-0.1, 0.37], [0.1, 0.37], [0.2, 0.32], [0.2, 0.2], [0.14, 0.16], [0.24, 0.12], [0.24, 0]].map(([a, b]) => [a * s, b]) as Array<[number, number]>, 'x', 18);
-      for (let i = 0; i < 8; i++) c.ball('dark', x + s * 0.19, 0.45 + Math.cos(i * 0.785) * 0.24, z + Math.sin(i * 0.785) * 0.24, 0.035);
+      c.turn('greyDark', x, 0.45, z, [[-0.28, 0], [-0.28, 0.32], [-0.14, 0.37], [0.14, 0.37], [0.28, 0.32], [0.28, 0.2], [0.22, 0.16], [0.34, 0.12], [0.34, 0]].map(([a, b]) => [a * s, b]) as Array<[number, number]>, 'x', 18);
+      for (let i = 0; i < 8; i++) c.ball('steel', x + s * 0.28, 0.45 + Math.cos(i * 0.785) * 0.24, z + Math.sin(i * 0.785) * 0.24, 0.035);
     }
-    const wheels = 6;
+    const wheels = o.wheels ?? 6;
+    const R = o.radius ?? 0.3;
+    const skirt = o.skirt ?? 0.36;
     for (let i = 0; i < wheels; i++) {
       const z = z0 + 0.62 + (i * (flat - 1.24)) / (wheels - 1);
-      c.turn('tyre', x, 0.35, z, [[-0.19, 0.2], [-0.19, 0.27], [-0.14, 0.3], [0.14, 0.3], [0.19, 0.27], [0.19, 0.2]], 'x', 18);
-      c.turn(p, x, 0.35, z, [[0.1, 0.21], [0.17, 0.21], [0.12, 0.12], [0.22, 0.09], [0.22, 0]].map(([a, b]) => [a * s, b]) as Array<[number, number]>, 'x', 16);
+      c.turn('tyre', x, R + 0.05, z, [[-0.27, R - 0.1], [-0.27, R - 0.03], [-0.22, R], [0.22, R], [0.27, R - 0.03], [0.27, R - 0.1]], 'x', 20);
+      c.turn(p, x, R + 0.05, z, [[0.18, R - 0.09], [0.26, R - 0.09], [0.2, R * 0.4], [0.31, 0.1], [0.31, 0]].map(([a, b]) => [a * s, b]) as Array<[number, number]>, 'x', 16);
     }
-    for (let i = 0; i < 3; i++) c.turn('greyDark', x, 0.78, z0 + flat * (0.22 + i * 0.28), [[-0.15, 0], [-0.15, 0.09], [0.15, 0.09], [0.15, 0]], 'x', 12);
+    for (let i = 0; i < 3; i++) c.turn('greyDark', x, 0.78, z0 + flat * (0.22 + i * 0.28), [[-0.24, 0], [-0.24, 0.09], [0.24, 0.09], [0.24, 0]], 'x', 12);
     // Fender, tool stowage, hinged skirt plates.
-    c.box(p, x, 1.02, -0.1, 0.62, 0.06, len - 0.2);
-    c.box(p, x, 0.9, h - 0.05, 0.6, 0.05, 0.4, -0.7);
-    for (let i = 0; i < 5; i++) {
+    c.box(p, x, 1.02, -0.05, 0.74, 0.07, len - 1.1);
+    c.box(p, x, 1.0, h - 0.48, 0.74, 0.06, 0.32, -0.3);
+    // The owner's stripe along the fender, broad enough to read from above.
+    c.box('owner', x + s * 0.375, 1.03, -0.05, 0.025, 0.13, len - 1.5);
+    c.box('owner', x + s * 0.3, 1.062, -0.05, 0.16, 0.02, len - 1.5);
+    if (skirt) for (let i = 0; i < 5; i++) {
       const d = (len - 1.7) / 5;
-      c.box(p, x + s * 0.3, 0.84, -h + 0.95 + d * (i + 0.5), 0.04, 0.36, d - 0.05, 0, 0, s * 0.06);
-      c.box('greyDark', x + s * 0.32, 0.99, -h + 0.95 + d * (i + 0.5), 0.03, 0.05, 0.18);
+      c.box(p, x + s * 0.34, 0.98 - skirt / 2, -h + 0.95 + d * (i + 0.5), 0.04, skirt, d - 0.05, 0, 0, s * 0.06);
+      c.box('greyDark', x + s * 0.36, 0.93, -h + 0.95 + d * (i + 0.5), 0.03, 0.05, 0.18);
     }
   }
 }
 
-function headlamp(c: Craft, x: number, y: number, z: number, r = 0.12): void {
+export function headlamp(c: Craft, x: number, y: number, z: number, r = 0.12): void {
   c.turn('gunmetal', x, y, z, [[-r * 1.1, 0], [-r * 0.8, r * 0.7], [0, r * 1.1], [0.02, r * 1.1]], 'z', 14);
   c.turn('lamp', x, y, z, [[0.015, r * 0.95], [0.05, 0]], 'z', 14);
 }
 
-function jerrycan(c: Craft, x: number, y: number, z: number, yaw = 0): void {
+export function jerrycan(c: Craft, x: number, y: number, z: number, yaw = 0): void {
   c.within(x, y, z, { yaw }, () => {
     c.box('oliveDark', 0, 0.23, 0, 0.16, 0.44, 0.34);
     c.box('gunmetal', 0, 0.48, 0, 0.05, 0.05, 0.2);
@@ -175,7 +186,7 @@ function flakTruck(): Group {
   for (const s of [1, -1]) {
     for (const y of [1.28, 1.48]) c.box('wood', s * 1.22, y, -1.65, 0.06, 0.17, 3.7);
     for (let i = 0; i < 5; i++) c.box('oliveDark', s * 1.26, 1.34, -3.35 + i * 0.85, 0.05, 0.52, 0.08);
-    c.box('owner', s * 1.262, 1.38, -1.65, 0.02, 0.18, 0.75);
+    c.box('owner', s * 1.29, 1.48, -1.65, 0.02, 0.15, 3.6);
     for (let i = 0; i < 2; i++) c.box('oliveDark', s * 0.78, 1.36, -3.1 + i * 0.52, 0.42, 0.36, 0.44);
     for (let i = 0; i < 4; i++) c.rod('brass', [s * (0.64 + i * 0.09), 1.54, -2.62], [s * (0.64 + i * 0.09), 1.72, -2.62], 0.032, 0.012, 8);
     jerrycan(c, s * 1.0, 0.68, 0.1, Math.PI / 2);
@@ -184,7 +195,7 @@ function flakTruck(): Group {
   // Spare wheel behind the cab.
   c.within(0.62, 1.68, 0.22, { yaw: Math.PI / 2 }, () => c.wheel(0, 0, 0, 0.46, 0.22, 1, 'olive'));
   // The mount: pedestal, yoke, four barrels on a common cradle, drum magazines, shield and layers' seats.
-  c.within(0, 1.16, -1.75, {}, () => {
+  c.within(0, 1.16, -1.75, {}, () => c.sub('turret', (c) => {
     c.turn('oliveDark', 0, 0, 0, [[0, 0.82], [0.08, 0.82], [0.1, 0.5], [0.34, 0.42], [0.36, 0]], 'y', 24);
     for (const s of [1, -1]) {
       c.slab('oliveDark', [[-0.4, 0.3], [0.4, 0.3], [0.22, 1.2], [-0.12, 1.2]], 0.08, s * 0.52);
@@ -193,8 +204,10 @@ function flakTruck(): Group {
     c.within(0, 1.08, 0, { pitch: 0.82 }, () => {
       c.rod('steel', [-0.62, 0, 0], [0.62, 0, 0], 0.09, 0.09, 12);
       c.box('olive', 0, 0, -0.15, 0.78, 0.56, 0.62);
+      c.sub('recoil-short', (b) => {
+        for (const x of [-0.27, 0.27]) for (const y of [-0.17, 0.17]) flakBarrel(b, x, y, 2.6, 0.066);
+      });
       for (const x of [-0.27, 0.27]) for (const y of [-0.17, 0.17]) {
-        flakBarrel(c, x, y, 2.5, 0.048);
         c.within(x * 1.95, y, 0.05, {}, () => c.turn('gunmetal', 0, 0, 0, [[-0.1, 0], [-0.1, 0.16], [0.1, 0.16], [0.1, 0]], 'x', 16));
       }
       // Slotted shield and a cartwheel sight.
@@ -205,7 +218,7 @@ function flakTruck(): Group {
       c.rod('steel', [0, 0.5, 0.3], [0, 0.88, 0.5], 0.016, 0.016, 4);
       for (const r of [0.06, 0.15]) c.ring('steel', 0, 0.95, 0.5, r, 0.01, 'z', 16);
     });
-  });
+  }));
   return c.build();
 }
 
@@ -243,39 +256,41 @@ function rocketCarrier(): Group {
     c.box('gunmetal', s * 1.42, 1.1, 1.75, 0.2, 0.03, 0.24);
     c.rod('gunmetal', [s * 0.95, 1.5, -3.1], [s * 0.95, 3.0, -3.3], 0.014, 0.006, 4);
   }
-  // Turntable, cabin with owner's panels, and the launcher arms.
-  c.turn('oliveDark', 0, 1.5, -0.7, [[0, 1.0], [0.1, 1.0], [0.14, 0.85], [0.3, 0.8]], 'y', 28);
-  c.slab('olive', [[0.05, 1.78], [-0.1, 2.55], [-1.2, 2.62], [-1.45, 1.78]], 1.0);
-  for (const s of [1, -1]) {
-    c.box('owner', s * 0.51, 2.2, -0.7, 0.03, 0.42, 0.8);
-    c.box('white', s * 0.518, 2.2, -0.7, 0.03, 0.08, 0.8);
-    c.slab('oliveDark', [[-1.3, 1.8], [-0.2, 1.8], [-0.5, 2.55], [-0.95, 2.55]], 0.09, s * 0.62);
-    c.rod('steel', [s * 0.7, 1.9, -0.1], [s * 0.7, 2.75, 0.2], 0.06, 0.045);
-  }
-  c.rod('gunmetal', [-1.25, 2.45, -0.75], [1.25, 2.45, -0.75], 0.09, 0.09, 12);
-  c.within(0, 2.45, -0.75, { pitch: 0.6 }, () => {
+  turretAt(c, -0.7, (c) => {
+    // Turntable, cabin with owner's panels, and the launcher arms.
+    c.turn('oliveDark', 0, 1.5, -0.7, [[0, 1.0], [0.1, 1.0], [0.14, 0.85], [0.3, 0.8]], 'y', 28);
+    c.slab('olive', [[0.05, 1.78], [-0.1, 2.55], [-1.2, 2.62], [-1.45, 1.78]], 1.0);
     for (const s of [1, -1]) {
-      c.box('oliveDark', s * 0.98, 0.06, 0.1, 0.9, 0.09, 0.9);
-      for (const k of [0, 1]) {
-        const x = s * (0.72 + k * 0.52);
-        c.box('oliveDark', x, 0.14, 0.15, 0.09, 0.1, 2.9);
-        c.within(x, 0.36, -1.35, {}, () => rocket(c, 3.5, 0.145));
+      c.box('owner', s * 0.51, 2.2, -0.7, 0.03, 0.42, 0.8);
+      c.box('white', s * 0.518, 2.2, -0.7, 0.03, 0.08, 0.8);
+      c.slab('oliveDark', [[-1.3, 1.8], [-0.2, 1.8], [-0.5, 2.55], [-0.95, 2.55]], 0.09, s * 0.62);
+      c.rod('steel', [s * 0.7, 1.9, -0.1], [s * 0.7, 2.75, 0.2], 0.06, 0.045);
+    }
+    c.rod('gunmetal', [-1.25, 2.45, -0.75], [1.25, 2.45, -0.75], 0.09, 0.09, 12);
+    c.within(0, 2.45, -0.75, { pitch: 0.6 }, () => {
+      for (const s of [1, -1]) {
+        c.box('oliveDark', s * 0.98, 0.06, 0.1, 0.9, 0.09, 0.9);
+        for (const k of [0, 1]) {
+          const x = s * (0.72 + k * 0.52);
+          c.box('oliveDark', x, 0.14, 0.15, 0.09, 0.1, 2.9);
+          c.within(x, 0.36, -1.35, {}, () => rocket(c, 3.5, 0.145));
+        }
       }
-    }
-  });
-  // Search radar: a curved mesh reflector with ribs, turning on its mast.
-  c.rod('oliveDark', [0, 2.6, -1.15], [0, 3.45, -1.15], 0.1, 0.07, 10);
-  c.spin('y', 0, 3.5, -1.15, (r) => {
-    r.turn('gunmetal', 0, -0.05, 0, [[0, 0.13], [0.12, 0.13], [0.12, 0]], 'y', 14);
-    const at = (a: number, y: number): V => [Math.sin(a) * 1.15, y, 0.95 - Math.cos(a) * 1.15];
-    for (let i = 0; i < 8; i++) {
-      const [a, b] = [-0.62 + i * 0.155, -0.62 + (i + 1) * 0.155];
-      for (let k = 0; k < 5; k++) r.rod('steel', at(a, 0.1 + k * 0.14), at(b, 0.1 + k * 0.14), 0.017, 0.017, 4);
-      r.rod('olive', at(a, 0.06), at(a, 0.7), 0.022, 0.022, 4);
-    }
-    r.rod('olive', at(0.62, 0.06), at(0.62, 0.7), 0.022, 0.022, 4);
-    r.rod('steel', [0, 0.05, 0], [0, 0.35, 0.6], 0.025, 0.02, 5);
-    r.box('dark', 0, 0.38, 0.62, 0.2, 0.14, 0.1);
+    });
+    // Search radar: a curved mesh reflector with ribs, turning on its mast.
+    c.rod('oliveDark', [0, 2.6, -1.15], [0, 3.45, -1.15], 0.1, 0.07, 10);
+    c.spin('y', 0, 3.5, -1.15, (r) => {
+      r.turn('gunmetal', 0, -0.05, 0, [[0, 0.13], [0.12, 0.13], [0.12, 0]], 'y', 14);
+      const at = (a: number, y: number): V => [Math.sin(a) * 1.15, y, 0.95 - Math.cos(a) * 1.15];
+      for (let i = 0; i < 8; i++) {
+        const [a, b] = [-0.62 + i * 0.155, -0.62 + (i + 1) * 0.155];
+        for (let k = 0; k < 5; k++) r.rod('steel', at(a, 0.1 + k * 0.14), at(b, 0.1 + k * 0.14), 0.017, 0.017, 4);
+        r.rod('olive', at(a, 0.06), at(a, 0.7), 0.022, 0.022, 4);
+      }
+      r.rod('olive', at(0.62, 0.06), at(0.62, 0.7), 0.022, 0.022, 4);
+      r.rod('steel', [0, 0.05, 0], [0, 0.35, 0.6], 0.025, 0.02, 5);
+      r.box('dark', 0, 0.38, 0.62, 0.2, 0.14, 0.1);
+    });
   });
   return c.build();
 }
@@ -311,20 +326,21 @@ function pulseCrawler(): Group {
   for (const s of [1, -1]) {
     headlamp(c, s * 0.8, 1.32, 3.1, 0.08);
     for (let i = 0; i < 4; i++) c.box('greyLight', s * 1.03, 1.66, 1.4 - i * 1.05, 0.06, 0.34, 0.95, 0, 0, s * 0.12);
-    c.rod('glow', [s * 1.09, 1.52, 1.85], [s * 1.09, 1.52, -2.2], 0.018, 0.018, 5);
     for (let i = 0; i < 6; i++) c.box('dark', s * 0.5, 2.11, -1.55 - i * 0.13, 0.6, 0.03, 0.06);
     c.box('owner', s * 0.6, 2.115, 1.05, 0.34, 0.03, 0.75);
     c.rod('gunmetal', [s * 0.8, 2.0, -2.4], [s * 0.8, 3.0, -2.6], 0.014, 0.006, 4);
   }
-  // Turntable and yoke carrying the projector.
-  c.turn('gunmetal', 0, 2.08, -0.35, [[0, 0.95], [0.08, 0.95], [0.1, 0.8], [0.26, 0.74], [0.26, 0]], 'y', 32);
-  c.ring('glow', 0, 2.19, -0.35, 0.82, 0.018, 'y', 36);
-  for (const s of [1, -1]) {
-    c.slab('ceramic', [[-0.95, 2.3], [0.25, 2.3], [-0.05, 3.15], [-0.6, 3.15]], 0.16, s * 0.52);
-    c.box('owner', s * 0.61, 2.66, -0.35, 0.03, 0.42, 0.4);
-    c.rod('steel', [s * 0.42, 2.35, 0.2], [s * 0.36, 2.85, 0.15], 0.05);
-  }
-  c.within(0, 2.95, -0.33, { pitch: 0.78 }, () => pulseHead(c, 4));
+  turretAt(c, -0.35, (c) => {
+    // Turntable and yoke carrying the projector.
+    c.turn('gunmetal', 0, 2.08, -0.35, [[0, 0.95], [0.08, 0.95], [0.1, 0.8], [0.26, 0.74], [0.26, 0]], 'y', 32);
+    c.ring('glow', 0, 2.19, -0.35, 0.82, 0.018, 'y', 36);
+    for (const s of [1, -1]) {
+      c.slab('ceramic', [[-0.95, 2.3], [0.25, 2.3], [-0.05, 3.15], [-0.6, 3.15]], 0.16, s * 0.52);
+      c.box('owner', s * 0.61, 2.66, -0.35, 0.03, 0.42, 0.4);
+      c.rod('steel', [s * 0.42, 2.35, 0.2], [s * 0.36, 2.85, 0.15], 0.05);
+    }
+    c.within(0, 2.95, -0.33, { pitch: 0.78 }, () => pulseHead(c, 4));
+  });
   return c.build();
 }
 
@@ -369,13 +385,16 @@ function catapult(c: Craft, tower = false): void {
   for (const x of [-0.27, 0, 0.27]) c.ring('rope', x, y + 1.62, 0.44, 0.175, 0.025, 'x', 14);
   skein(c, y + 0.02, 0.05, w, 0.2);
   // The arm, drawn down to the winch, bound with rope, a stone in its cup.
-  c.within(0, y + 0.05, 0.05, { pitch: Math.PI - 0.42 }, () => {
-    c.rod('wood', [0, 0, -0.18], [0, 0, 2.05], 0.12, 0.085, 10);
-    for (const z of [0.35, 0.42, 0.49, 1.3, 1.37, 1.75]) c.ring('rope', 0, 0, z, 0.11, 0.025, 'z', 12);
-  });
+  c.within(0, y + 0.05, 0.05, { pitch: Math.PI - 0.42 }, () => c.sub('arm', (a) => {
+    a.rod('wood', [0, 0, -0.18], [0, 0, 2.05], 0.12, 0.085, 10);
+    for (const z of [0.35, 0.42, 0.49, 1.3, 1.37, 1.75]) a.ring('rope', 0, 0, z, 0.11, 0.025, 'z', 12);
+    // Turned back upright: the cup opens to the sky.
+    a.within(0, 0, 2.12, { pitch: Math.PI + 0.42 }, () => {
+      a.turn('woodDark', 0, 0.02, 0, [[0, 0], [0.02, 0.17], [0.14, 0.28], [0.17, 0.28], [0.08, 0.17], [0.06, 0]], 'y', 18);
+      a.sub('load', (l) => l.ball('stone', 0, 0.24, 0, 0.2));
+    });
+  }));
   const cup: V = [0, y + 0.05 + Math.sin(0.42) * 2.12, 0.05 - Math.cos(0.42) * 2.12];
-  c.turn('woodDark', cup[0], cup[1] + 0.02, cup[2], [[0, 0], [0.02, 0.17], [0.14, 0.28], [0.17, 0.28], [0.08, 0.17], [0.06, 0]], 'y', 18);
-  c.ball('stone', cup[0], cup[1] + 0.24, cup[2], 0.2);
   // Winch with bars and ratchet, rope up to the arm.
   c.rod('wood', [-w - 0.2, y + 0.3, -1.45], [w + 0.2, y + 0.3, -1.45], 0.1, 0.1, 10);
   for (const s of [1, -1]) {
@@ -383,7 +402,7 @@ function catapult(c: Craft, tower = false): void {
     for (const a of [0.4, 0.4 + Math.PI / 2]) c.rod('woodDark', [s * (w + 0.24), y + 0.3 - Math.sin(a) * 0.36, -1.45 - Math.cos(a) * 0.36], [s * (w + 0.24), y + 0.3 + Math.sin(a) * 0.36, -1.45 + Math.cos(a) * 0.36], 0.028);
   }
   for (let i = 0; i < 6; i++) c.ring('rope', -0.13 + i * 0.05, y + 0.3, -1.45, 0.115, 0.024, 'x', 12);
-  c.rod('rope', [0, y + 0.4, -1.45], [0, cup[1] - 0.08, cup[2] + 0.35], 0.022, 0.022, 5);
+  c.sub('load', (l) => l.rod('rope', [0, y + 0.4, -1.45], [0, cup[1] - 0.08, cup[2] + 0.35], 0.022, 0.022, 5));
   if (!tower) {
     // Pennant and a rack of stones between the beams.
     c.rod('wood', [w, y + 1.85, 0.6], [w, y + 2.9, 0.6], 0.028);
@@ -421,26 +440,29 @@ function trebuchet(): Group {
   // The beam at rest: long arm drawn down behind, weight box swinging in front.
   const a = 0.62;
   const on = (t: number): V => [0, top + 0.04 + Math.sin(a) * t, Math.cos(a) * t];
-  c.beam('wood', on(-3.55), on(1.35), 0.17, 0.2);
-  c.beam('woodDark', on(-1.2), on(1.3), 0.23, 0.26);
-  for (const t of [-3.1, -2.4, -1.7, -1.1, -0.5, 0.5, 1.15]) {
-    const p = on(t);
-    c.within(p[0], p[1], p[2], { pitch: a }, () => c.box(t < -1.2 ? 'rope' : 'iron', 0, 0, 0, t < -1.2 ? 0.2 : 0.26, t < -1.2 ? 0.23 : 0.29, 0.1));
-  }
-  const hang = on(1.3);
-  for (const s of [1, -1]) c.beam('iron', [s * 0.17, hang[1], hang[2]], [s * 0.22, hang[1] - 0.75, hang[2]], 0.05, 0.09);
-  c.rod('iron', [-0.24, hang[1], hang[2]], [0.24, hang[1], hang[2]], 0.05);
-  // Box of planks, bound in iron, heaped with stones.
-  const [by, bz] = [hang[1] - 1.55, hang[2]];
-  c.slab('woodDark', [[bz - 0.42, by], [bz + 0.42, by], [bz + 0.58, by + 0.85], [bz - 0.58, by + 0.85]], 0.98);
-  for (const y of [0.16, 0.66]) c.box('iron', 0, by + y, bz, 1.02, 0.07, 0.9 + y * 0.36);
-  for (const s of [1, -1]) c.box('ownerCloth', s * 0.505, by + 0.42, bz, 0.02, 0.4, 0.5);
-  for (const [x, z, r] of [[-0.28, -0.2, 0.2], [0.05, 0.2, 0.22], [0.3, -0.12, 0.19], [-0.25, 0.28, 0.17], [0.02, -0.28, 0.18]]) c.ball('stone', x, by + 0.88, bz + z, r);
-  // Sling: ropes to a leather pouch with the shot in the trough.
-  const tip = on(-3.5);
-  for (const s of [1, -1]) c.rod('rope', [0, tip[1], tip[2]], [s * 0.13, 0.78, -0.95], 0.02, 0.02, 4);
-  c.body('leather', [[-0.65, 0.08, 0.05, 0.75], [-0.95, 0.2, 0.13, 0.74], [-1.25, 0.08, 0.05, 0.75]], 12);
-  c.ball('stone', 0, 0.85, -0.95, 0.17);
+  c.within(0, top + 0.04, 0, { pitch: a }, () => c.sub('arm-long', (b) => {
+    b.beam('wood', [0, 0, -3.55], [0, 0, 1.35], 0.17, 0.2);
+    b.beam('woodDark', [0, 0, -1.2], [0, 0, 1.3], 0.23, 0.26);
+    for (const t of [-3.1, -2.4, -1.7, -1.1, -0.5, 0.5, 1.15]) b.box(t < -1.2 ? 'rope' : 'iron', 0, 0, t, t < -1.2 ? 0.2 : 0.26, t < -1.2 ? 0.23 : 0.29, 0.1);
+    b.within(0, 0, 1.3, { pitch: -a }, () => b.sub('hang', (h) => {
+      for (const s of [1, -1]) h.beam('iron', [s * 0.17, 0, 0], [s * 0.22, -0.75, 0], 0.05, 0.09);
+      h.rod('iron', [-0.24, 0, 0], [0.24, 0, 0], 0.05);
+      // Box of planks, bound in iron, heaped with stones.
+      const by = -1.55;
+      h.slab('woodDark', [[-0.42, by], [0.42, by], [0.58, by + 0.85], [-0.58, by + 0.85]], 0.98);
+      for (const y of [0.16, 0.66]) h.box('iron', 0, by + y, 0, 1.02, 0.07, 0.9 + y * 0.36);
+      for (const s of [1, -1]) h.box('ownerCloth', s * 0.505, by + 0.42, 0, 0.02, 0.4, 0.5);
+      for (const [x, z, r] of [[-0.28, -0.2, 0.2], [0.05, 0.2, 0.22], [0.3, -0.12, 0.19], [-0.25, 0.28, 0.17], [0.02, -0.28, 0.18]]) h.ball('stone', x, by + 0.88, z, r);
+    }));
+  }));
+  // Sling: ropes to a leather pouch with the shot in the trough, and the line down to the windlass.
+  c.sub('load', (l) => {
+    const tip = on(-3.5);
+    for (const s of [1, -1]) l.rod('rope', [0, tip[1], tip[2]], [s * 0.13, 0.78, -0.95], 0.02, 0.02, 4);
+    l.body('leather', [[-0.65, 0.08, 0.05, 0.75], [-0.95, 0.2, 0.13, 0.74], [-1.25, 0.08, 0.05, 0.75]], 12);
+    l.ball('stone', 0, 0.85, -0.95, 0.17);
+    l.rod('rope', [0, 1.05, -1.95], on(-3.1), 0.022, 0.022, 4);
+  });
   c.box('wood', 0, 0.62, -0.5, 0.5, 0.06, 3.0);
   // Windlass at the back.
   c.rod('wood', [-0.95, 0.95, -1.95], [0.95, 0.95, -1.95], 0.11, 0.11, 12);
@@ -449,7 +471,6 @@ function trebuchet(): Group {
     for (const q of [0.3, 1.35, 2.4]) c.rod('woodDark', [s * 0.98, 0.95 - Math.sin(q) * 0.45, -1.95 - Math.cos(q) * 0.45], [s * 0.98, 0.95 + Math.sin(q) * 0.45, -1.95 + Math.cos(q) * 0.45], 0.03);
   }
   for (let i = 0; i < 7; i++) c.ring('rope', -0.15 + i * 0.05, 0.95, -1.95, 0.125, 0.025, 'x', 12);
-  c.rod('rope', [0, 1.05, -1.95], on(-3.1), 0.022, 0.022, 4);
   // Banner on the king posts.
   c.rod('wood', [0.72, top, 0], [0.72, top + 1.2, 0], 0.03);
   c.slab('ownerCloth', [[-0.02, top + 1.18], [-0.95, top + 1.0], [-0.02, top + 0.72]], 0.02, 0.72);
@@ -483,7 +504,7 @@ function fieldCannon(): Group {
   // Elevating screw under the breech.
   c.rod('iron', [0, 0.55, -0.72], [0, 1.02, -0.72], 0.045);
   c.rod('iron', [-0.16, 0.72, -0.72], [0.16, 0.72, -0.72], 0.022);
-  c.within(0, 1.17, 0.12, { pitch: 0.1 }, () => bronzeBarrel(c, 2.6, 0.235));
+  c.within(0, 1.17, 0.12, { pitch: 0.1 }, () => c.sub('recoil-short', (b) => bronzeBarrel(b, 2.6, 0.285)));
   shotPile(c, 0.62, -1.25, 0.095, 3);
   c.turn('woodDark', -0.68, 0, -1.2, [[0, 0.17], [0.34, 0.2], [0.34, 0.17], [0.08, 0.15], [0.08, 0]], 'y', 14);
   c.turn('iron', -0.68, 0, -1.2, [[0.08, 0.18], [0.12, 0.184]], 'y', 14);
@@ -515,7 +536,7 @@ function howitzer(): Group {
     // Shield: sloped wings with a rolled edge, rivets and the owner's bar.
     c.box('olive', s * 0.66, 1.18, 0.62, 0.86, 1.1, 0.05, 0.2, s * 0.22);
     c.box('olive', s * 0.66, 0.5, 0.66, 0.6, 0.35, 0.04, -0.3, s * 0.1);
-    c.box('owner', s * 0.72, 1.36, 0.685, 0.46, 0.22, 0.03, 0.2, s * 0.22);
+    c.box('owner', s * 0.72, 1.36, 0.685, 0.62, 0.34, 0.03, 0.2, s * 0.22);
     c.box('dark', s * 0.4, 1.42, 0.665, 0.12, 0.07, 0.04, 0.2, s * 0.22);
     c.slab('oliveDark', [[-0.42, 0.7], [0.42, 0.7], [0.2, 1.28], [-0.2, 1.28]], 0.08, s * 0.24);
   }
@@ -523,7 +544,7 @@ function howitzer(): Group {
   layerSeat(c, -0.62, 0.86, -0.55, -1);
   c.rod('gunmetal', [-0.95, 0.58, 0.25], [0.95, 0.58, 0.25], 0.09, 0.09, 10);
   c.turn('oliveDark', 0, 0.55, 0.05, [[0, 0.42], [0.14, 0.4], [0.16, 0]], 'y', 18);
-  c.within(0, 1.22, 0.05, { pitch: 0.34 }, () => howitzerBarrel(c, 3.7, 0.125));
+  c.within(0, 1.22, 0.05, { pitch: 0.34, scale: [1.4, 1.4, 1] }, () => c.sub('recoil', (b) => howitzerBarrel(b, 3.7, 0.125)));
   // Shells stacked by the trail.
   for (let i = 0; i < 4; i++) {
     const x = 0.02 + (i - 1.5) * 0.16;
@@ -554,7 +575,8 @@ function rocketTruck(): Group {
     c.box('glass', s * 1.045, 2.26, 2.3, 0.03, 0.5, 0.78, 0, 0, s * 0.12);
     c.box('dark', s * 1.083, 1.6, 2.78, 0.012, 1.1, 0.025);
     c.box('dark', s * 1.083, 1.6, 1.82, 0.012, 1.1, 0.025);
-    c.box('owner', s * 1.086, 1.62, 2.3, 0.02, 0.36, 0.8);
+    c.box('owner', s * 1.086, 1.62, 2.3, 0.02, 0.46, 0.92);
+    c.box('owner', s * 1.11, 1.17, -1.55, 0.02, 0.13, 3.7);
     c.box('steel', s * 1.1, 1.86, 2.62, 0.03, 0.04, 0.14);
     headlamp(c, s * 0.8, 1.22, 3.36, 0.12);
     c.rod('gunmetal', [s * 1.05, 2.45, 3.0], [s * 1.32, 2.5, 3.05], 0.016, 0.016, 4);
@@ -573,13 +595,15 @@ function rocketTruck(): Group {
     c.rod('steel', [s * 0.95, 1.1, -3.45], [s * 1.0, 0.25, -3.45], 0.06);
     c.turn('gunmetal', s * 1.0, 0.18, -3.45, [[0, 0.2], [0.07, 0.17], [0.09, 0]], 'y', 14);
   }
-  // Launcher: twelve tubes in a braced frame on a turntable, two rams beneath.
-  c.turn('oliveDark', 0, 1.22, -2.0, [[0, 0.95], [0.12, 0.92], [0.16, 0.7], [0.28, 0.66], [0.28, 0]], 'y', 26);
-  for (const s of [1, -1]) {
-    c.slab('olive', [[-2.9, 1.45], [-1.6, 1.45], [-2.3, 2.12], [-2.75, 2.12]], 0.1, s * 0.6);
-    c.rod('steel', [s * 0.3, 1.5, -1.2], [s * 0.3, 2.15, -1.15], 0.06, 0.05);
-  }
-  c.within(0, 2.02, -2.5, { pitch: 0.42 }, () => tubeRack(c, 4, 3, 3.2, 0.17));
+  turretAt(c, -2.0, (c) => {
+    // Launcher: twelve tubes in a braced frame on a turntable, two rams beneath.
+    c.turn('oliveDark', 0, 1.22, -2.0, [[0, 0.95], [0.12, 0.92], [0.16, 0.7], [0.28, 0.66], [0.28, 0]], 'y', 26);
+    for (const s of [1, -1]) {
+      c.slab('olive', [[-2.9, 1.45], [-1.6, 1.45], [-2.3, 2.12], [-2.75, 2.12]], 0.1, s * 0.6);
+      c.rod('steel', [s * 0.3, 1.5, -1.2], [s * 0.3, 2.15, -1.15], 0.06, 0.05);
+    }
+    c.within(0, 2.02, -2.5, { pitch: 0.42 }, () => tubeRack(c, 4, 3, 3.2, 0.17));
+  });
   return c.build();
 }
 
@@ -631,12 +655,14 @@ function railCrawler(): Group {
     headlamp(c, s * 0.8, 1.32, 3.0, 0.08);
     c.box('greyDark', s * 0.72, 1.68, -2.4, 0.55, 0.4, 1.0);
     for (let i = 0; i < 5; i++) c.box('dark', s * 0.72, 1.89, -2.75 + i * 0.17, 0.42, 0.02, 0.08);
-    c.rod('glow', [s * 1.06, 1.36, 2.2], [s * 1.06, 1.36, -2.6], 0.018, 0.018, 5);
-    c.slab('ceramic', [[-1.4, 1.7], [0.1, 1.7], [-0.25, 2.62], [-0.95, 2.62]], 0.17, s * 0.58);
   }
-  c.turn('gunmetal', 0, 1.48, -0.6, [[0, 1.0], [0.1, 1.0], [0.14, 0.86], [0.3, 0.8], [0.3, 0]], 'y', 30);
-  c.ring('glow', 0, 1.62, -0.6, 0.9, 0.018, 'y', 34);
-  c.within(0, 2.35, -0.55, { pitch: 0.2 }, () => railBarrel(c, 4.3));
+  turretAt(c, -0.6, (c) => {
+    // Turning part of the rail gun.
+    c.turn('gunmetal', 0, 1.48, -0.6, [[0, 1.0], [0.1, 1.0], [0.14, 0.86], [0.3, 0.8], [0.3, 0]], 'y', 30);
+    c.ring('glow', 0, 1.62, -0.6, 0.9, 0.018, 'y', 34);
+    for (const s of [1, -1]) c.slab('ceramic', [[-1.4, 1.7], [0.1, 1.7], [-0.25, 2.62], [-0.95, 2.62]], 0.17, s * 0.58);
+    c.within(0, 2.35, -0.55, { pitch: 0.2, scale: [1.15, 1.25, 1] }, () => c.sub('recoil', (b) => railBarrel(b, 4.3)));
+  });
   return c.build();
 }
 
@@ -668,14 +694,14 @@ export function towerGun(kind: TowerGun, era: number, level: number, owner: stri
   } else if (kind === 'castle') {
     scale = 0.36;
     garrisonCarriage(c, 1);
-    c.within(0, 0.86, 0.15, { pitch: 0.12 }, () => bronzeBarrel(c, 3.1, 0.36));
+    c.within(0, 0.86, 0.15, { pitch: 0.12 }, () => c.sub('recoil-short', (b) => bronzeBarrel(b, 3.1, 0.36)));
   } else if (era <= 3) {
     scale = 0.38 + level * 0.02;
     catapult(c, true);
   } else if (era === 4) {
     scale = 0.38 + level * 0.025;
     garrisonCarriage(c, 1);
-    c.within(0, 0.86, 0.15, { pitch: 0.12 }, () => bronzeBarrel(c, 3.4, 0.4));
+    c.within(0, 0.86, 0.15, { pitch: 0.12 }, () => c.sub('recoil-short', (b) => bronzeBarrel(b, 3.4, 0.4)));
   } else if (era === 5) {
     // Coast gun: a turning platform, cheeks, a box shield with sloped plates.
     scale = 0.3 + level * 0.015;
@@ -690,7 +716,7 @@ export function towerGun(kind: TowerGun, era: number, level: number, owner: stri
     }
     c.box('olive', 0, 2.12, 0.02, 2.42, 0.07, 1.5, -0.06);
     c.box('olive', 0, 1.82, 0.8, 0.72, 0.5, 0.07, 0.23);
-    c.within(0, 1.32, 0.1, { pitch: 0.36 }, () => howitzerBarrel(c, 4.9, 0.2));
+    c.within(0, 1.32, 0.1, { pitch: 0.36 }, () => c.sub('recoil', (b) => howitzerBarrel(b, 4.9, 0.25)));
     // Loading tray and ready rounds.
     c.box('gunmetal', 0, 0.72, -1.45, 0.5, 0.06, 0.8, -0.2);
     c.within(0, 0.86, -1.8, { pitch: -0.2 }, () => c.turn('brass', 0, 0, 0, [[0, 0], [0, 0.14], [0.5, 0.14], [0.52, 0.12], [0.8, 0]], 'z', 14));
@@ -708,7 +734,7 @@ export function towerGun(kind: TowerGun, era: number, level: number, owner: stri
     c.turn('gunmetal', 0, 0, 0, [[0, 1.5], [0.14, 1.5], [0.2, 1.25], [0.5, 1.15], [0.5, 0]], 'y', 34);
     c.ring('glow', 0, 0.34, 0, 1.25, 0.022, 'y', 38);
     for (const s of [1, -1]) c.slab('ceramic', [[-1.0, 0.45], [0.8, 0.45], [0.35, 1.4], [-0.55, 1.4]], 0.2, s * 0.62);
-    c.within(0, 1.2, 0, { pitch: 0.2 }, () => railBarrel(c, 4.0 + level * 0.3));
+    c.within(0, 1.2, 0, { pitch: 0.2, scale: [1.15, 1.25, 1] }, () => c.sub('recoil', (b) => railBarrel(b, 4.0 + level * 0.3)));
   }
   const g = c.build(owner);
   g.scale.setScalar(scale);
@@ -752,8 +778,9 @@ function flakMount(c: Craft, level: number): void {
   }
   c.rod('gunmetal', [-half - 0.1, 1.62, -0.06], [half + 0.1, 1.62, -0.06], 0.1, 0.1, 12);
   c.within(0, 1.62, -0.06, { pitch: 0.95 }, () => {
+    c.sub('recoil', (c) => {
     for (const x of twin ? [-0.27, 0.27] : [0]) {
-      const r = 0.105;
+      const r = 0.14;
       c.box('gunmetal', x, 0, -0.75, 0.4, 0.42, 0.62);
       c.box('steel', x, 0, -1.08, 0.26, 0.3, 0.06);
       c.box('olive', x, -0.24, 0.2, 0.3, 0.2, 2.1);
@@ -762,6 +789,7 @@ function flakMount(c: Craft, level: number): void {
       c.turn('gunmetal', x, 0, -0.45, [[0, r * 1.8], [0.9, r * 1.7], [0.95, r * 1.35], [n * 0.45, r * 1.25], [n * 0.455, r * 1.05], [n - 0.45, r * 0.78], [n - 0.44, r * 1.15], [n - 0.3, r * 1.45], [n - 0.05, r * 1.45], [n, r * 1.3], [n, r * 0.7], [n - 0.3, r * 0.6]], 'z', 18);
       for (const k of [0.16, 0.27]) c.turn('dark', x, 0, -0.45, [[n - k, r * 1.47], [n - k + 0.05, r * 1.47]], 'z', 16);
     }
+    });
     // Loading tray with a round in it.
     c.box('steel', 0.34 + (twin ? 0.3 : 0), 0.02, -0.75, 0.2, 0.04, 0.8);
     c.turn('brass', 0.34 + (twin ? 0.3 : 0), 0.12, -1.1, [[0, 0], [0, 0.075], [0.5, 0.075], [0.52, 0.06], [0.75, 0]], 'z', 10);

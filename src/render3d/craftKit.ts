@@ -4,11 +4,15 @@ import {
   BufferGeometry,
   Color,
   CylinderGeometry,
+  Data3DTexture,
   DoubleSide,
   Group,
+  LinearFilter,
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  type Object3D,
+  RGFormat,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -16,6 +20,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pbrTex } from './pbr';
+import { shadeOf, type Shade } from './craftShade';
 
 /**
  * Builder for the procedural war machines: aircraft (air3d.ts) and guns, siege
@@ -32,7 +37,7 @@ export type V = [number, number, number];
 export type Station = [number, number, number, number, number];
 
 /** How the shader finishes a surface. */
-const PLAIN = 0, PANEL = 1, CLOTH = 2, WOOD = 3, BARE = 4, CAMO = 5;
+const PLAIN = 0, PANEL = 1, CLOTH = 2, WOOD = 3, BARE = 4, CAMO = 5, DIGI = 6;
 interface Finish {
   color: string;
   rough: number;
@@ -54,7 +59,7 @@ const FINISHES = {
   sand: { color: '#a08c62', rough: 0.95, metal: 0, kind: CLOTH },
   night: { color: '#2e343c', rough: 0.45, metal: 0.35, kind: PANEL },
   nightDark: { color: '#1b1f25', rough: 0.5, metal: 0.35, kind: PANEL },
-  ceramic: { color: '#bfc4c6', rough: 0.42, metal: 0.1, kind: PANEL },
+  ceramic: { color: '#a7ada9', rough: 0.5, metal: 0.12, kind: DIGI },
   concrete: { color: '#a9a598', rough: 0.95, metal: 0, kind: CLOTH },
   steel: { color: '#8b8f92', rough: 0.34, metal: 0.8, kind: BARE },
   gunmetal: { color: '#3b3f43', rough: 0.4, metal: 0.7, kind: BARE },
@@ -62,8 +67,8 @@ const FINISHES = {
   bronze: { color: '#6e5a40', rough: 0.42, metal: 0.85, kind: BARE },
   brass: { color: '#b98d43', rough: 0.35, metal: 0.8, kind: BARE },
   heat: { color: '#5a4a42', rough: 0.45, metal: 0.75, kind: BARE },
-  wood: { color: '#98795a', rough: 0.8, metal: 0, kind: WOOD },
-  woodDark: { color: '#705640', rough: 0.85, metal: 0, kind: WOOD },
+  wood: { color: '#9a8468', rough: 0.8, metal: 0, kind: WOOD },
+  woodDark: { color: '#6f5d49', rough: 0.85, metal: 0, kind: WOOD },
   rope: { color: '#b39c6c', rough: 0.95, metal: 0, kind: CLOTH },
   leather: { color: '#5c3b24', rough: 0.75, metal: 0, kind: CLOTH },
   stone: { color: '#96917f', rough: 0.95, metal: 0, kind: CLOTH },
@@ -103,7 +108,16 @@ varying vec3 vAt, vFace, vTone;
 varying vec2 vGrain;
 uniform vec3 uOwner;
 uniform sampler2D tWood;
-float gRough, gMetal;
+uniform sampler3D tShade;
+uniform vec3 uShadeMin, uShadeSize;
+uniform float uCell, uGround;
+float gRough, gMetal, gRise, gOpen;
+/** How much of the craft fills the space around a point: close by (r) and further out (g). */
+vec2 filled(vec3 p) {
+  vec3 q = (p - uShadeMin) / uShadeSize;
+  vec3 out3 = max(abs(q - 0.5) - 0.5, 0.0) * uShadeSize;
+  return texture(tShade, q).rg * (1.0 - smoothstep(0.0, uCell * 2.0, max(out3.x, max(out3.y, out3.z))));
+}
 float ch(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float cn(vec3 p) {
   vec3 i = floor(p), f = fract(p);
@@ -120,11 +134,27 @@ const FRAG_COLOR = `{
   gRough = vSurf.x;
   gMetal = vSurf.y;
   float mottle = cn(vAt * 1.7 + 5.0);
-  if (kind == ${PANEL} || kind == ${CAMO}) {
+  gRise = 0.0;
+  // Shade in corners and under overhangs, measured in the craft's own volume; the ground counts as solid.
+  float nearBy = filled(vAt + n * uCell * 1.5).r;
+  float around = filled(vAt + n * uCell * 3.6).g;
+  float floorOcc = clamp(0.5 - (vAt.y + n.y * 0.5) * 0.9, 0.0, 0.5) * uGround;
+  gOpen = clamp(1.0 - nearBy * 1.15 - max(0.0, around - 0.04) * 1.5 - floorOcc * 0.8, 0.22, 1.0);
+  // Outer edges stand in less than half-full space: that is where paint wears through.
+  float ridge = smoothstep(0.34, 0.16, filled(vAt).r) * step(0.001, uCell);
+  float chip = cn(vAt * 9.0) * 0.6 + cn(vAt * 23.0) * 0.4;
+  if (kind == ${PANEL} || kind == ${CAMO} || kind == ${DIGI}) {
     if (kind == ${CAMO}) {
       // Soft-edged disruptive paint on everything that does not face the ground.
       float blot = cn(vAt * vec3(0.75, 0.55, 0.6) + 11.0) * 0.8 + cn(vAt * 2.1) * 0.2;
       col = mix(col, col * vec3(0.5, 0.53, 0.55), smoothstep(0.5, 0.56, blot) * smoothstep(-0.5, 0.0, n.y));
+    }
+    if (kind == ${DIGI}) {
+      // Blocky two-tone pattern of the last era.
+      vec3 cube = floor(vAt / 0.16) * 0.16;
+      float blot = cn(cube * vec3(0.8, 0.9, 0.7) + 3.0) * 0.72 + cn(cube * 3.1 + 7.0) * 0.28;
+      col = mix(col, col * vec3(0.4, 0.44, 0.48), step(0.55, blot));
+      col = mix(col, vec3(0.62, 0.64, 0.6), step(0.68, 1.0 - blot) * 0.5);
     }
     // Plates: thin seams, each plate a slightly different shade, a row of rivets inside the seam.
     vec3 a = abs(n);
@@ -140,39 +170,81 @@ const FRAG_COLOR = `{
     vec2 rv = abs(fract(q / 0.13) - 0.5) * 0.13;
     float row = step(0.035, min(edge.x, edge.y)) * (1.0 - step(0.075, min(edge.x, edge.y)));
     float rivet = row * (1.0 - smoothstep(0.012, 0.012 + max(px.x, px.y), length(rv))) * (1.0 - smoothstep(0.015, 0.05, max(px.x, px.y)));
-    col *= 1.0 - line * 0.34;
+    col *= 1.0 - line * 0.5;
     col *= 1.0 + rivet * 0.35;
+    gRise = rivet * 0.01 - line * 0.004;
     // Rain and oil streaks down the sides, then paint rubbed off along the edges.
     float streak = smoothstep(0.55, 0.85, cn(vec3(vAt.x * 6.0, vAt.y * 0.9, vAt.z * 6.0))) * (1.0 - a.y);
     col *= (0.9 + 0.2 * mottle) * (1.0 - 0.22 * streak);
-    float bend = length(fwidth(n)) / (length(fwidth(vAt)) + 1e-5);
-    float worn = smoothstep(9.0, 26.0, bend) * smoothstep(0.35, 0.7, cn(vAt * 5.0));
-    col = mix(col, vec3(0.42, 0.42, 0.4), worn * 0.4);
+    float worn = ridge * smoothstep(0.42, 0.62, chip);
+    float scuff = smoothstep(0.7, 0.76, chip) * smoothstep(0.45, 0.65, mottle) * 0.45;
+    worn = max(worn, scuff);
+    col = mix(col, vec3(0.3, 0.29, 0.27), worn * 0.62);
+    col *= 1.0 + ridge * 0.22 * (1.0 - worn);
+    gRise -= worn * 0.004;
     gRough = clamp(gRough + (mottle - 0.5) * 0.22 + streak * 0.1, 0.1, 1.0);
     gMetal = mix(gMetal, 0.7, worn * 0.5);
   } else if (kind == ${CLOTH}) {
-    col *= (0.84 + 0.32 * mottle) * (0.93 + 0.14 * cn(vAt * 13.0));
+    float weave = cn(vAt * 13.0);
+    col *= (0.8 + 0.36 * mottle) * (0.88 + 0.24 * weave);
+    gRise = weave * 0.012;
   } else if (kind == ${WOOD}) {
     vec3 grain = texture2D(tWood, vGrain * vec2(0.9, 0.35)).rgb;
-    col *= (0.35 + grain * 1.9) * (0.85 + 0.3 * mottle);
+    float lum = dot(grain, vec3(0.3, 0.5, 0.2));
+    grain = mix(vec3(lum), grain, 0.3);
+    col *= (0.3 + grain * 2.3) * (0.8 + 0.4 * mottle);
+    // Sun and rain silver the tops and edges of old timber.
+    col = mix(col, vec3(0.36, 0.33, 0.28), clamp(max(0.0, n.y) * 0.35 + ridge * 0.35, 0.0, 0.6) * (0.5 + 0.5 * chip));
+    gRise = lum * 0.03;
   } else if (kind == ${BARE}) {
     float rub = cn(vAt * vec3(9.0, 9.0, 3.0));
     col *= 0.78 + 0.3 * rub + 0.16 * mottle;
     gRough = clamp(gRough + (rub - 0.5) * 0.3, 0.12, 1.0);
+    col *= 1.0 + ridge * 0.35;
+  }
+  // Dirt settles where nothing rubs it off, and dust is thrown up from below.
+  if (vSurf.w <= 0.0) {
+    float grime = smoothstep(0.85, 0.3, gOpen) * (0.55 + 0.45 * chip);
+    col = mix(col, vec3(0.075, 0.062, 0.045), grime * 0.5);
+    gRough = mix(gRough, 0.95, grime * 0.6);
+    gMetal *= 1.0 - grime * 0.7;
   }
   diffuseColor.rgb = col;
 }`;
 
+/** Raised rivets and grain, sunk seams: tilts the normal by the slope of `gRise` (metres). */
+const FRAG_BUMP = `{
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+  float unit = length(sx) / max(length(dFdx(vAt)), 1e-6);
+  vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+  float det = dot(sx, r1);
+  vec3 grad = sign(det) * (dFdx(gRise) * r1 + dFdy(gRise) * r2) * unit;
+  normal = normalize(abs(det) * normal - grad * 0.8);
+}`;
+
+/** Corners get little of the sky and less of the sun's bounce. */
+const FRAG_SHADE = `reflectedLight.indirectDiffuse *= gOpen;
+reflectedLight.indirectSpecular *= gOpen * gOpen;
+reflectedLight.directDiffuse *= mix(1.0, gOpen, 0.55);
+reflectedLight.directSpecular *= gOpen;`;
+
 const paints = new Map<string, MeshStandardMaterial>();
-/** The one material of every craft, in an owner's colour. */
-export function craftPaint(owner = '#b0402f'): MeshStandardMaterial {
-  let m = paints.get(owner);
+/** The material of a craft in an owner's colour, with the volume that shades its corners. */
+export function craftPaint(owner = '#b0402f', shade: Shade | null = null): MeshStandardMaterial {
+  const key = `${owner}|${shade?.id ?? 0}`;
+  let m = paints.get(key);
   if (m) return m;
   m = new MeshStandardMaterial({ name: 'craft', side: DoubleSide });
-  const uOwner = { value: new Color(owner).multiplyScalar(0.8) };
+  const uniforms = {
+    uOwner: { value: new Color(owner).multiplyScalar(0.72) },
+    tShade: { value: shade?.tex ?? (EMPTY ??= emptyVolume()) },
+    uShadeMin: { value: shade?.min ?? new Vector3() },
+    uShadeSize: { value: shade?.size ?? new Vector3(1, 1, 1) },
+    uCell: { value: shade?.cell ?? 0 },
+    uGround: { value: shade?.ground ? 1 : 0 },
+  };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uOwner = uOwner;
-    sh.uniforms.tWood = { value: pbrTex('wood_dark_c') };
+    Object.assign(sh.uniforms, uniforms, { tWood: { value: pbrTex('wood_dark_c') } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT}\nattribute vec3 aTone;\nattribute vec2 aGrain;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf;\nvTone = aTone;\nvGrain = aGrain;\nvAt = position;\nvFace = normal;');
@@ -181,30 +253,30 @@ export function craftPaint(owner = '#b0402f'): MeshStandardMaterial {
       .replace('#include <map_fragment>', FRAG_COLOR)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
+      .replace('#include <normal_fragment_maps>', FRAG_BUMP)
+      .replace('#include <aomap_fragment>', FRAG_SHADE)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vTone * max(vSurf.w, 0.0);');
   };
   m.customProgramCacheKey = () => 'craft';
-  paints.set(owner, m);
+  paints.set(key, m);
   return m;
 }
 
-/** Give a loaded, untextured hull the painted-steel finish; `scale` turns its units into metres. */
-export function paintHull(mesh: Mesh, p: Paint, scale: number, owner: string): void {
-  const key = `craft-${p}`;
-  let g = mesh.geometry.userData[key] as BufferGeometry | undefined;
-  if (!g) {
-    g = mesh.geometry.clone().scale(scale, scale, scale);
-    const f: Finish = FINISHES[p];
-    const n = g.attributes.position.count;
-    const col = new Color(f.color).toArray();
-    g.setAttribute('aTone', new BufferAttribute(new Float32Array(n * 3).map((_, i) => col[i % 3]), 3));
-    g.setAttribute('aSurf', new BufferAttribute(new Float32Array(n * 4).map((_, i) => [f.rough, f.metal, f.kind, 0][i % 4]), 4));
-    g.setAttribute('aGrain', new BufferAttribute(new Float32Array(n * 2), 2));
-    mesh.geometry.userData[key] = g;
-  }
-  mesh.geometry = g;
-  mesh.scale.divideScalar(scale);
-  mesh.material = craftPaint(owner);
+let EMPTY: Data3DTexture | null = null;
+function emptyVolume(): Data3DTexture {
+  const t = new Data3DTexture(new Uint8Array(2), 1, 1, 1);
+  t.format = RGFormat;
+  t.minFilter = t.magFilter = LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Paint every craft part under `root` in an owner's colour, keeping each part's own shading. */
+export function repaint(root: Object3D, owner: string): void {
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (mesh.isMesh && (mesh.material as MeshStandardMaterial).name === 'craft') mesh.material = craftPaint(owner, mesh.geometry.userData.shade as Shade | undefined);
+  });
 }
 
 /** Skin stretched over rings of points (each the same count), closed at both ends. */
@@ -287,8 +359,8 @@ export class Craft {
   private subs: Group[] = [];
   private frame = new Matrix4();
 
-  /** `dust` is how high road dust climbs up a ground vehicle, in metres. */
-  constructor(private dust = 0, _o: { afloat?: boolean } = {}) {}
+  /** `dust` is how high road dust climbs up a ground vehicle, in metres; `afloat` hulls get no shade from the ground at y = 0. */
+  constructor(private dust = 0, private o: { afloat?: boolean } = {}) {}
 
   /** Add a finished shape, set at `at` inside the current frame. Wood grain follows its longest side. */
   add(p: Paint, geo: BufferGeometry, x = 0, y = 0, z = 0, turn?: Matrix4): void {
@@ -330,14 +402,14 @@ export class Craft {
     out.setAttribute('aGrain', new BufferAttribute(grain, 2));
     this.parts.push(out);
   }
-  /** Build `make` in a frame moved to (x, y, z), its front raised by `pitch`, turned by `yaw`, tipped by `roll`. */
-  within(x: number, y: number, z: number, o: { pitch?: number; yaw?: number; roll?: number; scale?: number }, make: () => void): void {
+  /** Build `make` in a frame moved to (x, y, z), its front raised by `pitch`, turned by `yaw`, tipped by `roll`; `scale` as [x, y, z] makes it stouter one way. */
+  within(x: number, y: number, z: number, o: { pitch?: number; yaw?: number; roll?: number; scale?: number | V }, make: () => void): void {
     const old = this.frame.clone();
     this.frame.multiply(m4.makeTranslation(x, y, z));
     if (o.yaw) this.frame.multiply(m4.makeRotationY(o.yaw));
     if (o.pitch) this.frame.multiply(m4.makeRotationX(-o.pitch));
     if (o.roll) this.frame.multiply(m4.makeRotationZ(o.roll));
-    if (o.scale) this.frame.multiply(m4.makeScale(o.scale, o.scale, o.scale));
+    if (o.scale) this.frame.multiply(typeof o.scale === 'number' ? m4.makeScale(o.scale, o.scale, o.scale) : m4.makeScale(...o.scale));
     make();
     this.frame.copy(old);
   }
@@ -427,6 +499,17 @@ export class Craft {
       this.add(p, loft(stations.map(([y, x, z, chord, t]) => AIRFOIL.map(([u, v]): V => [x * side + v * t, y, z - u * chord]))));
     }
   }
+  /** A band in `p` right round both wings from span `x0` to `x1`. */
+  stripe(p: Paint, st: Station[], x0: number, x1: number): void {
+    const at = (x: number): Station => {
+      let i = 1;
+      while (i < st.length - 1 && x > st[i][0]) i++;
+      const k = (x - st[i - 1][0]) / (st[i][0] - st[i - 1][0]);
+      const v = st[i].map((b, j) => st[i - 1][j] + (b - st[i - 1][j]) * k);
+      return [x, v[1], v[2] + 0.012, v[3] + 0.024, v[4] + 0.035];
+    };
+    this.wing(p, [at(x0), at(x1)]);
+  }
   /** Point on a wing's upper skin, `u` along the chord at span `x`. */
   private skin(st: Station[], x: number, u: number, lift: number): V {
     let i = 1;
@@ -468,16 +551,14 @@ export class Craft {
   }
   /** A turning part built by `make` around its own hub. */
   spin(axis: 'x' | 'y' | 'z', x: number, y: number, z: number, make: (c: Craft) => void): void {
-    const c = new Craft();
-    make(c);
-    const g = c.build();
-    g.name = `spin-${axis}`;
-    g.position.set(x, y, z).applyMatrix4(this.frame);
-    this.subs.push(g);
+    this.within(x, y, z, {}, () => this.sub(`spin-${axis}`, make));
   }
-  /** A moving part, named `name`, built around the origin of the current frame. */
+  /**
+   * A part that moves by itself, built by `make` around the current frame's origin. `turret` swings
+   * round Y toward the target, `recoil` kicks back along its own Z when the gun fires.
+   */
   sub(name: string, make: (c: Craft) => void): void {
-    const c = new Craft();
+    const c = new Craft(0, { afloat: true });
     make(c);
     const g = c.build();
     g.name = name;
@@ -486,11 +567,17 @@ export class Craft {
   }
   build(owner?: string): Group {
     const g = new Group();
-    const m = new Mesh(mergeGeometries(this.parts, false)!, craftPaint(owner));
-    m.castShadow = true;
-    m.receiveShadow = true;
-    g.add(m);
+    if (this.parts.length) {
+      const geo = mergeGeometries(this.parts, false)!;
+      const shade = shadeOf(geo, !this.o.afloat);
+      geo.userData.shade = shade;
+      const m = new Mesh(geo, craftPaint(owner, shade));
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+    }
     for (const s of this.subs) g.add(s);
+    if (owner) repaint(g, owner);
     return g;
   }
 }
