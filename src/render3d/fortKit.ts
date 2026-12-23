@@ -18,7 +18,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { eraStyle } from '../entities/eras';
 import type { Team } from './catalog';
-import { realSurface, surfaceSet } from './pbr';
+import { realSurface, surfaceSet, type SurfaceSet } from './pbr';
 
 /** Palette and mesh builder for the procedural walls, towers and castles. */
 export const WOOD = '#7a5232';
@@ -39,7 +39,7 @@ export const METAL = '#3a3d40';
 export class Kit {
   /** Added to every part's height (a building standing on a plinth). */
   lift = 0;
-  private parts = new Map<string, BufferGeometry[]>();
+  protected parts = new Map<string, BufferGeometry[]>();
   get empty(): boolean {
     return this.parts.size === 0;
   }
@@ -77,17 +77,19 @@ export class Kit {
     const set = surfaceSet(eraStyle(era), team);
     for (const [color, list] of this.parts) {
       const geo = mergeGeometries(list, false)!;
-      let mat: Material;
-      if (color === 'glow') mat = new MeshStandardMaterial({ color: glow ?? teamColor, emissive: new Color(glow ?? teamColor), emissiveIntensity: 2.2 });
-      else if (PLAIN[color]) mat = PLAIN[color]();
-      else if (color === 'cloth') mat = clothMat(teamColor);
-      else mat = realSurface(baseMat(color === 'team' ? teamColor : color), 'masonry', set, teamColor);
-      const mesh = new Mesh(geo, mat);
+      const mesh = new Mesh(geo, this.material(color, set, teamColor, glow));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       g.add(mesh);
     }
     return g;
+  }
+  /** The material behind a part's colour name; TownKit (townKit.ts) adds more names. */
+  protected material(color: string, set: SurfaceSet, teamColor: string, glow?: string): Material {
+    if (color === 'glow') return new MeshStandardMaterial({ color: glow ?? teamColor, emissive: new Color(glow ?? teamColor), emissiveIntensity: 2.2 });
+    if (PLAIN[color]) return PLAIN[color]();
+    if (color === 'cloth') return clothMat(teamColor);
+    return realSurface(baseMat(color === 'team' ? teamColor : color), 'masonry', set, teamColor);
   }
 }
 
