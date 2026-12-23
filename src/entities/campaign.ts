@@ -490,9 +490,9 @@ export const CHAPTERS: ChapterDef[] = [
     ],
     goals: [
       { id: 'beacons', text: 'Build a tower at each of the three ruined stretches of wall' },
-      { id: 'carts', text: 'Field 3 rocket carts from the Siege Workshop' },
+      { id: 'carts', text: 'Field 3 Hundred Arrow Carts from the Siege Workshop' },
       { id: 'moon', text: 'Hold until the autumn moon', hidden: true },
-      { id: 'hearth', text: 'Keep the Keep standing', keep: true },
+      { id: 'hearth', text: 'Keep the General’s castle standing', keep: true },
     ],
     debrief:
       'The beacons were lit, one after another, all the way to the southern sea, and the army of the south came up the road singing. General Shen gave me a beacon lamp to carry home. A powder merchant gave me a recipe, for a fee. I have sometimes wondered which of the two lit more.',

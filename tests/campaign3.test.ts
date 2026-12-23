@@ -56,7 +56,7 @@ describe('story campaign, the nations of the road', () => {
     }
   });
 
-  for (const lvl of [0, 1, 2])
+  for (const lvl of [0, 1, 2, 3])
     it(`every place the story sends you can be reached on foot (difficulty ${lvl})`, () => {
       const spots: Record<string, string[]> = { kingsroad: ['s1', 's2', 's3', 's4', 'c1', 'c2'], beacons: ['b1', 'b2', 'b3'], lanterns: ['lock1', 'lock2', 'lock3', 'h', 'c'] };
       for (const id of Object.keys(NATIONS)) {
@@ -68,6 +68,16 @@ describe('story campaign, the nations of the road', () => {
         for (const e of own(s, 1).filter((b) => KINDS[s.c.kind[b]].isBuilding)) expect(ok(s.c.position[e].x, s.c.position[e].y), `${id} enemy ${s.c.kind[e]}`).toBe(true);
       }
     });
+
+  it('leaves the opening quiet: nobody is dragged into a fight before giving an order', () => {
+    for (const id of Object.keys(NATIONS))
+      for (const lvl of [1, 3]) {
+        const s = startMission(id, lvl);
+        const before = armyOf(s, 0).length;
+        run(s, 75);
+        expect(armyOf(s, 0).length, `${id} ${lvl}`).toBe(before);
+      }
+  });
 
   it('kingsroad: riders, the four stations in order, then the camps', () => {
     const s = startMission('kingsroad', 1);
@@ -106,7 +116,7 @@ describe('story campaign, the nations of the road', () => {
     const s = startMission('eagle', 1);
     const m = s.mission!;
     expect(m.groups.forts.length).toBe(1);
-    run(s, 185);
+    run(s, 215);
     expect(m.groups.forts.length).toBe(2);
     kill(s, m.groups.forts);
     m.vars.nextFort = s.tick;
@@ -198,6 +208,13 @@ describe('story campaign, the nations of the road', () => {
     kill(s, m.groups.citadel);
     run(s, 3, () => s.winner >= 0);
     expect(m.result).toBe('won');
+  });
+
+  it('gives Brutal bigger armies and a shorter silo clock than Hard', () => {
+    const wall = (lvl: number) => armyOf(startMission('greatgun', lvl), 1).length;
+    expect(wall(3)).toBeGreaterThan(wall(2));
+    const clock = (lvl: number) => startMission('lastfire', lvl).mission!.vars['timer:silo'];
+    expect(clock(3)).toBeLessThan(clock(2));
   });
 
   it('longnight: the friends of the road arrive through the night', () => {

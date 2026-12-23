@@ -60,7 +60,7 @@ function standing(s: GameState, p: number): EntityId[] {
 const aliveIn = (s: GameState, ids: EntityId[] | undefined) => (ids ?? []).filter((id) => s.c.kind[id] !== undefined);
 const level = (m: MissionState) => m.vars.level ?? DEFAULT_DIFFICULTY;
 /** Enemy force multiplier by difficulty. */
-const scale = (m: MissionState) => [0.7, 1, 1.35][level(m)] ?? 1;
+const scale = (m: MissionState) => [0.7, 1, 1.35, 1.6][level(m)] ?? 1;
 const n = (m: MissionState, base: number) => Math.max(1, Math.round(base * scale(m)));
 
 function centre(s: GameState, id: EntityId): { x: number; y: number } {
@@ -202,7 +202,7 @@ function roadFort(s: GameState, m: MissionState): EntityId | null {
     return roadFort(s, m);
   }
   m.vars.fort = i + 1;
-  m.vars.nextFort = s.tick + 3 * MIN;
+  m.vars.nextFort = s.tick + ([4.5, 3.5, 3, 2.5][level(m)] ?? 3.5) * MIN;
   const at = along(home(s, P), home(s, E), steps[i], i % 2 ? -3 : 3);
   const id = place(s, 'tower', E, at.x, at.y, 1, 8);
   if (id === null) return null;
@@ -835,7 +835,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.silo = silo !== null ? [silo] : [];
       for (const k of ['tower', 'tower', 'tower', 'barracks', 'factory', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
       squad(s, E, e.x - 6, e.y - 6, [['melee', n(m, 6)], ['ranged', n(m, 4)], ['tank', n(m, 3)]]);
-      m.vars['timer:silo'] = [18, 15, 13][level(m)] * MIN;
+      m.vars['timer:silo'] = ([18, 15, 13, 12][level(m)] ?? 15) * MIN;
     },
     checks: {
       silo: (s, m) => (allDead('silo')(s, m) ?? (s.tick >= m.vars['timer:silo'] ? GOAL.failed : undefined)),
@@ -961,7 +961,7 @@ const SCRIPTS: Record<string, Script> = {
     },
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'mirren', 'It is a lovely road. I would like it to stop. Knock down the forts as fast as they build them, and hit the nearest one first.'));
-      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Each road fort is a tower with a few legionaries round it. A new one goes up every three minutes, closer each time. Siege engines bring them down fastest.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Each road fort is a tower with a few legionaries round it. A new one goes up every few minutes, closer each time. Siege engines bring them down fastest.'));
       once(s, m, 'varro', secs(s) >= 50, () => line(s, 'varro', 'Citizens of the future province! The road is on schedule. Please keep your goats off it.'));
       if (m.goals.forts === GOAL.open && s.tick >= m.vars.nextFort) {
         const id = roadFort(s, m);
@@ -1050,7 +1050,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.scholars = squad(s, P, h.x - 4, h.y - 4, [['worker', 6]]);
       for (const k of ['barracks', 'stable', 'workshop', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 10);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 3], ['unique', 3], ['signature', 1]]);
-      for (const [i, t, side] of [[1, 0.3, 7], [2, 0.5, -8], [3, 0.7, 7]] as Array<[number, number, number]>) {
+      for (const [i, t, side] of [[1, 0.45, 9], [2, 0.58, -9], [3, 0.76, 7]] as Array<[number, number, number]>) {
         const at = along(h, e, t, side);
         const id = place(s, 'tower', E, at.x, at.y, 1, 12);
         const c = id !== null ? centre(s, id) : at;
