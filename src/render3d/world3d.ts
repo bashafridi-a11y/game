@@ -140,40 +140,53 @@ const MAX_ERA = ERAS.length - 1;
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
 
 /**
- * Trodden ground round a building: a soft-edged patch of packed earth and gravel, so houses sit in
- * their yards instead of on pristine lawn.
+ * Trodden ground round a building: a worn patch that follows the footprint and frays into the grass,
+ * sand or snow around it, so houses sit in their yards instead of on pristine lawn.
  */
-let apronMat: MeshStandardMaterial | null = null;
+const APRON_TINT: Record<Biome, string> = { [Biome.Temperate]: '#b39a78', [Biome.Jungle]: '#a3835f', [Biome.Desert]: '#cbb594', [Biome.Snow]: '#bdb4a8' };
+const apronMats = new Map<Biome, MeshStandardMaterial>();
 const APRON_GEO = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-function apron(size: number, id: number): Mesh {
-  if (!apronMat) {
+let apronAlpha: CanvasTexture | null = null;
+function apron(size: number, id: number, biome: Biome): Mesh {
+  if (!apronAlpha) {
+    const N = 128;
     const c = document.createElement('canvas');
-    c.width = c.height = 128;
+    c.width = c.height = N;
     const g = c.getContext('2d')!;
-    const grad = g.createRadialGradient(64, 64, 18, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(255,255,255,0.8)');
-    grad.addColorStop(0.5, 'rgba(255,255,255,0.5)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 128, 128);
-    // Ragged edge: speckle the fade so it never reads as a perfect disc.
-    for (let i = 0; i < 2200; i++) {
-      const a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 50;
-      g.fillStyle = `rgba(0,0,0,${0.25 + Math.random() * 0.5})`;
-      g.globalCompositeOperation = 'destination-out';
-      g.fillRect(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 2 + Math.random() * 4, 2 + Math.random() * 4);
+    const im = g.createImageData(N, N);
+    // Value noise, two octaves, to fray the edge.
+    const cell = (x: number, y: number) => hash2(x, y, 77);
+    const noise = (x: number, y: number) => {
+      const [ix, iy] = [Math.floor(x), Math.floor(y)];
+      const sm = (t: number) => t * t * (3 - 2 * t);
+      const [fx, fy] = [sm(x - ix), sm(y - iy)];
+      return (cell(ix, iy) * (1 - fx) + cell(ix + 1, iy) * fx) * (1 - fy) + (cell(ix, iy + 1) * (1 - fx) + cell(ix + 1, iy + 1) * fx) * fy;
+    };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const [u, v] = [Math.abs((x + 0.5) / N - 0.5) * 2, Math.abs((y + 0.5) / N - 0.5) * 2];
+      const d = Math.pow(u ** 5 + v ** 5, 1 / 5); // rounded square: 1 at the edge of the patch
+      const n = noise(x / 11, y / 11) * 0.65 + noise(x / 4, y / 4) * 0.35;
+      const t = Math.min(1, Math.max(0, (0.97 - d - n * 0.3) / 0.2));
+      const a = t * t * (3 - 2 * t) * (0.62 + n * 0.3);
+      im.data.set([a * 255, a * 255, a * 255, 255], (y * N + x) * 4);
     }
-    const alpha = new CanvasTexture(c);
-    const map = new TextureLoader().load('./textures/path.jpg');
+    g.putImageData(im, 0, 0);
+    apronAlpha = new CanvasTexture(c);
+  }
+  let mat = apronMats.get(biome);
+  if (!mat) {
+    const map = new TextureLoader().load(biome === Biome.Desert ? './textures/sand.jpg' : './textures/dirt.jpg');
     map.wrapS = map.wrapT = RepeatWrapping;
     map.colorSpace = SRGBColorSpace;
     map.repeat.set(2, 2);
-    apronMat = new MeshStandardMaterial({ map, alphaMap: alpha, transparent: true, depthWrite: false, roughness: 1, color: '#8a7a62', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    mat = new MeshStandardMaterial({ map, alphaMap: apronAlpha, transparent: true, depthWrite: false, roughness: 1, color: APRON_TINT[biome], polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    apronMats.set(biome, mat);
   }
-  const m = new Mesh(APRON_GEO, apronMat);
-  const k = size * 1.2 + 0.4;
-  m.scale.set(k, 1, k * (0.9 + hash2(id, 7, 1) * 0.2));
-  m.rotation.y = hash2(id, 7, 2) * Math.PI;
+  const m = new Mesh(APRON_GEO, mat);
+  const k = size * 1.16 + 0.42;
+  // Mirrored and turned by quarters, so neighbours never wear the same outline.
+  m.scale.set(k * (hash2(id, 7, 1) > 0.5 ? 1 : -1), 1, k);
+  m.rotation.y = Math.floor(hash2(id, 7, 2) * 4) * (Math.PI / 2);
   m.position.y = 0.015;
   m.receiveShadow = true;
   m.renderOrder = 0;
@@ -628,7 +641,7 @@ export class Renderer3D {
             e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
             e.mb = mb;
             e.height = mb.height;
-            if (!fort && kind !== 'farm') e.obj.add(apron(def.size, id));
+            if (!fort && kind !== 'farm') e.obj.add(apron(def.size, id, s.map.biome[Math.floor(pos.y + def.size / 2) * s.map.width + Math.floor(pos.x + def.size / 2)] as Biome));
             if (kind === 'dock') e.obj.add(makePier(def.size, waterSide(s.map, pos.x, pos.y, def.size), eraStyle(era), owner.color));
           } else {
             const mesh = new Mesh(buildingGeometry(kind, style, owner.color), MAT);
@@ -678,11 +691,10 @@ export class Renderer3D {
           }
           if (Math.random() < dt * (2 + 4 * heat)) this.fx3.emit('blacksmoke', cx, top * 0.9, cz, 1, 0.6 + heat * 0.8);
           if (Math.random() < dt * 2) this.fx3.light(cx, top + 0.3, cz, 0.6, 6 + 10 * heat);
-        } else if (cons === undefined && eraStyle(era) <= 1 && (kind === 'house' || kind === 'capital') && Math.random() < dt * 1.5) {
-          // Chimney smoke from lived-in houses.
-          this.fx3.emit('smoke', cx + def.size * 0.18, top * 0.95, cz - def.size * 0.18, 1, 0.5 + def.size * 0.1);
-        } else if (cons === undefined && eraStyle(era) === 2 && kind === 'factory' && Math.random() < dt * 2) {
-          this.fx3.emit('smoke', cx - def.size * 0.2, top * 1.0, cz - def.size * 0.25, 1, 0.8);
+        } else if (cons === undefined && e.mb?.smoke?.length && Math.random() < dt * (kind === 'factory' ? 3 : 1.5)) {
+          // Chimneys and hearths of lived-in houses and working yards.
+          const at = e.mb.smoke[Math.floor(Math.random() * e.mb.smoke.length)];
+          this.fx3.emit('smoke', cx + at.x, by + at.y, cz + at.z, 1, kind === 'factory' ? 0.8 : 0.45);
         }
         if (cons !== undefined && Math.random() < dt * 1.2) this.fx3.emit('dust', cx + (Math.random() - 0.5) * def.size, by, cz + (Math.random() - 0.5) * def.size, 1, 0.6);
         if (sel || hpRatio < 1) {
