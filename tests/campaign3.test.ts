@@ -69,15 +69,14 @@ describe('story campaign, the nations of the road', () => {
       }
     });
 
-  it('leaves the opening quiet: nobody is dragged into a fight before giving an order', () => {
-    for (const id of Object.keys(NATIONS))
-      for (const lvl of [1, 3]) {
+  for (const id of Object.keys(NATIONS))
+    for (const lvl of [1, 3])
+      it(`${id}: a quiet opening, nobody is dragged into a fight before an order (difficulty ${lvl})`, () => {
         const s = startMission(id, lvl);
         const before = armyOf(s, 0).length;
         run(s, 75);
-        expect(armyOf(s, 0).length, `${id} ${lvl}`).toBe(before);
-      }
-  });
+        expect(armyOf(s, 0).length).toBe(before);
+      });
 
   it('kingsroad: riders, the four stations in order, then the camps', () => {
     const s = startMission('kingsroad', 1);
