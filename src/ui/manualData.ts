@@ -364,7 +364,7 @@ export function manualPages(): Page[] {
         {
           list: [
             `A worker carries ${CARRY_CAP} at a time. Short walks to a drop-off are the key to a strong economy.`,
-            'When a patch runs out, workers look for more of the same nearby.',
+            'When a patch runs out, workers look for more of the same nearby. If there is none, they switch by themselves to whatever you are shortest of, within a walk and on ground you have explored.',
             'Farms turn into crop tiles once built: workers harvest them like berries. Some peoples grow more per farm.',
             `Repairing a damaged building costs wood (about ${pct(REPAIR.woodCost)} of its wood cost for a full repair) and is slower than building.`,
             'Switching a worker to a different resource drops what it was carrying.',
