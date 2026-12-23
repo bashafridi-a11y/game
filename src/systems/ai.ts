@@ -23,6 +23,8 @@ import { canClaim } from './frontier';
  * by issuing the same Commands a human would. How often it thinks and how
  * well it plays come from its difficulty (entities/difficulty.ts).
  */
+/** Soldiers a side wants before it sets money aside for aircraft. */
+const AIR_GUARD = 10;
 /** Workers shelter at most this long per raid, and the bell rests this long between raids. */
 const BELL_MAX = 20 * 30;
 const BELL_COOLDOWN = 20 * 60;
@@ -525,6 +527,11 @@ function think(s: GameState, p: number): void {
       }
     }
   }
+  // --- The air: flak, fighters over home, bombing raids. Before the other arms, which would spend the gold first.
+  // With a fair army on its feet, what the next aircraft (or the airfield) costs is kept back from the cheap troops.
+  const wish = airThink(s, p, { home, toFoe: [ex, ey], saving, build });
+  const hold = wish && !saving && lv.research !== 'refits' && army.length >= AIR_GUARD ? wish : {};
+
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
     const opts = (kindDefOf(k, pl.faction).trains ?? []).filter((it) => isUnitItem(it) && unlocked(it, pl.era) && !WING_KINDS.includes(it));
@@ -560,7 +567,7 @@ function think(s: GameState, p: number): void {
     if (!pick) continue;
     const cost = itemCost(s, b, pick)!;
     const reserve = refit ? 50 : lv.research === 'eager' ? 120 : 200;
-    if (res.food - (cost.food ?? 0) >= reserve && res.gold - (cost.gold ?? 0) >= (refit ? 0 : 60)) issue(s, { type: 'train', player: p, ids: [b], item: pick });
+    if (res.food - (cost.food ?? 0) >= reserve && res.gold - (cost.gold ?? 0) >= (refit ? 0 : 60 + (hold.gold ?? 0))) issue(s, { type: 'train', player: p, ids: [b], item: pick });
   }
   // --- Studies: better tools for the trades and the academy's sciences, one at a time, from spare stock.
   if (lv.research !== 'refits' && !saving && workers.length >= 10 && army.length >= 3) {
@@ -570,7 +577,7 @@ function think(s: GameState, p: number): void {
     const options = busyStudying ? [] : schools.flatMap((id) => studiesAt(s.c.kind[id]).map((d) => ({ id, item: `study.${d.id}` as const }))).filter(({ id, item }) => {
       if (blockReason(s, id, item)) return false;
       const c = itemCost(s, id, item)!;
-      return (['food', 'wood', 'gold', 'stone'] as const).every((k) => !c[k] || res[k] - c[k]! >= reserve);
+      return (['food', 'wood', 'gold', 'stone'] as const).every((k) => !c[k] || res[k] - c[k]! >= reserve + (hold[k] ?? 0));
     });
     if (options.length) {
       const o = options[ai.thinkCount % options.length];
@@ -597,7 +604,7 @@ function think(s: GameState, p: number): void {
     }
     if (enough(item)) continue;
     const cost = itemCost(s, b, item);
-    if (cost && res.food - (cost.food ?? 0) >= 50 && canAfford(res, cost)) issue(s, { type: 'train', player: p, ids: [b], item });
+    if (cost && res.food - (cost.food ?? 0) >= 50 && (['food', 'wood', 'gold', 'stone'] as const).every((k) => !cost[k] || res[k] - cost[k]! >= (hold[k] ?? 0))) issue(s, { type: 'train', player: p, ids: [b], item });
   }
   if (capital && !saving && s.c.production[capital].queue.length < 2) {
     if (unlocked('hero', pl.era) && !blockReason(s, capital, 'hero') && res.food > 400) issue(s, { type: 'train', player: p, ids: [capital], item: 'hero' });
@@ -621,9 +628,6 @@ function think(s: GameState, p: number): void {
 
   // --- Navy: a dock, fishing boats and, where the water reaches the enemy, a fleet.
   navyThink(s, p, { home, workers, saving, foeHome: enemyHome(s, p) });
-
-  // --- The air: flak, fighters over home, bombing raids.
-  airThink(s, p, { home, toFoe: [ex, ey], saving, build });
 
   // --- Advance eras when the economy can carry it.
   const next = ERAS[pl.era + 1];

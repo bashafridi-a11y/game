@@ -189,7 +189,7 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
     case 'aircraft':
       return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.35 : 1.6);
     case 'fighter':
-      return era <= 5 ? flyer(kind, 'proc/biplane', 1.05) : era === 6 ? flyer(kind, 'proc/interceptor', 1.4) : flyer(kind, 'proc/arrowhead', 1.35);
+      return era <= 5 ? flyer(kind, 'proc/biplane', 1.25) : era === 6 ? flyer(kind, 'proc/interceptor', 1.55) : flyer(kind, 'proc/arrowhead', 1.5);
     case 'bomber':
       return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'real/bomber', 2.2) : flyer(kind, 'real/stealth', 2.3);
     case 'flaktrack':

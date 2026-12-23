@@ -1,8 +1,9 @@
-import { populationOf, populationWithQueued, type EntityId, type GameState } from '../engine/state';
+import { populationOf, populationWithQueued, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, distToEntity } from '../engine/world';
 import { idx, inBounds } from '../engine/map';
 import { maxHpFor, rangeFor } from '../engine/stats';
 import { KINDS, WING_KINDS, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { ERAS } from '../entities/eras';
 import { difficulty } from '../entities/difficulty';
 import { applyCommand } from './commands';
 import { blockReason, costOf, itemCost } from './production';
@@ -65,13 +66,20 @@ export function bombTarget(s: GameState, p: number, home: [number, number]): Ent
   return best;
 }
 
-export function airThink(s: GameState, p: number, ctx: AirContext): void {
-  if (!unlocked('flak', s.players[p].era)) return;
+/** One think of the air war. Returns what the next aircraft (or the airfield) costs while it waits for the money. */
+export function airThink(s: GameState, p: number, ctx: AirContext): Partial<Resources> | null {
+  if (!unlocked('flak', s.players[p].era)) return null;
+  const wish = wingAndFlak(s, p, ctx);
+  flyWing(s, p, ctx.home);
+  return wish;
+}
+
+/** Build flak and train the wing. */
+function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resources> | null {
   const ai = s.ai[p];
   const lv = difficulty(ai.level);
   const pl = s.players[p];
   const { home, toFoe, saving, build } = ctx;
-  const issue = (cmd: Parameters<typeof applyCommand>[1]) => applyCommand(s, cmd);
   const own = (kind: EntityKind) => s.entities.filter((id) => s.c.owner[id] === p && s.c.kind[id] === kind);
   const seen = ai.intel.air ?? 0;
 
@@ -86,25 +94,41 @@ export function airThink(s: GameState, p: number, ctx: AirContext): void {
   }
 
   // --- The wing: a pair of bombers and their escort, more fighters against an air force.
+  const bombers = own('bomber');
+  const fighters = own('fighter');
+  const field = own('airfield').find((id) => s.c.construction[id] === undefined);
+  if (field === undefined) return own('airfield').length ? null : costOf('airfield', pl.faction);
+  const queue = s.c.production[field].queue;
+  const count = (k: EntityKind, have: EntityId[]) => have.length + queue.filter((q) => q === k).length;
+  const bomberWant = Math.max(1, Math.round((pl.era - 3) * lv.waveSize));
+  const fighterWant = Math.min(6, 1 + Math.ceil(seen * 0.6) + Math.floor(bombers.length / 2));
+  const popQ = populationWithQueued(s, p);
+  const buy = (item: EntityKind & ProductionItem) => {
+    const cost = itemCost(s, field, item)!;
+    if (queue.length >= 2 || popQ + KINDS[item].pop > populationOf(s, p).max) return null;
+    if (!canAfford(pl.resources, cost)) return cost;
+    if (!blockReason(s, field, item)) applyCommand(s, { type: 'train', player: p, ids: [field], item });
+    return null;
+  };
+  // Money beyond what the next era costs may go into bombers.
+  const era = ERAS[pl.era + 1]?.advanceCost;
+  const spare = (item: EntityKind & ProductionItem) => (['wood', 'gold'] as const).every((k) => pl.resources[k] >= (era?.[k] ?? 0) + (itemCost(s, field, item)![k] ?? 0));
+  // Enemies in the air are answered even while saving for the next era.
+  if (count('fighter', fighters) < fighterWant && (!saving || seen >= 1)) return buy('fighter');
+  if (count('bomber', bombers) < bomberWant && (!saving || spare('bomber'))) return buy('bomber');
+  return null;
+}
+
+/** Guard the home sky and send out bombing raids. */
+function flyWing(s: GameState, p: number, home: [number, number]): void {
+  const ai = s.ai[p];
+  const lv = difficulty(ai.level);
   const wing = s.entities.filter((id) => s.c.owner[id] === p && WING_KINDS.includes(s.c.kind[id]));
+  if (!wing.length) return;
+  const issue = (cmd: Parameters<typeof applyCommand>[1]) => applyCommand(s, cmd);
   const bombers = wing.filter((id) => s.c.kind[id] === 'bomber');
   const fighters = wing.filter((id) => s.c.kind[id] === 'fighter');
-  const field = own('airfield').find((id) => s.c.construction[id] === undefined);
-  if (field !== undefined) {
-    const queue = s.c.production[field].queue;
-    const count = (k: EntityKind, have: EntityId[]) => have.length + queue.filter((q) => q === k).length;
-    const bomberWant = Math.max(1, Math.round((pl.era - 3) * lv.waveSize));
-    const fighterWant = Math.min(6, 1 + Math.ceil(seen * 0.6) + Math.floor(bombers.length / 2));
-    const popQ = populationWithQueued(s, p);
-    const buy = (item: EntityKind & ProductionItem) => {
-      const cost = itemCost(s, field, item)!;
-      if (queue.length < 2 && popQ + KINDS[item].pop <= populationOf(s, p).max && !blockReason(s, field, item) && pl.resources.gold - (cost.gold ?? 0) >= 60) issue({ type: 'train', player: p, ids: [field], item });
-    };
-    // Enemies in the air are answered even while saving for the next era.
-    if (count('fighter', fighters) < fighterWant && (!saving || seen >= 1)) buy('fighter');
-    else if (count('bomber', bombers) < bomberWant && !saving) buy('bomber');
-  }
-  if (!wing.length) return;
+  const field = s.entities.find((id) => s.c.owner[id] === p && s.c.kind[id] === 'airfield' && s.c.construction[id] === undefined);
 
   // --- Guard the home sky.
   const intruders = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].flying && distToEntity(s, home[0], home[1], id) < HOME_SKY);

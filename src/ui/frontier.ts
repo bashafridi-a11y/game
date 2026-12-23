@@ -5,6 +5,9 @@ import { WAYSTONES } from '../entities/frontier';
 import type { Camera } from '../render/camera';
 import { decreeOffer } from '../systems/decrees';
 
+/** How long (ticks) the decree cards stay open by themselves: 25 seconds. */
+const CARDS_FOR = 500;
+
 function el(tag: string, cls: string, text = ''): HTMLElement {
   const e = document.createElement(tag);
   e.className = cls;
@@ -23,6 +26,9 @@ export class FrontierPanel {
   private decreeKey = '';
   /** Offer (by its first decree) the player has put off for now. */
   private putOff = '';
+  /** The offer on screen, and the tick it came up. */
+  private shown = '';
+  private since = 0;
 
   constructor(root: HTMLElement, private cam: Camera, private cmds: CommandQueue, private player: number) {
     root.append(this.stones, this.decrees);
@@ -53,15 +59,24 @@ export class FrontierPanel {
 
     const offer = s.winner < 0 ? decreeOffer(s, this.player) : null;
     const id = offer?.[0].id ?? '';
-    const dKey = `${id}|${this.putOff === id}`;
+    if (id !== this.shown) {
+      this.shown = id;
+      this.since = s.tick;
+    }
+    if (s.tick < this.since) this.since = s.tick; // an earlier save was loaded
+    // Cards left alone fold away, so they never sit on the battle.
+    if (id && this.putOff !== id && s.tick - this.since > CARDS_FOR) this.putOff = id;
+    const waiting = s.players[this.player].era - s.players[this.player].decrees.length;
+    const dKey = `${id}|${this.putOff === id}|${waiting}`;
     if (dKey === this.decreeKey) return;
     this.decreeKey = dKey;
     this.decrees.replaceChildren();
     if (!offer) return;
     if (this.putOff === id) {
-      const open = el('button', 'decree-later', 'A decree is waiting');
+      const open = el('button', 'decree-later', waiting > 1 ? `Choose a decree (${waiting} waiting)` : 'Choose a decree (1 waiting)');
       open.addEventListener('click', () => {
         this.putOff = '';
+        this.since = s.tick;
         this.update(s);
       });
       this.decrees.append(open);
@@ -73,7 +88,7 @@ export class FrontierPanel {
       this.putOff = id;
       this.update(s);
     });
-    head.append(el('span', '', `${ERAS[s.players[this.player].decrees.length + 1].name}: proclaim one decree`), later);
+    head.append(el('span', '', `${ERAS[s.players[this.player].decrees.length + 1].name}: choose one decree${waiting > 1 ? ` (${waiting} waiting)` : ''}`), later);
     const row = el('div', 'decree-row');
     for (const d of offer) {
       const card = el('button', `decree decree-${d.path.toLowerCase()}`);

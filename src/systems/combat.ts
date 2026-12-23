@@ -228,6 +228,9 @@ function worth(s: GameState, id: EntityId): number {
 }
 
 /** Closest enemy within `radius` (edge distance). Units are preferred over buildings. */
+/** How far (tiles) idle soldiers come to defend a building of their own. */
+const DEFEND_RADIUS = 10;
+
 function scan(s: GameState, id: EntityId, radius: number): EntityId {
   let best = 0;
   let bestScore = Infinity;
@@ -328,6 +331,9 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
     cb.target = attacker;
     cb.forced = false;
   }
+  // Soldiers standing about come running from further off when a building is hit.
+  const home = KINDS[s.c.kind[target]].isBuilding;
+  const half = home ? KINDS[s.c.kind[target]].size / 2 : 0;
   // Workers under attack drop their job and fight back only if idle; soldiers nearby help.
   if (s.tick % 2 === 0) {
     const tp = s.c.position[target];
@@ -335,7 +341,9 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
       const ac = s.c.combat[ally];
       if (!ac || ac.target || ac.passive || s.c.inside[ally] !== undefined || s.c.owner[ally] !== s.c.owner[target] || s.c.worker[ally] || KINDS[s.c.kind[ally]].speed <= 0) continue;
       const ap = s.c.position[ally];
-      if (Math.hypot(ap.x - tp.x, ap.y - tp.y) <= KINDS[s.c.kind[ally]].sight && canHit(s, ally, attacker)) ac.target = attacker;
+      const sight = KINDS[s.c.kind[ally]].sight;
+      const reach = home && !s.c.mover[ally] ? Math.max(sight, DEFEND_RADIUS) : sight;
+      if (Math.hypot(ap.x - tp.x - half, ap.y - tp.y - half) <= reach && canHit(s, ally, attacker)) ac.target = attacker;
     }
   }
 }

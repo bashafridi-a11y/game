@@ -416,7 +416,7 @@ export function manualPages(): Page[] {
         { h: 'Caches' },
         { p: 'Stores, strongboxes and wanderers\' camps lie hidden around the land. The first unit to reach one gets it: resources, or two soldiers who join you.' },
         { h: 'Decrees' },
-        { p: 'Each time you reach a new era, proclaim one of three decrees. It lasts for the rest of the game. The enemy chooses too, and you hear what they pick.' },
+        { p: 'Each time you reach a new era, proclaim one of three decrees. It lasts for the rest of the game. Cards you leave alone fold into a small button above the bottom bar: click it to choose. The enemy chooses too, and you hear what they pick.' },
         { table: { head: ['Era', 'Economy', 'Army', 'Defence'], rows: DECREES.flatMap((row, e) => (row.length ? [[ERAS[e].name, ...row.map((d) => `${d.name}: ${d.text}`)]] : [])) } },
       ],
     },
