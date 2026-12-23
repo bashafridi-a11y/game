@@ -504,7 +504,9 @@ function think(s: GameState, p: number): void {
 
   // Save up for the next era once a small guard exists (unless under attack).
   const nextEra = ERAS[pl.era + 1];
-  const saving = !!nextEra && army.length >= Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize)) && workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack);
+  // A big enough army saves even while a few workers are missing, so several barracks cannot eat the next era.
+  const guard = Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize));
+  const saving = !!nextEra && army.length >= guard && (workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack) || army.length >= guard * 2);
 
   // --- Strongholds, out of spare stone only (Easy sticks to plain towers): one
   // castle on the enemy's side of town, then raise the works a level at a time.
@@ -574,7 +576,7 @@ function think(s: GameState, p: number): void {
   }
   for (const b of producers) {
     if (saving) break;
-    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= 2 || popQ >= pop.max - 1 || army.length >= lv.armyCap) continue;
+    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= 2 || popQ >= pop.max - (workers.length < workerTarget ? 3 : 1) || army.length >= lv.armyCap) continue;
     const opts = roster(b);
     let item = opts[(ai.thinkCount + b) % opts.length];
     // Counter-pick: some of the time, train whatever does best against the army we've seen.
