@@ -53,9 +53,7 @@ describe('who speaks', () => {
     expect(speakerOf(s, t)?.group).toBe('hero-tide');
     s.players[0].era = 6;
     expect(speakerOf(s, w)?.band).toBe(2);
-    // Soldier lines keep their era until refitted.
-    expect(speakerOf(s, m)?.band).toBe(0);
-    s.players[0].lineEra.foot = 4;
+    expect(speakerOf(s, m)?.band).toBe(2);
     const cap = s.entities.find((id) => s.c.kind[id] === 'capital')!;
     expect(speakerOf(s, cap)).toBeNull();
   });

@@ -8,8 +8,12 @@ import { KINDS, type EntityKind } from './types';
  * pure lookups only; engine/stats.ts applies the bonuses.
  */
 
-/** Every tower type, in build-menu order. */
-export const TOWER_KINDS: EntityKind[] = ['tower', 'repeater', 'bombard', 'firetower', 'flak', 'rockettower', 'rocketpost', 'missilesite'];
+/**
+ * Everything that shoots from a plot of its own, in build-menu order. Guard towers come in two types only:
+ * `tower` (arrows, then bullets) and `bombard` (stones, then shells), which becomes `rockettower` in the
+ * Modern Era. The rest is air defence (`flak`) and launchers on the ground.
+ */
+export const TOWER_KINDS: EntityKind[] = ['tower', 'bombard', 'rockettower', 'flak', 'rocketpost', 'missilesite'];
 
 export function isTower(kind: EntityKind): boolean {
   return TOWER_KINDS.includes(kind);
@@ -44,7 +48,9 @@ export const MAX_DEFENCE_LEVEL = DEFENCE_LEVELS.length;
 
 /** Era needed for a level: level II one era after the building itself unlocks, level III two. */
 export function defenceEra(kind: EntityKind, level: number): number {
-  return Math.min(ERAS.length - 1, (KINDS[kind].minEra ?? 0) + level - 1);
+  // A tower that took over from an older one counts from there, so nobody waits twice.
+  const first = TOWER_KINDS.find((k) => KINDS[k].becomes?.kind === kind) ?? kind;
+  return Math.min(ERAS.length - 1, (KINDS[first].minEra ?? 0) + level - 1);
 }
 
 /** Cost of raising a building to `level`, or null past the top level. `base` is the building's own cost. */

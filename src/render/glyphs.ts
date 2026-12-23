@@ -5,7 +5,7 @@
  * edges and one light from the upper left, so it stays crisp at any size or pixel ratio.
  * `glyphCanvas` adds a soft shadow, which lifts the glyph off grass, sand and snow alike.
  */
-export type ToolGlyph = 'axe' | 'pick' | 'basket' | 'sickle' | 'hammer' | 'sack' | 'sword' | 'garrison' | 'guard';
+export type ToolGlyph = 'axe' | 'pick' | 'basket' | 'sickle' | 'hammer' | 'sack' | 'sword' | 'garrison' | 'guard' | 'wrench';
 export type ResourceGlyph = 'wood' | 'food' | 'gold' | 'stone' | 'pop';
 
 export const GLYPH = 24;
@@ -157,6 +157,15 @@ export function drawTool(g: G, tool: ToolGlyph): void {
       stroke(g, 'M8.8 9.4L18.8 9.4M9 12L10.8 12M16.6 12.4L18.6 12.4M17.4 15.6L18.8 15.6', 0.4, 'rgba(60, 54, 44, 0.55)');
       shape(g, 'M10.9 21.2L10.9 15.6C10.9 11.8 16.7 11.8 16.7 15.6L16.7 21.2Z', ['#4a3826', '#1c140c'], [11, 12], [16, 21], 0.3);
       shape(g, 'M2.2 16.2L8.6 16.2L8.6 13.6L14.2 17.6L8.6 21.6L8.6 19L2.2 19Z', ['#fff0b0', '#f2c94c', '#b17a1c'], [6, 13], [9, 22]);
+      break;
+    case 'wrench':
+      // An open-ended spanner, jaws up and to the left like the working edge of the other tools.
+      leaning(g, -40, () => {
+        shape(g, 'M-1.5 -4.6L1.5 -4.6L1.3 7.4C2.9 8 3.2 9.6 2.6 10.8C1.6 12.2 -1.6 12.2 -2.6 10.8C-3.2 9.6 -2.9 8 -1.3 7.4Z', STEEL, [-1.6, 0], [1.8, 0]);
+        shape(g, 'M-2 -11.4C-4.6 -10.6 -5.4 -7.8 -4.2 -5.6C-3.2 -3.8 -1.6 -3.4 0 -3.4C1.6 -3.4 3.2 -3.8 4.2 -5.6C5.4 -7.8 4.6 -10.6 2 -11.4L2 -7.4L0 -6.2L-2 -7.4Z', STEEL, [-4, -11], [4, -4]);
+        stroke(g, 'M-.5 -2.6L-.4 6.4', 0.6, 'rgba(40, 50, 60, 0.45)');
+        ball(g, 0, 9.7, 1, ['#4a5258', '#2c3338', '#16191c']);
+      });
       break;
     case 'guard':
       // A heater shield: steel rim, blue field in two tones, brass boss.

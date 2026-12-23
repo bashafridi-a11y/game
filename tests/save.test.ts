@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, serialize, type GameState } from '../src/engine/state';
+import { createGame, serialize, spawn, type GameState } from '../src/engine/state';
+import { maxHpFor } from '../src/engine/stats';
+import { KINDS } from '../src/entities/types';
 import { step } from '../src/systems';
 import { makeSave, normalizeState, parseSave, replaceState, SAVE_MAGIC, SAVE_VERSION, SaveError, slotKey } from '../src/save/format';
 
@@ -40,7 +42,7 @@ describe('save files', () => {
     const s = midGame(5, 20 * 60 * 10);
     const r = roundTrip(s);
     expect(r.c.vet).toEqual(s.c.vet);
-    expect(r.players.map((p) => [p.era, p.tech, p.lineEra, p.faction])).toEqual(s.players.map((p) => [p.era, p.tech, p.lineEra, p.faction]));
+    expect(r.players.map((p) => [p.era, p.tech, p.faction])).toEqual(s.players.map((p) => [p.era, p.tech, p.faction]));
     expect(r.ai).toEqual(s.ai);
     expect(r.rng).toEqual(s.rng);
     expect(r.fog[0]).toBeInstanceOf(Uint8Array);
@@ -72,10 +74,7 @@ describe('old and bad saves', () => {
     // Pretend the save predates veterancy, morale, research and the message feed.
     delete old.c.vet;
     delete old.messages;
-    for (const p of old.players) {
-      delete p.tech;
-      delete p.lineEra;
-    }
+    for (const p of old.players) delete p.tech;
     for (const a of Object.values(old.ai) as Record<string, unknown>[]) delete a.greeted;
     for (const w of Object.values(old.c.worker) as Record<string, unknown>[]) delete w.stuck;
     const text = JSON.stringify({ magic: SAVE_MAGIC, version: 0, meta: {}, state: JSON.stringify(old) });
@@ -83,12 +82,32 @@ describe('old and bad saves', () => {
     expect(r.c.vet).toEqual({});
     expect(r.messages).toEqual([]);
     expect(r.players[0].tech).toEqual({});
-    expect(r.players[1].lineEra).toEqual({});
     for (const a of Object.values(r.ai)) expect(a.greeted).toBe(false);
     for (const w of Object.values(r.c.worker)) expect(w.stuck).toBe(0);
     // And the game runs on.
     for (let i = 0; i < 400; i++) step(r, []);
     expect(r.tick).toBe(s.tick + 400);
+  });
+
+  it('bring troops that were waiting for a refit up to their era', () => {
+    const s = createGame(8, 64, { ai: [false, false] });
+    const at = s.c.position[s.entities[0]];
+    s.players[0].era = 3;
+    const behind = spawn(s, 'melee', 0, at.x + 5, at.y + 5);
+    const fresh = spawn(s, 'ranged', 0, at.x + 6, at.y + 5);
+    const b = spawn(s, 'barracks', 0, at.x + 7, at.y);
+    const old = JSON.parse(serialize(s));
+    // Version 1: foot stayed in the Stone Age at half health, missiles were refitted, one refit is under way.
+    old.players[0].lineEra = { missile: 3 };
+    old.players[1].lineEra = {};
+    old.c.health[behind] = KINDS.melee.maxHp / 2;
+    old.c.production[b].queue = ['refit.foot', 'melee'];
+    old.c.production[b].progress = 9;
+    const r = parseSave(JSON.stringify({ magic: SAVE_MAGIC, version: 1, meta: {}, state: JSON.stringify(old) })).state;
+    expect(r.c.health[behind] / maxHpFor(r, behind)).toBeCloseTo(0.5, 1);
+    expect(r.c.health[fresh]).toBe(maxHpFor(r, fresh));
+    expect(r.c.production[b]).toMatchObject({ queue: ['melee'], progress: 0 });
+    expect(r.players[0]).not.toHaveProperty('lineEra');
   });
 
   it('refuse saves from a newer build, junk and other files with a clear message', () => {

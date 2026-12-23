@@ -107,6 +107,11 @@ const TRIMS: Record<string, Trim> = {
     first: [[1.7, 0.92, 0.6, 0.06, 0.3, 4.4]], second: [[0.45, 1.68, 1.55, 0.7, 0.08, 0.7, -0.2]],
     turret: [[0.78, 2.28, 0.4, 0.34, 0.06, 0.8, -0.4], [0.28, 2.42, -1.0, 0.36, 0.08, 0.6]], stores: [[-0.35, 1.72, -2.6], [0.35, 1.72, -2.6]],
   },
+  'proc/armouredcar': {
+    paint: 'oliveDark', mast: [-0.62, 1.9, -1.45],
+    first: [[0.82, 0.95, -1.35, 0.05, 0.55, 0.7], [0.0, 1.38, 1.7, 0.8, 0.05, 1.1, -0.12]], second: [[0.32, 0.95, 2.58, 0.5, 0.6, 0.05]],
+    turret: [[0.7, 2.18, -0.25, 0.05, 0.36, 0.62]], stores: [[-0.35, 2.0, 0.55], [0.25, 2.0, 0.55]],
+  },
   'proc/scoutcar': {
     paint: 'oliveDark', mast: [-0.72, 1.5, -1.9],
     first: [[0.99, 0.98, -0.55, 0.04, 0.5, 0.3], [0.55, 1.3, 1.75, 0.5, 0.05, 0.8, -0.14]], second: [[0.45, 1.0, 2.56, 0.7, 0.42, 0.05]],
@@ -116,13 +121,13 @@ const TRIMS: Record<string, Trim> = {
     paint: 'greyDark', mast: [-0.3, 1.2, -1.75],
     first: [[0.74, 0.92, 0.35, 0.05, 0.3, 0.8]], second: [[0.3, 0.88, 1.75, 0.4, 0.06, 0.6, -0.25], [0.5, 1.16, -0.9, 0.2, 0.14, 0.6]], stores: [[-0.12, 1.32, -1.55], [0.2, 1.32, -1.0]],
   },
-  'proc/biplane': {
-    paint: 'greyDark', band: [-2.35, 0.23, 0.31, 1.655], tally: [0.55, 1.75, 1.05],
-    first: [[0.55, 1.45, 0.95, 0.03, 0.55, 0.9]], second: [[1.0, 2.96, 0.75, 0.12, 0.12, 0.9]], stores: [[1.9, 0.9, 0.6], [2.5, 0.92, 0.6]],
+  'proc/pursuit': {
+    paint: 'greyDark', band: [-1.75, 0.46, 0.61, 1.88], tally: [0.72, 2.2, 0.55],
+    first: [[0.76, 1.75, 0.4, 0.04, 0.5, 1.5]], second: [[1.6, 1.56, 0.7, 0.9, 0.06, 1.1]], stores: [[2.9, 1.12, 0.7], [3.5, 1.2, 0.6]],
   },
-  'proc/airship': {
-    paint: 'greyDark', band: [-3.9, 2.42, 2.42, 5.3], tally: [0.72, 1.78, 3.7],
-    first: [[0.72, 1.86, 2.2, 0.05, 0.34, 3.9]], second: [[3.55, 4.1, 2.0, 0.05, 0.6, 1.4], [3.55, 4.0, -3.2, 0.05, 0.6, 1.4]], stores: [[0.95, 2.36, -1.2], [0.95, 2.36, -2.2], [0.95, 2.36, -3.2]],
+  'proc/twinbomber': {
+    paint: 'oliveDark', band: [-6.0, 0.51, 0.63, 2.83], tally: [1.02, 2.95, 4.6],
+    first: [[1.0, 2.3, 3.6, 0.05, 0.9, 2.2]], second: [[3.0, 3.42, 1.6, 1.0, 0.06, 1.6]], stores: [[1.75, 2.0, 1.4], [4.6, 2.2, 1.2]],
   },
   'proc/interceptor': {
     paint: 'greyDark', band: [6.7, 0.37, 0.38, 1.81], tally: [0.62, 2.12, 4.35],
@@ -222,7 +227,7 @@ export function makeTrim(model: string, part: Part, gear: number, rank: number, 
         for (const [x, y, z] of t.stores) {
           if (!air) c.ball(t.paint === 'ceramic' || t.paint === 'greyDark' ? 'greyDark' : 'sand', x, y, z, 0.27 * bag, 0.11 * bag, 0.17 * bag);
           else for (const s of [1, -1]) {
-            c.turn(model === 'proc/biplane' || model === 'proc/airship' ? 'oliveDark' : 'white', s * x, y, z, [[-0.75, 0], [-0.7, 0.1], [0.45, 0.13], [0.7, 0.07], [0.8, 0]], 'z', 12);
+            c.turn(model === 'proc/pursuit' || model === 'proc/twinbomber' ? 'oliveDark' : 'white', s * x, y, z, [[-0.75, 0], [-0.7, 0.1], [0.45, 0.13], [0.7, 0.07], [0.8, 0]], 'z', 12);
             c.turn('yellow', s * x, y, z, [[0.4, 0.133], [0.46, 0.133]], 'z', 12);
             c.box('greyDark', s * x, y + 0.16, z, 0.06, 0.2, 0.6);
             for (const roll of [0.785, -0.785]) c.box('greyDark', s * x, y, z - 0.62, 0.42, 0.02, 0.2, 0, 0, roll);

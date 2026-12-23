@@ -5,14 +5,16 @@ import { ERAS } from '../entities/eras';
 import { displayName, factionOf } from '../entities/factions';
 import { decreeSpeed } from '../entities/decrees';
 import { ADVANCE_TIME, KINDS, SCAN, STRIKE, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
-import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
+import { TECH_LEVELS, isResearch, parseTech, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, defenceTime } from '../entities/defences';
 import { STUDY_LEVELS, isStudy, studyCost, studyLevel, studyMul, studyOf } from '../entities/studies';
-import { keepHealthRatio, levelOf, techLevel, unitEra } from '../engine/stats';
+import { keepHealthRatio, levelOf, techLevel } from '../engine/stats';
 import type { Player } from '../engine/state';
 import { groupMove, passableFn, sailableFn } from './movement';
 import { canGather, orderGather } from './economy';
 import { startSurvey } from './recon';
+import { advanceEra } from './advance';
+import { baysFree, parkNew } from './airport';
 import { idx, inBounds } from '../engine/map';
 
 export const MAX_QUEUE = 5;
@@ -34,11 +36,11 @@ export function itemCost(s: GameState, building: EntityId, item: ProductionItem)
   return costOf(item, pl.faction);
 }
 
-/** Next level a research item would reach for a player (refits: the target era). */
+/** Next level a research item would reach for a player. */
 export function researchLevel(pl: Player, item: ResearchItem): number {
   if (isStudy(item)) return studyLevel(pl, studyOf(item).id) + 1;
-  const r = parseResearch(item);
-  return r.refit ? pl.era : techLevel(pl, r.line.id, r.stat!) + 1;
+  const r = parseTech(item);
+  return techLevel(pl, r.line.id, r.stat) + 1;
 }
 
 export function researchCost(pl: Player, item: ResearchItem): Partial<Resources> | null {
@@ -46,10 +48,9 @@ export function researchCost(pl: Player, item: ResearchItem): Partial<Resources>
     const n = researchLevel(pl, item);
     return n > STUDY_LEVELS ? null : studyCost(studyOf(item), n);
   }
-  const r = parseResearch(item);
-  if (r.refit) return refitCost(r.line, pl.era);
+  const r = parseTech(item);
   const lvl = researchLevel(pl, item);
-  return lvl > TECH_LEVELS ? null : techCost(r.line, r.stat!, lvl);
+  return lvl > TECH_LEVELS ? null : techCost(r.line, r.stat, lvl);
 }
 
 /** Why a research item can't be started by this player right now (ignoring cost and building), or null. */
@@ -63,12 +64,7 @@ export function researchBlock(s: GameState, player: number, item: ResearchItem):
     const need = studyOf(item).eras[n - 1];
     return pl.era < need ? `Requires ${ERAS[need].name}` : null;
   }
-  const r = parseResearch(item);
-  if (r.refit) {
-    if (pl.era < r.line.minEra) return `Requires ${ERAS[r.line.minEra].name}`;
-    if (unitEra(pl, r.line.kinds[0]) >= pl.era) return 'Line is up to date';
-    return null;
-  }
+  const r = parseTech(item);
   const lvl = researchLevel(pl, item);
   if (lvl > TECH_LEVELS) return 'Fully upgraded';
   const era = techEra(r.line, lvl);
@@ -81,7 +77,7 @@ export function itemTime(item: ProductionItem, faction = '', level = 1, kind: En
   if (item === 'advance') return ADVANCE_TIME * factionOf(faction).advanceTime;
   if (item === 'strike') return STRIKE.time;
   if (item === 'scan') return SCAN.time;
-  if (isResearch(item)) return item.startsWith('refit.') ? REFIT_TIME : techTime(level);
+  if (isResearch(item)) return techTime(level);
   if (item === 'fortify') return defenceTime(kind, level);
   return kindDef(item, faction).buildTime;
 }
@@ -126,6 +122,7 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
   } else if (isUnitItem(item)) {
     if (!unlocked(item, player.era)) return `Requires ${ERAS[KINDS[item].minEra ?? 0].name}`;
     if (!hasNeeds(s, player.id, item)) return `Requires ${displayName(KINDS[item].needs!, player.era, player.faction)}`;
+    if (s.c.kind[building] === 'airfield' && baysFree(s, building) <= 0) return 'Every bay is taken: build another airport';
     if (KINDS[item].maxOne && mine((id) => s.c.kind[id] === item || !!s.c.production[id]?.queue.includes(item))) return 'Only one at a time';
   }
   const cost = itemCost(s, building, item);
@@ -152,20 +149,6 @@ export function cancelLast(s: GameState, building: EntityId): void {
   if (!pr.queue.length) pr.progress = 0;
 }
 
-function advanceEra(s: GameState, player: number): void {
-  const pl = s.players[player];
-  if (!ERAS[pl.era + 1]) return;
-  // Buildings, workers, healers and heroes upgrade in place (keeping their
-  // health ratio); soldier lines wait for a refit at their building.
-  keepHealthRatio(s, s.entities.filter((id) => s.c.owner[id] === player), () => pl.era++);
-  for (const other of s.players) {
-    if (other.id === player) continue;
-    const taunts = factionOf(pl.faction).taunts;
-    if (pl.ai) say(s, player, -1, taunts.era.replace('{era}', ERAS[pl.era].name));
-    else if (other.ai) say(s, other.id, -1, factionOf(other.faction).taunts.playerEra.replace('{era}', ERAS[pl.era].name));
-  }
-}
-
 /** Apply a finished research item (to every unit of its line, or for a study to everything owned), keeping health ratios. */
 export function completeResearch(s: GameState, player: number, item: ResearchItem): void {
   const pl = s.players[player];
@@ -176,12 +159,9 @@ export function completeResearch(s: GameState, player: number, item: ResearchIte
     say(s, -1, player, `${d.names[lvl - 1]} learned: ${d.describe(lvl * d.perLevel)}.`);
     return;
   }
-  const r = parseResearch(item);
+  const r = parseTech(item);
   const units = s.entities.filter((id) => s.c.owner[id] === player && r.line.kinds.includes(s.c.kind[id]));
-  keepHealthRatio(s, units, () => {
-    if (r.refit) pl.lineEra[r.line.id] = pl.era;
-    else pl.tech[item] = techLevel(pl, r.line.id, r.stat!) + 1;
-  });
+  keepHealthRatio(s, units, () => (pl.tech[item] = techLevel(pl, r.line.id, r.stat) + 1));
 }
 
 /** Raise a tower or castle one level, keeping its health ratio. */
@@ -242,6 +222,7 @@ export function productionSystem(s: GameState): void {
     // From a carrier an aeroplane takes off along the deck.
     const deck = !!KINDS[s.c.kind[id]].deck;
     const unit = spawn(s, item, owner, deck ? bp.x : spot[0] + 0.5, deck ? bp.y : spot[1] + 0.5);
+    if (s.c.kind[id] === 'airfield') parkNew(s, unit, id);
     if (pr.rallyX >= 0) {
       // Workers rallied onto a resource go straight to work.
       const rx = Math.floor(pr.rallyX);

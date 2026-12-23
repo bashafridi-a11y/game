@@ -1,9 +1,7 @@
 import type { GameState, Player, Resources } from '../engine/state';
-import { unitEra } from '../engine/stats';
 import { ERAS } from '../entities/eras';
 import { FACTIONS, displayName, factionOf } from '../entities/factions';
-import { ADVANCE_TIME, KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
-import { lineOf } from '../entities/upgrades';
+import { ADVANCE_TIME, KINDS, damageOf, kindDef, maxHpOf, reachOf, type EntityKind } from '../entities/types';
 import { techIcon } from '../render/rank';
 import { studyIcon } from '../render/studyIcons';
 import { ICONS } from './icons';
@@ -128,7 +126,7 @@ function iconOf(r: ResearchStep): string {
   const key = JSON.stringify(r.icon) + r.level;
   let url = icons.get(key);
   if (!url) {
-    const c = 'study' in r.icon ? studyIcon(r.icon.study, r.level, 60) : techIcon('stat' in r.icon ? r.icon.stat : 'refit', 'stat' in r.icon ? r.level : 0, 60);
+    const c = 'study' in r.icon ? studyIcon(r.icon.study, r.level, 60) : techIcon('stat' in r.icon ? r.icon.stat : 'upgrades', 'stat' in r.icon ? r.level : 0, 60);
     icons.set(key, (url = c.toDataURL()));
   }
   return url;
@@ -199,14 +197,15 @@ export function openTechTree(): void {
       art = pics.frameOf(item.kind, item.era, faction, true);
       if (d.isBuilding) line('Get it', item.kind === 'capital' ? 'you start with it; it grows with every era' : `workers build it from the ${ERAS[row.opens].name}${item.from ? '; it takes this form when the era comes' : ''}`);
       else {
-        const line0 = lineOf(item.kind);
-        const how = !item.from ? `reach the ${ERAS[item.era].name}` : line0 ? `reach the ${ERAS[item.era].name}, then refit the ${line0.name} line at the ${at(line0.building)} (was ${item.from})` : `it changes by itself in the ${ERAS[item.era].name} (was ${item.from})`;
+        const how = !item.from ? `reach the ${ERAS[item.era].name}` : `it changes by itself in the ${ERAS[item.era].name} (was ${item.from})`;
         line('Get it', `${madeAt(item.kind, faction).map(at).join(' or ')}: ${how}${d.needs ? `; needs the ${at(d.needs)}` : ''}`);
       }
       const stats = [`${maxHpOf(item.kind, item.era, faction)} health`];
       if (d.role) stats.unshift(ROLE_NAME[d.role]);
-      if (d.attack?.damage) stats.push(`${Math.round(damageOf(item.kind, item.era, faction))} damage`, `range ${d.attack.range}`);
+      if (d.attack?.damage) stats.push(`${Math.round(damageOf(item.kind, item.era, faction))} damage`, `range ${reachOf(d, item.era)}`);
       if (d.heal) stats.push(`heals ${d.heal} a second`);
+      const next = d.becomes;
+      if (next) line('Later', `in the ${ERAS[next.era].name} those you have become the ${displayName(next.kind, next.era, faction)}`);
       if (d.garrison) stats.push(`holds ${d.garrison}`);
       if (d.popCap) stats.push(`houses ${d.popCap}`);
       if (d.maxOne) stats.push('one at a time');
@@ -231,7 +230,6 @@ export function openTechTree(): void {
     if (pl.era < item.era) return `opens in the ${ERAS[item.era].name}`;
     if (item.type === 'kind' && displayName(item.kind, pl.era, faction) !== item.name) return `now the ${displayName(item.kind, pl.era, faction)}`;
     if (item.type === 'kind' && KINDS[item.kind].isBuilding) return owned(item.kind) ? `you have ${owned(item.kind)}` : 'ready to build';
-    if (item.type === 'kind' && item.from && lineOf(item.kind) && unitEra(pl, item.kind) < item.era) return 'a refit is waiting';
     const b = item.type === 'kind' ? madeAt(item.kind, faction) : [row.building];
     return b.some((k) => owned(k)) ? 'ready' : `first build: ${displayName(b[0], pl.era, faction)}`;
   };

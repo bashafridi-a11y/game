@@ -152,7 +152,7 @@ export function navyThink(s: GameState, p: number, ctx: NavyContext): Partial<Re
   const carriers = mine(s, p, 'carrier');
   // One carrier, once there is a fleet to screen it; the next ship waits while its price is put by.
   let wish: Partial<Resources> | null = null;
-  const wantCarrier = !saving && lv.research !== 'refits' && unlocked('carrier', pl.era) && hasNeeds(s, p, 'carrier') && !carriers.length && !queued('carrier') && ships.length >= 3 && popQ < pop.max - 6;
+  const wantCarrier = !saving && lv.research !== 'none' && unlocked('carrier', pl.era) && hasNeeds(s, p, 'carrier') && !carriers.length && !queued('carrier') && ships.length >= 3 && popQ < pop.max - 6;
   if (wantCarrier && pr.queue.length < 2) {
     const cost = itemCost(s, dock, 'carrier')!;
     wish = cost;
@@ -166,7 +166,6 @@ export function navyThink(s: GameState, p: number, ctx: NavyContext): Partial<Re
     if (cost && !blockReason(s, dock, item) && res.food >= 100 && res.wood - (cost.wood ?? 0) >= 60) issue({ type: 'train', player: p, ids: [dock], item });
   }
   // Keep the fleet's gear current.
-  if (ships.length >= 2 && !pr.queue.length && !blockReason(s, dock, 'refit.naval')) issue({ type: 'train', player: p, ids: [dock], item: 'refit.naval' });
 
   // Guard home waters.
   if (raiders.length && ships.length) {

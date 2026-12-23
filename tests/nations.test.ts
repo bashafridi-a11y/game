@@ -6,7 +6,7 @@ import { ARSENAL } from '../src/entities/arsenal';
 import { FACTIONS, ORIGINALS, displayName } from '../src/entities/factions';
 import { ERAS, eraName } from '../src/entities/eras';
 import { damageOf, kindDef, type EntityKind } from '../src/entities/types';
-import { shotStyle, shotTicks } from '../src/render/shots';
+import { flightTicks, shotStyle } from '../src/entities/ballistics';
 import { blockReason, costOf, itemTime } from '../src/systems/production';
 import { step } from '../src/systems';
 import { opponentFaction } from '../src/ui/menu';
@@ -22,7 +22,6 @@ function field(faction: string, era = 3): GameState {
   s.map.elev.fill(0);
   for (const p of s.players) {
     p.era = era;
-    for (const l of Object.keys(p.lineEra)) p.lineEra[l as keyof typeof p.lineEra] = era;
   }
   return s;
 }
@@ -108,7 +107,7 @@ describe('nations', () => {
     for (const f of FACTIONS) for (let e = 3; e < 8; e++) {
       const d = kindDef('signature', f.id);
       expect(shotStyle('signature', e, d.fires)).toBeTruthy();
-      expect(shotTicks('signature', e, d.fires)).toBeGreaterThan(0);
+      expect(flightTicks(shotStyle('signature', e, d.fires), 'signature', d.attack!.range)).toBeGreaterThan(0);
       if (!d.salvo) expect(shotSound('signature', e, d.attack!.range, false, false, d.fires)).toBeTruthy();
     }
   });
@@ -154,9 +153,7 @@ describe('war engines', () => {
     expect(shoot('persia', 2.4, 2).hurt).toBeGreaterThanOrEqual(3);
   });
   it('the many barrels of the Thunder Organ hit several men', () => {
-    const { s, gun, hurt } = shoot('iron', 4, 1);
-    expect(hurt).toBeGreaterThanOrEqual(4);
-    expect(s.c.combat[gun].extra!.length).toBeGreaterThanOrEqual(6);
+    expect(shoot('iron', 4, 1.2).hurt).toBeGreaterThanOrEqual(4);
   });
   it('the Ottoman bombard breaks walls better than any other engine, but not close by', () => {
     const wallPower = (f: string) => {

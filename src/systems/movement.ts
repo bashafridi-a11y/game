@@ -3,6 +3,7 @@ import { idx, inBounds, isPassable, isSailable } from '../engine/map';
 import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
 import { SIM_DT, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
+import { berthTick } from './airport';
 import { fly, mendAircraft } from './flight';
 
 const ARRIVE_EPS = 0.06;
@@ -180,6 +181,7 @@ function formationMove(s: GameState, units: EntityId[], x: number, y: number, pa
 export function movementSystem(s: GameState): void {
   mendAircraft(s);
   for (const id of s.entities) {
+    if (KINDS[s.c.kind[id]].flying && berthTick(s, id)) continue;
     if (KINDS[s.c.kind[id]].winged) {
       fly(s, id);
       continue;
@@ -235,7 +237,8 @@ function separate(s: GameState): void {
   for (const id of s.entities) {
     if (KINDS[s.c.kind[id]].speed <= 0 || s.c.inside[id] !== undefined) continue;
     if (KINDS[s.c.kind[id]].flying) {
-      air.push(id);
+      const phase = s.c.berth[id]?.phase ?? 'air';
+      if (phase === 'air' || phase === 'home') air.push(id);
       continue;
     }
     if (KINDS[s.c.kind[id]].naval) {
@@ -277,9 +280,9 @@ function separate(s: GameState): void {
           }
           // Moving units yield less than idle ones so groups flow through.
           const push = (minD - SLACK - d) * 0.5;
-          // Someone behind cover stays put: the other goes round.
-          const fa = s.c.dug[a] >= 0;
-          const fb = s.c.dug[b] >= 0;
+          // Someone behind cover or under repair stays put: the other goes round.
+          const fa = s.c.dug[a] >= 0 || s.c.mend[a]?.since >= 0;
+          const fb = s.c.dug[b] >= 0 || s.c.mend[b]?.since >= 0;
           const ma = fa ? 0 : fb ? 1 : s.c.mover[a] ? 0.35 : 0.65;
           const mb = fb ? 0 : fa ? 1 : s.c.mover[b] ? 0.35 : 0.65;
           nudge(s, a, (-dx / d) * push * ma, (-dy / d) * push * ma);

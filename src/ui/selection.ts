@@ -3,6 +3,7 @@ import { TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import { flightAlt, hasRally, KINDS } from '../entities/types';
+import { grounded } from '../systems/airport';
 import type { Camera } from '../render/camera';
 import { HEIGHT_PX } from '../render3d/camera3d';
 import { settings } from './settings';
@@ -125,8 +126,11 @@ export class SelectionController {
         }
         continue;
       }
+      const height = flightAlt(s.c.kind[id]) * (s.c.berth[id]?.alt ?? 1);
+      // An enemy's parked aircraft can't be hit: the airport under it can.
+      if (s.c.owner[id] !== this.player && grounded(s, id)) continue;
       // The body stands above its foot point; an aircraft well above it, and it is a bigger mark. Ships lie low and long.
-      const up = (def.naval ? 0.18 : 0.35) + (flightAlt(s.c.kind[id]) * HEIGHT_PX) / TILE_H / 2;
+      const up = (def.naval ? 0.18 : 0.35) + (height * HEIGHT_PX) / TILE_H / 2;
       const d = Math.hypot(wx - p.x + up, wy - p.y + up) * (def.flying ? 0.75 : def.naval ? 0.72 : 1);
       if (d < bestD) {
         unit = id;
@@ -259,7 +263,7 @@ export class SelectionController {
       // Test the unit's on-screen body centre (a little above its feet, lifted with the ground).
       const sp = worldToScreen(p.x, p.y);
       const vx = (sp.x - this.cam.x) * this.cam.zoom + this.cam.viewW / 2;
-      const vy = (sp.y - 10 - flightAlt(s.c.kind[id]) * HEIGHT_PX - (this.cam.liftAt?.(p.x, p.y) ?? 0) - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
+      const vy = (sp.y - 10 - flightAlt(s.c.kind[id]) * (s.c.berth[id]?.alt ?? 1) * HEIGHT_PX - (this.cam.liftAt?.(p.x, p.y) ?? 0) - this.cam.y) * this.cam.zoom + this.cam.viewH / 2;
       if (vx >= minX && vx <= maxX && vy >= minY && vy <= maxY) hits.push(id);
     }
     if (!shift) this.selected.clear();

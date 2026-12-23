@@ -21,8 +21,8 @@ export interface Difficulty {
   waveSize: number;
   /** Most fighting units the AI keeps. */
   armyCap: number;
-  /** Research: refits only, normal, or eager (also while saving for an era, smaller reserve). */
-  research: 'refits' | 'normal' | 'eager';
+  /** Research: none, normal, or eager (also while saving for an era, smaller reserve). */
+  research: 'none' | 'normal' | 'eager';
   /** Extra workers the AI waits for before advancing an era. */
   advanceSlack: number;
   /** Fight micro: focus fire with missile units, pull back badly hurt units, keep waves pushing. */
@@ -49,9 +49,9 @@ const MIN = 20 * 60;
 
 export const DIFFICULTIES: Difficulty[] = [
   {
-    id: 'easy', name: 'Easy', blurb: 'A relaxed opponent: slow economy, small and late attacks, no upgrades beyond refits.',
+    id: 'easy', name: 'Easy', blurb: 'A relaxed opponent: slow economy, small and late attacks, no upgrades.',
     think: 20, workers: { base: 10, max: 22 }, rebalance: 8, firstAttack: 11 * MIN, waveGap: 150 * 20, waveSize: 0.6, armyCap: 12,
-    research: 'refits', advanceSlack: 4, micro: false, scoutEvery: 0, counter: 0, edge: 0, muster: false, retreatAt: 0, raidEvery: 0, firstParty: 5 * MIN, partyGap: 2.5 * MIN, partySize: 2,
+    research: 'none', advanceSlack: 4, micro: false, scoutEvery: 0, counter: 0, edge: 0, muster: false, retreatAt: 0, raidEvery: 0, firstParty: 5 * MIN, partyGap: 2.5 * MIN, partySize: 2,
   },
   {
     id: 'normal', name: 'Normal', blurb: 'A fair fight: steady economy, regular attack waves, upgrades, and a scout to see what you build.',

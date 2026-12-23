@@ -26,7 +26,7 @@ export const COVER = {
   hand: 0.75,
   /** Engines, ships and vehicles smash through most of it; bombs and fire drop in from above. */
   role: { siege: 0.9, vehicle: 0.75, naval: 0.75, air: 1 } as Partial<Record<UnitRole, number>>,
-  building: { bombard: 0.9, firetower: 1 } as Partial<Record<EntityKind, number>>,
+  building: { bombard: 0.9 } as Partial<Record<EntityKind, number>>,
 };
 
 export type CoverStyle = 'stakes' | 'shields' | 'gabions' | 'sandbags' | 'barrier';

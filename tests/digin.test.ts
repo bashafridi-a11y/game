@@ -5,7 +5,7 @@ import { createGame, deserialize, serialize, spawn, type EntityId, type GameStat
 import { cooldownTicks, damageFor, dugGun, dugIn, rangeFor } from '../src/engine/stats';
 import { COVER, COVER_BY_ERA, DIG } from '../src/entities/digin';
 import { ERAS } from '../src/entities/eras';
-import { LINES } from '../src/entities/upgrades';
+import { KINDS } from '../src/entities/types';
 import { step } from '../src/systems';
 import { hitDamage } from '../src/systems/combat';
 import { canDigIn } from '../src/systems/digin';
@@ -20,7 +20,6 @@ function arena(era = 0): GameState {
   s.map.elev.fill(0);
   for (const pl of s.players) {
     pl.era = era;
-    for (const l of LINES) pl.lineEra[l.id] = era;
   }
   return s;
 }
@@ -44,11 +43,11 @@ describe('digging in', () => {
   it('blows get through more than shots, and engines and aircraft more still', () => {
     const s = arena(6);
     const a = spawn(s, 'ranged', 0, 30.5, 30.5);
-    const foes = (['cavalry', 'siege', 'aircraft', 'bombard', 'firetower', 'tower'] as const).map((k, i) => spawn(s, k, 1, 50, 20 + i * 4));
+    const foes = (['cavalry', 'siege', 'aircraft', 'bombard', 'tower'] as const).map((k, i) => spawn(s, k, 1, 50, 20 + i * 4));
     const before = foes.map((f) => hitDamage(s, f, a));
     dig(s, [a]);
     run(s, DIG.ticks + 2);
-    expect(foes.map((f, i) => hitDamage(s, f, a) / before[i]).map((x) => Math.round(x * 100) / 100)).toEqual([COVER.hand, 0.9, 1, 0.9, 1, COVER.shot]);
+    expect(foes.map((f, i) => hitDamage(s, f, a) / before[i]).map((x) => Math.round(x * 100) / 100)).toEqual([COVER.hand, 0.9, 1, 0.9, COVER.shot]);
   });
 
   it('only soldiers on foot can', () => {
@@ -132,7 +131,7 @@ describe('digging in', () => {
       expect(dugGun(s, a)).toBe(era >= DIG.gunEra);
       expect(rangeFor(s, a)).toBeCloseTo(era >= DIG.gunEra ? DIG.gun.range : r + DIG.hand.range);
       if (era < DIG.gunEra) continue;
-      expect(damageFor(s, a) / cooldownTicks(s, a) / dps).toBeCloseTo(DIG.gun.damage * DIG.gun.rate, 1);
+      expect(damageFor(s, a) / cooldownTicks(s, a) / dps).toBeCloseTo((DIG.gun.damage * DIG.gun.rate * KINDS.melee.firearm!.cooldown) / KINDS.melee.attack!.cooldown, 1); // against the slower rifle
       const foe = spawn(s, 'house', 1, 34, 30);
       const hp = s.c.health[foe];
       run(s, 40);

@@ -20,7 +20,6 @@ function run(seed: number): string {
   s.ai[0] = { ...s.ai[0], level: LEVEL, nextAttack: DIFFICULTIES[LEVEL].firstAttack };
   for (const p of s.players) {
     p.era = ERA;
-    for (const k of Object.keys(p.lineEra)) (p.lineEra as Record<string, number>)[k] = ERA;
     p.resources = { food: 4000, wood: 4000, gold: 4000, stone: 2500 };
   }
   const seen = new Map<number, [number, EntityKind, boolean]>();

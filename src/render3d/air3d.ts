@@ -3,8 +3,8 @@ import type { Assets } from './assets';
 import { Craft, loft, type Station, type V } from './craftKit';
 
 /**
- * Every aircraft but the recon drones, built with `Craft` (craftKit.ts): biplane, war
- * airship, interceptor, arrowhead, helicopter and tilt-fan gunships, heavy bomber and night
+ * Every aircraft but the recon drones, built with `Craft` (craftKit.ts): pursuit fighter, twin-engine
+ * bomber, interceptor, arrowhead, helicopter and tilt-fan gunships, heavy bomber and night
  * wing. Metres, nose toward +Z, wheels at y = 0. Groups named `spin-x|y|z` turn (models3d.ts).
  */
 
@@ -25,12 +25,12 @@ function blade(r: number, w: number, twist: number): BufferGeometry {
   return g;
 }
 
-function propeller(c: Craft, r: number, blades: number, wooden: boolean): void {
-  c.turn(wooden ? 'brass' : 'greyDark', 0, 0, -0.06, [[0, 0], [0, r * 0.13], [0.12, r * 0.13], [0.26, r * 0.09], [0.36, 0]], 'z', 14);
+function propeller(c: Craft, r: number, blades: number): void {
+  c.turn('steel', 0, 0, -0.06, [[0, 0], [0, r * 0.13], [0.12, r * 0.13], [0.26, r * 0.09], [0.36, 0]], 'z', 14);
   for (let i = 0; i < blades; i++) {
     const turn = new Matrix4().makeRotationZ((i / blades) * TAU);
-    c.add(wooden ? 'woodDark' : 'dark', blade(r, r * 0.17, 0.9), 0, 0, 0.03, turn);
-    c.add(wooden ? 'brass' : 'yellow', new BoxGeometry(r * 0.1, r * 0.09, 0.05).rotateY(0.15).translate(0, r * 0.93, 0), 0, 0, 0.03, turn);
+    c.add('dark', blade(r, r * 0.17, 0.9), 0, 0, 0.03, turn);
+    c.add('yellow', new BoxGeometry(r * 0.1, r * 0.09, 0.05).rotateY(0.15).translate(0, r * 0.93, 0), 0, 0, 0.03, turn);
   }
 }
 
@@ -64,156 +64,121 @@ function nozzle(c: Craft, x: number, y: number, z: number, r: number): void {
   c.turn('burn', x, y, z, [[-r * 0.75, 0], [-r * 0.7, r * 0.62]], 'z', 16);
 }
 
-/** Industrial Era fighter: a wire-braced canvas biplane with a rotary engine. */
-function biplane(): Group {
-  const c = new Craft();
-  // Rotary engine: finned cylinders inside a polished cowl open at the front.
-  c.turn('steel', 0, 1.5, 0, [[1.95, 0.56], [2.55, 0.58], [2.78, 0.5], [2.78, 0.42], [2.5, 0.46], [2.2, 0.46], [2.2, 0]], 'z', 28);
-  c.turn('gunmetal', 0, 1.5, 2.2, [[0, 0.16], [0.5, 0.14], [0.55, 0]], 'z', 14);
+/** A radial engine in its cowl, nose at `z`: polished lip, two rings of finned cylinders, exhaust stubs. */
+function radial(c: Craft, x: number, y: number, z: number, r: number, cowl: 'greyDark' | 'owner'): void {
+  c.turn(cowl, x, y, z, [[-1.5 * r, r * 0.9], [-1.2 * r, r * 1.02], [-0.3 * r, r * 1.04]], 'z', 28);
+  c.turn('steel', x, y, z, [[-0.3 * r, r * 1.05], [-0.08 * r, r * 1.0], [0, r * 0.88], [-0.05 * r, r * 0.78], [-0.4 * r, r * 0.76]], 'z', 28);
+  c.turn('dark', x, y, z, [[-0.42 * r, r * 0.8], [-0.4 * r, 0]], 'z', 20);
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * TAU;
-    const [x, y] = [Math.cos(a), Math.sin(a)];
-    c.rod('gunmetal', [x * 0.12, 1.5 + y * 0.12, 2.5], [x * 0.43, 1.5 + y * 0.43, 2.5], 0.075, 0.075, 8);
-    for (const r of [0.24, 0.3, 0.36]) c.rod('steel', [x * r, 1.5 + y * r, 2.5], [x * (r + 0.02), 1.5 + y * (r + 0.02), 2.5], 0.1, 0.1, 8);
+    const [u, v] = [Math.cos(a) * r, Math.sin(a) * r];
+    c.rod('gunmetal', [x + u * 0.2, y + v * 0.2, z - r * 0.22], [x + u * 0.74, y + v * 0.74, z - r * 0.22], r * 0.13, r * 0.13, 8);
+    for (const k of [0.45, 0.58]) c.rod('steel', [x + u * k, y + v * k, z - r * 0.22], [x + u * (k + 0.04), y + v * (k + 0.04), z - r * 0.22], r * 0.17, r * 0.17, 8);
   }
-  // Metal panels behind the cowl, then the fabric fuselage tapering to a knife edge.
-  c.body('greyDark', [[1.96, 0.55, 0.56, 1.5], [1.2, 0.54, 0.6, 1.5, 2.5]]);
-  c.body('canvasDark', [[1.2, 0.53, 0.59, 1.5, 2.5], [0.4, 0.52, 0.62, 1.51, 2.8], [-0.6, 0.45, 0.54, 1.54, 3], [-1.6, 0.33, 0.4, 1.6, 3], [-2.6, 0.19, 0.27, 1.67, 3], [-3.5, 0.04, 0.16, 1.76, 2.4]]);
-  c.body('ownerCloth', [[-1.25, 0.385, 0.462, 1.578, 3], [-1.75, 0.322, 0.392, 1.61, 3]]);
-  // Wings: the upper one ahead of the lower; ribs show through the fabric.
-  for (const [y, z, span] of [[2.78, 1.8, 4.4], [1.12, 1.3, 4.0]]) {
-    const st: Station[] = [[0, y, z, 1.4, 0.15], [span * 0.74, y + 0.12, z, 1.4, 0.15], [span * 0.94, y + 0.155, z - 0.1, 1.2, 0.12], [span, y + 0.16, z - 0.42, 0.65, 0.05]];
-    c.wing('canvas', st);
-    c.wing('ownerCloth', [[span * 0.76, y + 0.125, z + 0.012, 1.42, 0.18], [span * 0.95, y + 0.157, z - 0.1, 1.2, 0.15], [span * 1.01, y + 0.165, z - 0.42, 0.64, 0.07]]);
-    for (let i = 1; i <= 9; i++) {
-      const x = i * span * 0.079;
-      c.seams([st[0], st[1]], [[x, 0.05], [x, 0.25], [x, 0.6], [x, 0.98]]);
-    }
-    c.seams(st, [[span * 0.5, 0.98], [span * 0.5, 0.74], [span * 0.92, 0.74]]);
-    if (y > 2) c.emblem([st[0], st[1]], span * 0.5, 0.42, 0.46);
-  }
+  c.turn('gunmetal', x, y, z, [[-0.4 * r, r * 0.3], [-0.1 * r, r * 0.26], [0.1 * r, 0]], 'z', 14);
+  for (const s of [1, -1]) c.rod('heat', [x + s * r * 0.8, y - r * 0.62, z - r * 1.25], [x + s * r * 0.92, y - r * 0.74, z - r * 1.9], r * 0.12, r * 0.13, 10);
+}
+
+/** Industrial Era fighter: an all-metal low-wing monoplane with a big radial engine and spatted wheels. */
+function pursuit(): Group {
+  const c = new Craft();
+  const y = 1.75;
+  radial(c, 0, y, 3.35, 0.82, 'owner');
+  c.body('greyLight', [[2.2, 0.76, 0.78, y], [1.2, 0.74, 0.84, y + 0.02, 2.2], [0, 0.68, 0.84, y + 0.04, 2.2], [-1.4, 0.5, 0.66, y + 0.1, 2.1], [-3.2, 0.26, 0.4, y + 0.24], [-4.7, 0.08, 0.2, y + 0.36]], 30);
+  c.body('owner', [[-2.35, 0.385, 0.525, y + 0.17], [-2.85, 0.32, 0.455, y + 0.21]], 30);
+  // Anti-glare panel, framed sliding canopy, headrest fairing.
+  c.box('dark', 0, y + 0.83, 1.55, 0.62, 0.05, 1.3);
+  c.body('glass', [[1.0, 0.06, 0.04, y + 0.8], [0.62, 0.32, 0.36, y + 0.86], [-0.2, 0.36, 0.5, y + 0.86], [-1.0, 0.3, 0.42, y + 0.8], [-1.5, 0.12, 0.2, y + 0.72]], 20);
+  for (const [z, r] of [[0.62, 0.37], [0.1, 0.48], [-0.45, 0.48], [-1.0, 0.41]]) c.ring('greyDark', 0, y + 0.87, z, r * 0.92, 0.03, 'z', 22);
+  c.body('greyLight', [[-1.1, 0.26, 0.36, y + 0.72], [-2.0, 0.14, 0.24, y + 0.62], [-3.1, 0.04, 0.08, y + 0.6]], 16);
+  c.rod('steel', [0, y + 1.3, -1.3], [0, y + 1.78, -1.4], 0.025, 0.015, 5);
+  // Broad wings with rounded tips, the owner's colour on the outer panels.
+  const w: Station[] = [[0.4, y - 0.42, 2.0, 2.7, 0.36], [1.7, y - 0.36, 1.85, 2.45, 0.3], [4.3, y - 0.08, 1.35, 1.7, 0.18], [5.1, y + 0.01, 1.0, 1.15, 0.11], [5.45, y + 0.05, 0.6, 0.5, 0.05]];
+  c.wing('greyLight', w);
+  c.wing('owner', [[4.35, y - 0.075, 1.36, 1.72, 0.21], [5.12, y + 0.012, 1.01, 1.18, 0.14], [5.49, y + 0.05, 0.61, 0.52, 0.07]]);
+  c.seams(w, [[0.9, 0.74], [2.6, 0.74], [4.3, 0.74]], [[2.6, 0.74], [2.6, 0.99]], [[1.7, 0.08], [1.7, 0.98]]);
+  c.emblem([w[1], w[2]], 3.1, 0.42, 0.55);
   for (const s of [1, -1]) {
-    // Interplane struts with their brass sockets, centre struts, crossed bracing wires.
-    for (const x of [1.3, 3.0]) for (const z of [1.35, 0.45]) {
-      c.rod('wood', [s * x, 1.2, z - 0.35], [s * x, 2.86, z + 0.15], 0.05);
-      for (const [y, dz] of [[1.24, -0.34], [2.84, 0.14]]) c.ball('brass', s * x, y, z + dz, 0.065);
-    }
-    for (const z of [1.4, 0.55]) c.rod('wood', [s * 0.42, 1.95, z], [s * 0.62, 2.8, z + 0.05], 0.045);
-    for (const z of [1.1, 0.3]) {
-      c.rod('steel', [s * 1.3, 1.25, z], [s * 3.0, 2.85, z + 0.4], 0.014, 0.014, 4);
-      c.rod('steel', [s * 3.0, 1.25, z], [s * 1.3, 2.85, z + 0.4], 0.014, 0.014, 4);
-      c.rod('steel', [s * 0.5, 1.2, z], [s * 1.3, 2.85, z + 0.4], 0.014, 0.014, 4);
-    }
-    // Undercarriage: two V struts, a sprung axle, spoked wheels with canvas covers.
-    c.rod('wood', [s * 0.38, 1.05, 1.75], [s * 0.85, 0.44, 1.45], 0.05);
-    c.rod('wood', [s * 0.38, 1.05, 0.75], [s * 0.85, 0.44, 1.4], 0.05);
-    c.turn('tyre', s * 0.98, 0.44, 1.42, [[-0.07, 0.34], [-0.05, 0.42], [0, 0.44], [0.05, 0.42], [0.07, 0.34]], 'x', 24);
-    c.turn('canvas', s * 0.98, 0.44, 1.42, [[-0.1, 0], [-0.06, 0.35], [0.06, 0.35], [0.1, 0]], 'x', 20);
-    c.turn('ownerCloth', s * 0.98, 0.44, 1.42, [[-0.115, 0], [-0.09, 0.15], [0.09, 0.15], [0.115, 0]], 'x', 16);
-    // Twin guns on the decking with jackets and belts.
-    c.turn('gunmetal', s * 0.17, 2.12, 0.62, [[0, 0], [0, 0.07], [0.42, 0.07], [0.42, 0.05], [1.12, 0.05], [1.12, 0.03], [1.32, 0.03], [1.32, 0]], 'z', 10);
-    c.box('brass', s * 0.28, 2.06, 0.8, 0.12, 0.05, 0.12, 0, 0, s * -0.4);
-    // Exhaust stub, footstep.
-    c.rod('heat', [s * 0.5, 1.2, 1.9], [s * 0.62, 1.1, 1.0], 0.06, 0.07);
-    // Tail wires.
-    c.rod('steel', [s * 1.2, 1.84, -3.0], [s * 0.05, 2.5, -3.1], 0.011, 0.011, 4);
-    c.rod('steel', [s * 0.5, 1.7, 0.2], [s * 0.9, 1.84, -2.95], 0.011, 0.011, 4);
+    // Spatted undercarriage.
+    c.slab('greyLight', [[1.95, y - 0.45], [1.75, 0.62], [0.95, 0.62], [0.75, y - 0.4]], 0.24, s * 1.5);
+    c.turn('owner', s * 1.5, 0.5, 1.35, [[-0.98, 0], [-0.7, 0.14], [0, 0.34], [0.42, 0.33], [0.66, 0]], 'z', 18);
+    c.wheel(s * 1.5, 0.34, 1.4, 0.34, 0.24, s);
+    // Four guns in the wings.
+    for (const x of [2.0, 2.32]) c.turn('gunmetal', s * x, y - 0.3, 1.5, [[0, 0.07], [0.45, 0.07], [0.45, 0.045], [1.05, 0.04], [1.05, 0]], 'z', 10);
+    c.box('lamp', s * 5.3, y + 0.05, 0.62, 0.1, 0.05, 0.16);
+    c.box('greyDark', s * 0.79, y - 0.1, 1.0, 0.03, 0.3, 0.36);
   }
-  c.rod('steel', [-0.98, 0.44, 1.42], [0.98, 0.44, 1.42], 0.04);
-  // Cockpit: leather rim, pilot in helmet and goggles with a scarf, windscreen.
-  c.ring('leather', 0, 2.07, 0.05, 0.31, 0.06, 'y', 18);
-  c.ball('leather', 0, 2.3, 0.02, 0.16, 0.19, 0.17);
-  c.box('brass', 0, 2.33, 0.17, 0.22, 0.07, 0.05);
-  c.ring('ownerCloth', 0, 2.15, 0.0, 0.12, 0.05, 'y', 12);
-  c.box('ownerCloth', 0.06, 2.2, -0.35, 0.1, 0.03, 0.6, -0.25);
-  c.box('glass', 0, 2.27, 0.42, 0.42, 0.24, 0.02, 0.5);
-  // Tail with a striped rudder and a skid.
-  const tail: Station[] = [[0, 1.8, -2.45, 1.05, 0.08], [1.0, 1.8, -2.6, 0.95, 0.07], [1.45, 1.8, -2.85, 0.55, 0.04]];
-  c.wing('canvas', tail);
-  c.seams(tail, [[0.1, 0.55], [1.35, 0.55]]);
-  c.fin('canvas', [[1.8, 0, -2.4, 0.6, 0.07], [2.35, 0, -2.75, 0.35, 0.05]]);
-  c.fin('ownerCloth', [[1.72, 0, -2.95, 0.6, 0.08], [2.5, 0, -2.95, 0.75, 0.07], [2.85, 0, -3.15, 0.45, 0.04]]);
-  c.rod('wood', [0, 1.6, -3.1], [0, 1.1, -3.45], 0.05, 0.035);
-  c.spin('z', 0, 1.5, 2.86, (s) => propeller(s, 1.3, 2, true));
+  // Tail.
+  const t: Station[] = [[0.05, y + 0.42, -3.3, 1.5, 0.14], [1.6, y + 0.44, -3.65, 1.0, 0.09], [1.95, y + 0.45, -3.95, 0.5, 0.04]];
+  c.wing('greyLight', t);
+  c.seams(t, [[0.15, 0.6], [1.6, 0.6]]);
+  c.fin('greyLight', [[y + 0.4, 0, -2.9, 1.6, 0.14], [y + 1.2, 0, -3.5, 1.05, 0.1]]);
+  c.fin('owner', [[y + 0.3, 0, -4.05, 0.85, 0.13], [y + 1.25, 0, -3.72, 1.1, 0.12], [y + 1.62, 0, -4.05, 0.62, 0.06]]);
+  c.rod('greyDark', [0, y + 0.2, -4.1], [0, 0.72, -4.45], 0.06);
+  c.wheel(0, 0.6, -4.5, 0.2, 0.12, 1);
+  c.spin('z', 0, y, 3.5, (s) => propeller(s, 1.5, 3));
   return c.build();
 }
 
-/** Industrial Era bomber: a rigid war airship with a gondola, engine cars and a bomb rack. */
-function airship(): Group {
+/** Industrial Era bomber: two radial engines, a glazed nose, twin fins and bombs under the belly. */
+function twinBomber(): Group {
   const c = new Craft();
-  const R = 2.5;
-  // Teardrop hull, blunt at the bow.
-  const at = (z: number) => R * Math.min(1, Math.sin(Math.PI * Math.min(1, (0.03 + ((z + 9) / 18) * 0.97) ** 0.82)) ** 0.5);
-  const cy = 5.3;
-  const band = (p: 'silver' | 'ownerCloth' | 'grey', z0: number, z1: number, n: number, k = 1) => {
-    const st: Array<[number, number, number, number]> = [];
-    for (let i = 0; i <= n; i++) {
-      const z = z0 + ((z1 - z0) * i) / n;
-      st.push([z, at(z) * k, at(z) * k, cy]);
-    }
-    c.body(p, st, 32);
-  };
-  band('silver', 8.95, -8.95, 34);
-  band('ownerCloth', 5.0, 3.6, 3, 1.006);
-  band('ownerCloth', 3.3, 3.05, 1, 1.006);
-  band('ownerCloth', 8.75, 7.7, 5, 1.008);
-  // The frame under the skin: main hoops, lighter ones between, stringers.
-  for (let z = -7.6; z <= 8.2; z += 0.79) c.ring('silver', 0, cy, z, at(z), Math.round((z + 7.6) / 0.79) % 2 ? 0.018 : 0.04, 'z', 40);
-  for (let i = 0; i < 20; i++) {
-    const a = (i / 20) * TAU + 0.16;
-    for (let z = -7.6; z < 7.6; z += 1.58) c.rod('silver', [Math.cos(a) * at(z), cy + Math.sin(a) * at(z), z], [Math.cos(a) * at(z + 1.58), cy + Math.sin(a) * at(z + 1.58), z + 1.58], 0.022, 0.022, 4);
+  const y = 2.5;
+  c.body('olive', [[5.6, 0.86, 0.98, y - 0.02, 2.4], [3.5, 0.98, 1.15, y, 2.6], [-1.5, 0.96, 1.1, y, 2.6], [-4.5, 0.66, 0.8, y + 0.2, 2.4], [-7.5, 0.3, 0.42, y + 0.45], [-8.3, 0.14, 0.24, y + 0.5]], 32);
+  c.body('owner', [[-4.6, 0.67, 0.81, y + 0.205, 2.4], [-5.4, 0.585, 0.71, y + 0.275, 2.35]], 32);
+  // Glazed nose in a cage of frames, a gun through it.
+  c.body('glass', [[7.35, 0.05, 0.05, y - 0.2], [7.1, 0.42, 0.46, y - 0.16], [6.4, 0.72, 0.82, y - 0.08, 2.2], [5.6, 0.84, 0.96, y - 0.02, 2.4]], 28);
+  for (const [z, r] of [[7.08, 0.45], [6.42, 0.77], [5.62, 0.92]]) c.ring('oliveDark', 0, y - 0.1, z, r, 0.045, 'z', 28);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU + 0.26;
+    c.rod('oliveDark', [Math.cos(a) * 0.43, y - 0.16 + Math.sin(a) * 0.46, 7.1], [Math.cos(a) * 0.86, y - 0.03 + Math.sin(a) * 0.97, 5.6], 0.035, 0.035, 5);
   }
-  // Mooring cone and its ring at the bow, a walkway with rail along the top, valve hoods.
-  c.turn('gunmetal', 0, cy, 8.55, [[0, 0.72], [0.28, 0.45], [0.5, 0.18], [0.75, 0.16], [0.75, 0]], 'z', 20);
-  c.box('greyDark', 0, cy + R + 0.02, 0.8, 0.5, 0.05, 6.4);
-  for (let i = 0; i < 9; i++) for (const s of [1, -1]) c.rod('steel', [s * 0.24, cy + R, -2.2 + i * 0.75], [s * 0.24, cy + R + 0.36, -2.2 + i * 0.75], 0.018, 0.018, 4);
-  for (const s of [1, -1]) c.rod('steel', [s * 0.24, cy + R + 0.34, -2.2], [s * 0.24, cy + R + 0.34, 3.8], 0.018, 0.018, 4);
-  for (const z of [-4.2, -3.2]) c.turn('greyDark', 0, cy + at(z) - 0.03, z, [[0, 0.3], [0.14, 0.26], [0.2, 0]], 'y', 14);
-  // Tail planes with hinged control surfaces and bracing wires.
-  const plane: Station[] = [[1.0, cy, -5.0, 2.9, 0.26], [3.4, cy, -6.3, 1.9, 0.14]];
-  const flap: Station[] = [[1.2, cy, -7.85, 1.1, 0.12], [3.3, cy, -8.15, 0.9, 0.07]];
-  c.wing('silver', plane);
-  c.wing('ownerCloth', flap);
-  for (const up of [1, -1]) {
-    c.fin('silver', [[cy + up, 0, -5.0, 2.9, 0.26], [cy + up * 3.4, 0, -6.3, 1.9, 0.14]]);
-    c.fin('ownerCloth', [[cy + up * 1.2, 0, -7.85, 1.1, 0.12], [cy + up * 3.3, 0, -8.15, 0.9, 0.07]]);
-    for (const s of [1, -1]) c.rod('steel', [s * 2.6, cy, -6.8], [0, cy + up * 2.6, -6.8], 0.018, 0.018, 4);
-  }
-  // Gondola: planked hull, framed windows along both sides, a glazed bridge.
-  c.body('woodDark', [[4.7, 0.3, 0.3, 2.05, 3], [4.3, 0.62, 0.5, 2.02, 4], [0.5, 0.66, 0.52, 2.02, 6], [0, 0.4, 0.4, 2.1, 4]], 28);
-  c.box('wood', 0, 2.62, 2.3, 1.36, 0.14, 4.5);
-  c.box('brass', 0, 1.98, 2.3, 1.36, 0.045, 4.1);
-  for (const s of [1, -1]) for (let i = 0; i < 7; i++) {
-    c.box('brass', s * 0.65, 2.28, 3.75 - i * 0.52, 0.05, 0.4, 0.4);
-    c.box('lamp', s * 0.675, 2.28, 3.75 - i * 0.52, 0.03, 0.3, 0.3);
-  }
-  for (const x of [-0.32, 0, 0.32]) c.box('glass', x, 2.28, 4.52, 0.28, 0.36, 0.06, -0.35);
-  c.rod('gunmetal', [0, 1.75, 4.4], [0, 1.6, 5.4], 0.05, 0.035);
-  c.ball('gunmetal', 0, 1.76, 4.4, 0.2);
-  for (const z of [0.6, 2.3, 4.0]) for (const s of [1, -1]) {
-    c.rod('steel', [s * 0.55, 2.68, z], [s * 0.95, 3.15, z], 0.04, 0.04, 5);
-    c.rod('steel', [s * 0.55, 2.68, z], [s * 0.7, 3.1, z - 0.8], 0.02, 0.02, 4);
-  }
-  // Bomb bay: two rows in an open rack.
-  c.box('greyDark', 0, 2.72, -2.1, 1.3, 0.1, 3.5);
+  c.rod('gunmetal', [0, y - 0.3, 7.1], [0, y - 0.38, 8.1], 0.05, 0.035);
+  // Flight deck windows, a turret on the back.
+  c.slab('glass', [[4.95, y + 0.95], [4.35, y + 1.5], [2.9, y + 1.56], [2.4, y + 1.02]], 1.3, 0, { y: y + 1.2, by: 0.16 });
+  for (const z of [4.32, 3.6, 2.95]) c.box('oliveDark', 0, y + 1.53, z, 1.06, 0.06, 0.07);
   for (const s of [1, -1]) {
-    c.rod('steel', [s * 0.62, 2.42, -0.45], [s * 0.62, 2.42, -3.75], 0.035, 0.035, 5);
-    for (let i = 0; i < 4; i++) {
-      bomb(c, s * 0.32, 2.36, -0.95 - i * 0.82, 0.17);
-      c.rod('steel', [s * 0.62, 2.42, -0.6 - i], [s * 0.62, 2.95, -0.6 - i], 0.025, 0.025, 4);
-    }
+    c.rod('oliveDark', [s * 0.62, y + 0.98, 4.92], [s * 0.5, y + 1.5, 4.34], 0.04);
+    c.rod('oliveDark', [s * 0.5, y + 1.55, 4.34], [s * 0.5, y + 1.58, 2.9], 0.04);
   }
-  // Engine cars on struts, radiators in front, pushers behind.
-  for (const s of [1, -1]) for (const [z, y] of [[2.0, 4.1], [-3.2, 4.0]]) {
-    c.body('greyDark', [[z + 0.95, 0.24, 0.26, y, 4], [z + 0.7, 0.38, 0.4, y, 4], [z - 0.6, 0.36, 0.38, y, 3], [z - 1.0, 0.14, 0.14, y]], 18, s * 3.15);
-    for (let i = -2; i <= 2; i++) c.box('dark', s * 3.15 + i * 0.075, y, z + 0.955, 0.03, 0.36, 0.03);
-    for (let i = 0; i < 3; i++) c.rod('heat', [s * 3.5, y + 0.2, z + 0.4 - i * 0.3], [s * 3.62, y + 0.38, z + 0.25 - i * 0.3], 0.045);
-    for (const dz of [0.4, -0.4]) {
-      c.rod('steel', [s * 3.0, y + 0.3, z + dz], [s * 2.15, y + 0.75, z + dz], 0.05);
-      c.rod('steel', [s * 3.0, y - 0.1, z + dz], [s * 1.9, y - 0.25, z + dz], 0.045);
-    }
-    c.spin('z', s * 3.15, y, z - 1.12, (p) => propeller(p, 1.05, 3, true));
+  c.turn('oliveDark', 0, y + 0.95, -1.9, [[0, 0.62], [0.18, 0.62]], 'y', 22);
+  c.ball('glass', 0, y + 1.12, -1.9, 0.54, 0.46, 0.54);
+  for (const s of [1, -1]) c.rod('gunmetal', [s * 0.16, y + 1.24, -2.3], [s * 0.16, y + 1.42, -3.6], 0.045, 0.035);
+  // Wings.
+  const w: Station[] = [[0.7, y + 0.25, 3.0, 4.2, 0.62], [3.2, y + 0.34, 2.7, 3.7, 0.5], [8.4, y + 0.72, 1.4, 2.1, 0.22], [9.4, y + 0.8, 0.9, 1.2, 0.1]];
+  c.wing('olive', w);
+  c.wing('owner', [[8.35, y + 0.717, 1.43, 2.15, 0.27], [9.45, y + 0.8, 0.91, 1.23, 0.13]]);
+  c.stripe('owner', w, 7.0, 7.5);
+  c.seams(w, [[1.1, 0.74], [5.0, 0.74], [8.2, 0.72]], [[5.0, 0.74], [5.0, 0.99]], [[4.6, 0.08], [8.2, 0.1]]);
+  c.emblem([w[1], w[2]], 5.8, 0.42, 0.72);
+  for (const s of [1, -1]) {
+    // Engine, long nacelle, half-drawn wheel.
+    const x = s * 3.0;
+    radial(c, x, y + 0.2, 4.75, 0.92, 'greyDark');
+    c.body('olive', [[3.5, 0.88, 0.9, y + 0.2], [1.5, 0.84, 0.84, y + 0.16], [-0.8, 0.46, 0.5, y + 0.22], [-2.0, 0.08, 0.1, y + 0.3]], 26, x);
+    c.turn('owner', x, y + 0.2, 0, [[3.0, 0.905], [3.4, 0.915]], 'z', 26);
+    for (const dx of [0.3, -0.3]) c.rod('steel', [x + dx, y - 0.45, 1.7], [x + dx, 0.56, 1.5], 0.075);
+    c.box('oliveDark', x + s * 0.5, 1.45, 1.4, 0.05, 0.8, 1.5);
+    c.wheel(x, 0.56, 1.5, 0.56, 0.36, s);
+    // Side windows and a waist gun.
+    for (let i = 0; i < 4; i++) c.box('glass', s * 0.95, y + 0.42, 1.8 - i * 0.62, 0.05, 0.28, 0.34);
+    c.rod('gunmetal', [s * 0.8, y + 0.3, -3.0], [s * 1.55, y + 0.2, -3.5], 0.045, 0.035);
   }
+  c.rod('steel', [0, y - 0.9, 5.0], [0, 0.42, 5.1], 0.08);
+  c.wheel(0, 0.42, 5.1, 0.42, 0.26, 1);
+  // Open bay with the load.
+  c.box('dark', 0, y - 1.1, 0.7, 1.1, 0.08, 4.2);
+  for (const s of [1, -1]) {
+    c.box('oliveDark', s * 0.86, y - 1.24, 0.7, 0.05, 0.5, 4.2, 0, 0, s * 0.5);
+    for (let i = 0; i < 3; i++) bomb(c, s * 0.29, y - 1.3, 2.1 - i * 1.35, 0.22);
+  }
+  // Twin-finned tail.
+  const t: Station[] = [[0.1, y + 0.72, -6.3, 2.0, 0.2], [3.1, y + 0.86, -6.6, 1.4, 0.12]];
+  c.wing('olive', t);
+  c.seams(t, [[0.4, 0.62], [3.0, 0.6]]);
+  c.fin('olive', [[y + 0.05, 3.15, -6.7, 1.2, 0.12], [y + 0.8, 3.15, -6.2, 2.1, 0.16], [y + 1.9, 3.15, -6.7, 1.4, 0.1]], true);
+  c.fin('owner', [[y + 0.02, 3.15, -7.35, 0.75, 0.15], [y + 0.8, 3.15, -7.35, 1.15, 0.18], [y + 1.95, 3.15, -7.35, 0.85, 0.13]], true);
+  for (const s of [1, -1]) c.spin('z', s * 3.0, y + 0.2, 4.95, (p) => propeller(p, 1.75, 3));
   return c.build();
 }
 
@@ -515,8 +480,8 @@ function nightWing(): Group {
 
 /** Register the aircraft as named models. */
 export function registerAir(assets: Assets): void {
-  assets.register('proc/biplane', biplane());
-  assets.register('proc/airship', airship());
+  assets.register('proc/pursuit', pursuit());
+  assets.register('proc/twinbomber', twinBomber());
   assets.register('proc/interceptor', interceptor());
   assets.register('proc/arrowhead', arrowhead());
   assets.register('proc/helicopter', helicopter());

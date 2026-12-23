@@ -26,7 +26,7 @@ npm run build
   - Sunspire Dominion (fast gold, quick eras; Sun Lancer; Empress Saffira)
   - Ironmarch League (tough buildings and siege; Bombardier; Chief Engineer Odo Gearwright)
 - **Eras unlock units:** cavalry and healers (Bronze), siege and heroes (Iron), unique units
-  (Medieval), Factory and tanks (Industrial), Airfield and aircraft (Modern), Strike Silo (Nuclear).
+  (Medieval), Factory and tanks (Industrial), Airport and aircraft (Industrial), Strike Silo (Nuclear).
 - **Counters:** spears beat horses, horses beat archers and siege, archers beat infantry,
   siege and bombs flatten buildings, only archers/riflemen, aircraft, heroes and your capital
   can shoot at aircraft.

@@ -204,7 +204,7 @@ export function trainingSteps(): Step[] {
     },
     {
       id: 'done',
-      text: `The road is yours now, chieftain. Remember: keep training workers, build houses ahead of need, refit your soldiers after each advance, and keep your hero near the front. The manual (${k('help')}) holds the rest. Start a real game whenever you are ready!`,
+      text: `The road is yours now, chieftain. Remember: keep training workers, build houses ahead of need, and keep your hero near the front. The manual (${k('help')}) holds the rest. Start a real game whenever you are ready!`,
     },
   ];
 }

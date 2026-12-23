@@ -711,7 +711,7 @@ export const CHAPTERS: ChapterDef[] = [
     briefing: [
       'A century later, Ironmarch moved its works up into the highlands, behind cliffs that no tank could climb, and from there its guns could reach every town on the river. Hollowmere had one answer that the cliffs could not stop: it learned to fly.',
       'Flight Captain Jory Fenwick had flown the first Hollowmere gunship into a duck pond, and the second into a barn. The third one worked. Jory said that was the important part.',
-      'Build an Airstrip, raise a wing of Gunships, and strike the Ironmarch Command Post in the highlands. Mind the anti-air towers. They do not care how brave you are.',
+      'Build an Airport, raise a wing of Gunships, and strike the Ironmarch Command Post in the highlands. Mind the anti-air towers. They do not care how brave you are.',
     ],
     intro: [
       { caption: 'The Modern Era · The Ironmarch highlands', text: 'A century later, Ironmarch hid its guns in the highlands, behind cliffs no tank could climb.', focus: 'enemy' },
@@ -719,7 +719,7 @@ export const CHAPTERS: ChapterDef[] = [
       { text: 'Flight Captain Jory Fenwick crashed the first two gunships. The third one worked.', focus: 'home' },
     ],
     goals: [
-      { id: 'strip', text: 'Build an Airstrip' },
+      { id: 'strip', text: 'Build an Airport' },
       { id: 'wing', text: 'Raise a wing of 5 Gunships' },
       { id: 'post', text: 'Destroy the Ironmarch Command Post', hidden: true },
       { id: 'hearth', text: 'Keep Hollowmere’s Command Post standing', keep: true },

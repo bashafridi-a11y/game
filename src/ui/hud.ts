@@ -1,4 +1,6 @@
 import type { CommandQueue } from '../engine/commands';
+import { bayCount } from '../entities/airport';
+import { airportOf, basedAt } from '../systems/airport';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { SURFACE_SIGHT, garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
 import { hiddenFrom, sonarOf } from '../engine/depth';
@@ -15,7 +17,7 @@ import { ERAS } from '../entities/eras';
 import { KINDS, SCAN, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
 import { YARD_BONUS } from '../engine/resources';
-import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, type RankDef, STATS, TECH_LEVELS, isResearch, linesAt, parseTech, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { diveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
@@ -26,6 +28,7 @@ import { ICONS } from './icons';
 import { idleWorkers, workerJob } from './workers';
 import { guardLine } from './guard';
 import { canGuard } from '../systems/guard';
+import { MEND, canMend, isRepairShop, mendState, mendingAt } from '../systems/mend';
 import { modalOpen } from './modal';
 import { isTyping } from './input';
 import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey } from './settings';
@@ -57,8 +60,9 @@ const MILITARY: [EntityKind, number, string][] = [
   ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
   ['stable', 0, 'trains and upgrades cavalry'],
   ['workshop', 1, 'builds and upgrades siege weapons'],
+  ['repairshop', 7, `repairs damaged siege engines and vehicles, ${MEND.bays} at a time, for part of their price; send them with a right-click`],
   ['factory', 3, 'builds and upgrades armoured vehicles, flak vehicles that shoot down aircraft, rocket launchers and long-range missile trucks'],
-  ['airfield', 4, 'fighters to rule the sky, bombers to wreck towns, gunships for the front; mends aircraft that circle nearby'],
+  ['airfield', 4, 'fighters to rule the sky, bombers to wreck towns, gunships for the front. A bay for each: 4 aircraft, 6 in the Modern Era, 8 in the Nuclear Era. They come back to land after an attack and are mended'],
   ['silo', 5, 'charges and launches area strikes'],
   ['satstation', 6, 'flies recon drones and scans any spot on the map from orbit'],
 ];
@@ -66,18 +70,16 @@ const MILITARY: [EntityKind, number, string][] = [
 const SHIP_BLURB: Partial<Record<EntityKind, string>> = {
   submarine: 'Travels unseen under water and torpedoes ships and docks. Destroyers, warships, docks and drones can find it; firing gives it away',
   destroyer: 'Fast escort: hears submarines from afar and sinks them with depth charges; also shoots at aircraft',
-  carrier: 'A floating airfield: builds fighters and bombers that circle it, follow it and mend beside it. Unarmed: give it an escort',
+  carrier: 'A floating airport: builds fighters and bombers that circle it, follow it and mend beside it. Unarmed: give it an escort',
   missileship: 'Homing missiles with the longest reach of all, but needs others to see the target. Helpless up close',
 };
 const MILITARY_SLOT = 11;
 /** The Defences page of the worker's build menu. Walls and gates keep their keys on the main page too. */
 const DEFENCES: [EntityKind, number, string][] = [
-  ['tower', 7, 'all-round: good reach, sees far, hits aircraft'],
-  ['repeater', 0, 'a stream of quick shots: cuts down foot soldiers and aircraft; weak against vehicles and siege'],
-  ['bombard', 1, 'one heavy blast, longest reach: smashes groups, siege, vehicles and ships; cannot hit aircraft or anything right beside it'],
-  ['firetower', 2, 'a wash of fire up close: burns whole groups of foot soldiers and riders; short reach'],
+  ['tower', 7, 'arrows, and bullets in later eras: steady fire at anyone in reach, sees far, hits aircraft; shelters 5'],
+  ['bombard', 1, 'throws stones, and shells in later eras: one heavy blast with a long reach, smashes groups, siege, vehicles and ships; cannot hit aircraft or anything right beside it'],
   ['flak', 4, 'shoots only at aircraft: long reach, bursts that hurt whole formations; research radar here for more reach'],
-  ['rockettower', 6, 'turns by itself to follow aircraft and ground troops, each salvo spread over several of them; shelters 5'],
+  ['rockettower', 1, 'takes over from the stone and shell towers: turns by itself to follow aircraft and ground troops, each salvo spread over several of them; shelters 5'],
   ['rocketpost', 5, 'a launcher on the ground: the same self-guided salvos as the rocket tower, cheaper but lower and weaker'],
   ['missilesite', 10, 'one heavy missile with the longest reach of all, at anything on the ground your side can see; useless up close and against aircraft'],
   ['castle', 3, 'the strongest building: a volley at several enemies at once, shelters 15, houses 10, trains elite troops'],
@@ -294,7 +296,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.base[id]}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${mendState(s, id)}|${s.c.kind[id] === 'repairshop' ? this.mendLine(s, id) : ''}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.kind[id] === 'airfield' ? basedAt(s, id).map((o) => s.c.berth[o]?.phase) : `${s.c.base[id]}${s.c.berth[id]?.phase}`}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -347,6 +349,7 @@ export class Hud {
       else if (item === 'drone') blurb = ' · Unarmed, fast, sees far. Patrols on its own; only anti-air weapons can hit it';
       else if (SHIP_BLURB[item as EntityKind]) blurb = ` · ${SHIP_BLURB[item as EntityKind]}`;
       else if (item === 'healer') blurb = ' · Heals nearby wounded units';
+      else if (item === 'advance' && next) blurb = ` · Every unit and building you own moves into the new era at no extra cost${KINDS.cavalry.becomes!.era === pl.era + 1 ? '; your riders become tanks and your stables a Motor Pool' : ''}`;
       return {
         key,
         tag: item,
@@ -369,10 +372,10 @@ export class Hud {
     }
     if (this.armory >= lines.length) this.armory = -1;
     if (this.armory >= 0 && own.length === 1) {
-      // Armory page: stat upgrades and the refit for one unit line.
+      // Armory page: stat upgrades for one unit line.
       const line = lines[this.armory];
       this.actionsTitle.textContent = `Upgrades · ${line.name} line`;
-      const items: ResearchItem[] = [...line.stats.map((st) => `${line.id}.${st}` as ResearchItem), `refit.${line.id}`];
+      const items: ResearchItem[] = line.stats.map((st): ResearchItem => `${line.id}.${st}`);
       items.forEach((it, i) => out.push(train(first, it, slotKey(i))));
       const nextLine = lines[this.armory + 1];
       out.push({
@@ -412,14 +415,13 @@ export class Hud {
         });
       }
       if (lines.length && own.length === 1) {
-        const refits = lines.filter((l) => unitEra(pl, l.kinds[0]) < pl.era);
         out.push({
           key: keyOf('upgrades'),
           tag: 'upgrades',
-          label: refits.length ? 'Upgrades ★' : 'Upgrades',
-          hint: `Research attack, armour, vitality and range for ${lines.map((l) => l.name).join(', ')} units, or refit a line to the ${ERAS[pl.era].name}${refits.length ? ` (refit ready: ${refits.map((l) => l.name).join(', ')})` : ''}`,
+          label: 'Upgrades',
+          hint: `Research attack, armour, vitality and range for ${lines.map((l) => l.name).join(', ')} units`,
           enabled: true,
-          icon: techIcon('refit', 0),
+          icon: techIcon('upgrades', 0),
           run: () => {
             this.armory = 0;
             this.lastActionKey = '';
@@ -508,6 +510,19 @@ export class Hud {
     }
     if (own.some((id) => s.c.combat[id] && kindDef(s.c.kind[id], pl.faction).speed > 0 && !s.c.worker[id]))
       out.push({ key: keyOf('attackMove'), tag: 'attackMove', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
+    const worn = own.filter((id) => canMend(s, id));
+    if (worn.length) {
+      const shop = s.entities.some((b) => isRepairShop(s, b, this.player));
+      const on = worn.every((id) => s.c.mend[id]);
+      const name = displayName('repairshop', pl.era, pl.faction);
+      out.push({
+        key: keyOf('repair'), tag: 'repair', label: on ? 'In for repairs' : `Repair (${worn.length})`, enabled: shop && !on, lit: on, icon: studyIcon('overhaul', 0),
+        hint: on ? 'On the way to the workshop or being worked on. Any other order calls them back'
+          : shop ? `Send the damaged machines to the nearest ${name} (or right-click one to pick it). A full repair costs ${Math.round(MEND.cost * 100)}% of the price of a new one`
+          : `You need a ${name} first: workers build it from the Military page`,
+        run: () => this.cmds.push({ type: 'mend', player: this.player, ids: worn, target: 0 }),
+      });
+    }
     const guards = own.filter((id) => canGuard(s, id));
     if (guards.length) {
       const on = guards.every((id) => s.c.guard[id]);
@@ -562,7 +577,7 @@ export class Hud {
     const kind = s.c.kind[id];
     const next = levelOf(s, id) + 1;
     const key = keyOf('upgrades');
-    const icon = techIcon('refit', 0);
+    const icon = techIcon('upgrades', 0);
     if (next > MAX_DEFENCE_LEVEL) return { key, tag: 'fortify', label: 'Top level', hint: `${displayName(kind, pl.era, pl.faction)}: fully upgraded (${describeLevel(kind, MAX_DEFENCE_LEVEL)})`, enabled: false, icon, run: () => {} };
     const cost = itemCost(s, id, 'fortify')!;
     const reason = blockReason(s, id, 'fortify');
@@ -579,27 +594,17 @@ export class Hud {
     };
   }
 
-  /** A research button: a stat upgrade level or a line refit. */
+  /** A research button: a stat upgrade level. */
   private research(s: GameState, b: EntityId, item: ResearchItem, key: string): Action {
     const pl = s.players[this.player];
     if (isStudy(item)) return this.study(s, b, item, key);
-    const r = parseResearch(item);
+    const r = parseTech(item);
     const cost = itemCost(s, b, item) ?? {};
     const reason = blockReason(s, b, item);
     const run = () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item });
     const time = Math.round(itemTime(item, pl.faction, researchLevel(pl, item)));
-    if (r.refit) {
-      const kind = r.line.kinds[0];
-      const from = displayName(kind, unitEra(pl, kind), pl.faction);
-      const to = displayName(kind, pl.era, pl.faction);
-      const up = from !== to ? `${from} → ${to}` : `${r.line.name} line to the ${ERAS[pl.era].name}`;
-      return {
-        key, label: unitEra(pl, kind) >= pl.era ? `${to} ✓` : `Refit ${to}`, cost, enabled: !reason, icon: techIcon('refit', 0), run,
-        hint: `Refit ${r.line.name} line: ${up}. Existing and new units get this era's gear and stats. ${costText(cost)} · ${time}s${reason ? ` (${reason})` : ''}`,
-      };
-    }
-    const st = STATS[r.stat!];
-    const have = techLevel(pl, r.line.id, r.stat!);
+    const st = STATS[r.stat];
+    const have = techLevel(pl, r.line.id, r.stat);
     const lvl = Math.min(TECH_LEVELS, have + 1);
     const done = have >= TECH_LEVELS;
     return {
@@ -607,7 +612,7 @@ export class Hud {
       label: done ? `${st.label} max` : `${st.label} ${ROMAN[lvl]}`,
       cost: done ? undefined : cost,
       enabled: !reason,
-      icon: techIcon(r.stat!, have),
+      icon: techIcon(r.stat, have),
       run,
       hint: done
         ? `${r.line.name} ${st.label.toLowerCase()} fully upgraded (${st.describe(have * st.perLevel)})`
@@ -691,15 +696,16 @@ export class Hud {
       const fill = el('div', 'hp-fill');
       fill.style.width = `${(hp / max) * 100}%`;
       bar.append(fill);
+      const rb = vet ? RANKS[vet.rank] : undefined;
       const bits = [`HP ${hp} / ${max}`];
       if (def.heal) bits.push(`Heals ${def.heal}/s`);
-      else if (def.attack) bits.push(`Attack ${damageFor(s, id).toFixed(1).replace(/\.0$/, '')}`, `Range ${rangeFor(s, id)}`);
+      else if (def.attack) bits.push(`Attack ${damageFor(s, id).toFixed(1).replace(/\.0$/, '')}${rb?.damage ? ` (+${Math.round(rb.damage * 100)}% rank)` : ''}`, `Range ${rangeFor(s, id)}`);
       const lvl = levelOf(s, id);
       if ((def.shots?.[lvl - 1] ?? 1) > 1) bits.push(`${def.shots![lvl - 1]} shots at once`);
       if (def.splash) bits.push(`Blast ${def.splash[lvl - 1]}`);
       if (def.minRange) bits.push(`Not closer than ${def.minRange}`);
       const arm = armourFor(s, id);
-      if (arm > 0) bits.push(`Armour ${Math.round(arm * 100)}%`);
+      if (arm > 0) bits.push(`Defence ${Math.round(arm * 100)}%`);
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
       if (def.sonar) bits.push(`Sonar ${sonarOf(s, id)}`);
@@ -709,11 +715,14 @@ export class Hud {
       this.status.append(head, sub, bar, el('div', 'status-stats', bits.join('   ·   ')));
       if (vet && s.c.owner[id] === this.player) {
         const next = RANKS[vet.rank + 1];
-        const rb = RANKS[vet.rank];
-        const perks = vet.rank ? `+${Math.round(rb.damage * 100)}% attack, +${Math.round(rb.hp * 100)}% HP, +${Math.round(rb.speed * 100)}% speed, ${Math.round(rb.armour * 100)}% armour${rb.regen ? ', regenerates' : ''}` : 'no rank bonus yet';
+        const now = RANKS[vet.rank];
+        const shoots = rangeFor(s, id) >= 2;
+        const gains = (r: RankDef) => `+${Math.round(r.damage * 100)}% attack, +${Math.round(r.armour * 100)}% defence, +${Math.round(r.hp * 100)}% HP`;
+        const perks = vet.rank ? `${gains(now)}, +${Math.round(now.speed * 100)}% speed${shoots ? ', better aim' : ''}${now.regen ? ', regenerates' : ''}` : 'no rank bonus yet';
         this.status.append(next
-          ? this.progress(`${RANKS[vet.rank].name} → ${next.name} (${perks})`, (vet.xp - rb.xp) / (next.xp - rb.xp))
+          ? this.progress(`${RANKS[vet.rank].name} → ${next.name} (${perks})`, (vet.xp - now.xp) / (next.xp - now.xp))
           : el('div', 'status-stats', `${RANKS[MAX_RANK].name}: ${perks}`));
+        if (next) this.status.append(el('div', 'status-coords', `${next.name} brings ${gains(next)}`));
         const st = moraleState(vet.morale, vet.rout > 0);
         const mWrap = this.progress(`Morale: ${st}${fearless(kind) ? ' (never routs)' : ''}${st === 'Wavering' ? ` · ${Math.round((1 - MORALE.waverDamage) * 100)}% less attack` : st === 'Routing' ? ' · fleeing, ignores orders' : ''}`, vet.morale / MORALE.max);
         mWrap.classList.add(`morale-${st.toLowerCase()}`);
@@ -735,6 +744,9 @@ export class Hud {
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));
       const job = workerJob(s, id);
       if (job) this.status.append(el('div', 'status-stats', job));
+      const mend = mendState(s, id);
+      if (mend) this.status.append(el('div', 'status-stats', { coming: 'On the way to be repaired', waiting: 'Waiting for a free place at the workshop', broke: 'Repairs stopped: not enough resources', mending: 'Being repaired' }[mend]));
+      if (kind === 'repairshop' && cons === undefined) this.status.append(el('div', 'status-stats', this.mendLine(s, id)));
       const watch = guardLine(s, id);
       if (watch) this.status.append(el('div', 'status-stats', watch));
       const cap = def.garrison ?? 0;
@@ -750,7 +762,13 @@ export class Hud {
         const wing = s.entities.filter((o) => s.c.base[o] === id).length;
         this.status.append(el('div', 'status-stats', `Aircraft based here: ${wing}`));
       }
-      if (s.c.base[id]) this.status.append(el('div', 'status-stats', 'Based on a carrier'));
+      if (kind === 'airfield' && s.c.construction[id] === undefined) {
+        const wing = basedAt(s, id);
+        this.status.append(el('div', 'status-stats', `Bays taken ${wing.length} / ${bayCount(owner.era)} · in their bays: ${wing.filter((o) => s.c.berth[o]?.phase === 'parked').length}`));
+      }
+      const berth = airportOf(s, id) ? s.c.berth[id] : undefined;
+      if (berth) this.status.append(el('div', 'status-stats', { air: 'In the air', home: 'Returning to the airport', land: 'Landing', taxi: 'Landing', parked: 'Ready in its bay', roll: 'Taking off' }[berth.phase]));
+      else if (s.c.base[id]) this.status.append(el('div', 'status-stats', 'Based on a carrier'));
       if (kind === 'satstation' && pr) this.status.append(el('div', 'status-stats', `Scans ready: ${pr.ready}`));
       if (kind === 'silo' && pr) this.status.append(el('div', 'status-stats', `Strikes ready: ${pr.ready}`));
       if (pr && pr.queue.length) {
@@ -835,13 +853,18 @@ export class Hud {
     }
   }
 
+  /** How busy a repair workshop is. */
+  private mendLine(s: GameState, shop: EntityId): string {
+    const all = mendingAt(s, shop);
+    const n = all.filter((id) => s.c.mend[id].since >= 0).length;
+    return `Repairing ${n} / ${MEND.bays}${all.length > n ? `   ·   ${all.length - n} waiting or on the way` : ''}`;
+  }
   private itemName(pl: GameState['players'][number], item: ProductionItem): string {
     if (!isResearch(item)) return displayName(item as EntityKind, unitEra(pl, item as EntityKind), pl.faction);
     if (isStudy(item)) return studyOf(item).names[Math.min(STUDY_LEVELS - 1, studyLevel(pl, studyOf(item).id))];
-    const r = parseResearch(item);
-    if (r.refit) return `${r.line.name} refit`;
-    const lvl = Math.min(TECH_LEVELS, techLevel(pl, r.line.id, r.stat!) + 1);
-    return `${r.line.name} ${STATS[r.stat!].label} ${ROMAN[lvl]}`;
+    const r = parseTech(item);
+    const lvl = Math.min(TECH_LEVELS, techLevel(pl, r.line.id, r.stat) + 1);
+    return `${r.line.name} ${STATS[r.stat].label} ${ROMAN[lvl]}`;
   }
 
   private progress(label: string, frac: number): HTMLElement {

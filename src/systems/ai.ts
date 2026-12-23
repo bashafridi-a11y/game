@@ -1,19 +1,21 @@
 import type { Command } from '../engine/commands';
+import { baysFree } from './airport';
 import { ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { RESOURCE_NAME } from '../engine/resources';
 import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
-import { TOWER_KINDS, isStronghold } from '../entities/defences';
+import { isStronghold } from '../entities/defences';
 import { ERAS } from '../entities/eras';
-import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
+import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, motorised, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost } from './production';
-import { isLineItem, isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
+import { isTech, isResearch, lineOf, parseTech, researchAt } from '../entities/upgrades';
 import { isStudy, studiesAt } from '../entities/studies';
 import { applyCommand } from './commands';
 import { canDigIn } from './digin';
+import { canMend, isRepairShop } from './mend';
 import { difficulty } from '../entities/difficulty';
-import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor } from '../engine/stats';
+import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { navyThink } from './aiNavy';
 import { airThink } from './aiAir';
 import { decreeOffer } from './decrees';
@@ -464,11 +466,13 @@ function think(s: GameState, p: number): void {
     ['barracks', pl.era >= 3 ? 2 : 1, 8],
     ['stable', 1, 12],
     ['workshop', 1, 14],
-    ['academy', lv.research === 'refits' ? 0 : 1, 15],
+    ['repairshop', army.filter((id) => motorised(s.c.kind[id], unitEra(pl, s.c.kind[id]))).length >= 2 ? 1 : 0, 14],
+    ['academy', lv.research === 'none' ? 0 : 1, 15],
     ['factory', 1, 14],
-    ['airfield', 1, 16],
+    // A second airport once the first is full.
+    ['airfield', pl.era >= 7 && lv.research !== 'none' && mine(s, p, 'airfield').some((id) => baysFree(s, id) <= 0) ? 2 : 1, 16],
     ['silo', 1, 18],
-    ['satstation', lv.research === 'refits' ? 0 : 1, 18],
+    ['satstation', lv.research === 'none' ? 0 : 1, 18],
   ];
   for (const [kind, count, minWorkers] of want) {
     if (!unlocked(kind, pl.era) || workers.length < minWorkers) continue;
@@ -479,11 +483,11 @@ function think(s: GameState, p: number): void {
   // --- Defences: towers on the approaches, then a wall with a gate across the enemy's road.
   const [ex, ey] = enemyDir(s, p, home);
   // (Flak batteries are the air wing's business, see aiAir.ts.)
-  const GROUND_TOWERS = TOWER_KINDS.filter((k) => !KINDS[k].airOnly && !KINDS[k].salvo && !KINDS[k].missile);
+  const GROUND_TOWERS: EntityKind[] = ['tower', unlocked('rockettower', pl.era) ? 'rockettower' : 'bombard'];
   const towers = mine(s, p).filter((id) => GROUND_TOWERS.includes(s.c.kind[id]));
   const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
   if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
-    // One of each type in turn; a plain tower while the next type is locked or too dear.
+    // The two types in turn; a plain tower while the next type is locked or too dear.
     const next = GROUND_TOWERS[towers.length % GROUND_TOWERS.length];
     const kind = unlocked(next, pl.era) && canAfford(res, costOf(next, pl.faction)) ? next : 'tower';
     // Each tower watches another side; when that side is full of town, the next one will do.
@@ -495,8 +499,8 @@ function think(s: GameState, p: number): void {
       if (build(kind, [home[0] + dx * 8, home[1] + dy * 8], 0, i ? 7 : 4)) break;
     }
   }
-  // The Modern Era's launchers come on top: rocket towers and posts by the road the enemy takes, a missile site behind.
-  const launchers = lv.research === 'refits' ? [] : (['rockettower', 'rocketpost', 'missilesite'] as const);
+  // The Modern Era's launchers come on top: a rocket post by the road the enemy takes, a missile site behind.
+  const launchers = lv.research === 'none' ? [] : (['rocketpost', 'missilesite'] as const);
   const nextLauncher = launchers.find((k) => unlocked(k, pl.era) && !mine(s, p, k).length && !sites.some((id) => s.c.kind[id] === k));
   if (nextLauncher && workers.length >= 12 && towers.length >= 2 && !sites.some((id) => isStronghold(s.c.kind[id])) && canAfford(res, costOf(nextLauncher, pl.faction))) {
     const out = nextLauncher === 'missilesite' ? -5 : 7;
@@ -533,7 +537,7 @@ function think(s: GameState, p: number): void {
 
   // --- Strongholds, out of spare stone only (Easy sticks to plain towers): one
   // castle on the enemy's side of town, then raise the works a level at a time.
-  if (lv.research !== 'refits' && !saving && workers.length >= 14) {
+  if (lv.research !== 'none' && !saving && workers.length >= 14) {
     const spare = (c: Partial<Resources>) => res.wood - (c.wood ?? 0) >= 100 && res.gold - (c.gold ?? 0) >= 50 && res.stone - (c.stone ?? 0) >= 50;
     if (unlocked('castle', pl.era) && !mine(s, p, 'castle').length && !sites.some((id) => isStronghold(s.c.kind[id]))) {
       if (spare(costOf('castle', pl.faction))) build('castle', [home[0] + ex * 7, home[1] + ey * 7], 0, 9);
@@ -550,7 +554,7 @@ function think(s: GameState, p: number): void {
   const wish = airThink(s, p, { home, toFoe: [ex, ey], saving, build });
   // --- Navy: a dock, fishing boats and, where the water reaches the enemy, a fleet. It saves up in the same way.
   const shipWish = navyThink(s, p, { home, workers, saving, foeHome: enemyHome(s, p) });
-  const hold = !saving && lv.research !== 'refits' && army.length >= AIR_GUARD ? dearer(wish, shipWish) : {};
+  const hold = !saving && lv.research !== 'none' && army.length >= AIR_GUARD ? dearer(wish, shipWish) : {};
 
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
@@ -568,29 +572,26 @@ function think(s: GameState, p: number): void {
     return share !== undefined && army.filter((id) => s.c.kind[id] === item).length >= Math.max(1, Math.ceil((army.length + 1) * share));
   };
 
-  // --- Upgrades: refit outdated lines right away; buy stat upgrades for lines
-  // in use when there is money to spare. One research per building at a time.
+  // --- Upgrades: buy stat upgrades for lines in use when there is money to
+  // spare. One research per building at a time.
   const inUse = new Set([...army, ...mine(s, p, 'fighter'), ...mine(s, p, 'bomber')].map((id) => lineOf(s.c.kind[id])?.id));
   for (const b of producers) {
     const pr = s.c.production[b];
     if (s.c.construction[b] !== undefined || pr.queue.length >= 2 || pr.queue.some((q) => isResearch(q))) continue;
     const kinds = roster(b);
-    const options = researchAt(s.c.kind[b]).filter(isLineItem).filter((it) => {
-      const r = parseResearch(it);
+    const techs = researchAt(s.c.kind[b]).filter(isTech).filter((it) => {
+      const r = parseTech(it);
       return (inUse.has(r.line.id) || r.line.kinds.some((k) => kinds.includes(k))) && !blockReason(s, b, it);
     });
-    const refit = options.find((it) => it.startsWith('refit.'));
-    const techs = options.filter((it) => !it.startsWith('refit.'));
-    let pick = refit;
     const studies = lv.research === 'eager' ? army.length >= 3 : lv.research === 'normal' ? !saving && army.length >= 5 : false;
-    if (!pick && studies && techs.length) pick = techs[(ai.thinkCount + b) % techs.length];
-    if (!pick) continue;
+    if (!studies || !techs.length) continue;
+    const pick = techs[(ai.thinkCount + b) % techs.length];
     const cost = itemCost(s, b, pick)!;
-    const reserve = refit ? 50 : lv.research === 'eager' ? 120 : 200;
-    if (res.food - (cost.food ?? 0) >= reserve && res.gold - (cost.gold ?? 0) >= (refit ? 0 : 60 + (hold.gold ?? 0))) issue(s, { type: 'train', player: p, ids: [b], item: pick });
+    const reserve = lv.research === 'eager' ? 120 : 200;
+    if (res.food - (cost.food ?? 0) >= reserve && res.gold - (cost.gold ?? 0) >= 60 + (hold.gold ?? 0)) issue(s, { type: 'train', player: p, ids: [b], item: pick });
   }
   // --- Studies: better tools for the trades and the academy's sciences, one at a time, from spare stock.
-  if (lv.research !== 'refits' && !saving && workers.length >= 10 && army.length >= 3) {
+  if (lv.research !== 'none' && !saving && workers.length >= 10 && army.length >= 3) {
     const schools = mine(s, p).filter((id) => s.c.construction[id] === undefined && s.c.production[id] && !s.c.production[id].queue.length && studiesAt(s.c.kind[id]).length > 0);
     const busyStudying = mine(s, p).some((id) => s.c.production[id]?.queue.some((q) => isStudy(q)));
     const reserve = lv.research === 'eager' ? 80 : 150;
@@ -678,7 +679,9 @@ function think(s: GameState, p: number): void {
   ai.raiders = ai.raiders.filter(live);
   ai.party = ai.party.filter(live);
   if (ai.scout && !live(ai.scout)) ai.scout = 0;
-  const busy = new Set<EntityId>([...ai.wave, ...ai.raiders, ...ai.party, ai.scout]);
+  // Those in for repairs stay out of everything until they are done.
+  const mending = army.filter((id) => s.c.mend[id]);
+  const busy = new Set<EntityId>([...mending, ...ai.wave, ...ai.raiders, ...ai.party, ai.scout]);
   const atHome = army.filter((id) => !busy.has(id));
   const foeHome = enemyHome(s, p);
 
@@ -711,7 +714,12 @@ function think(s: GameState, p: number): void {
     const held = new Set(workers.map((w) => s.c.inside[w]).filter((b): b is EntityId => b !== undefined));
     if (held.size) issue(s, { type: 'ungarrison', player: p, ids: [...held] });
   }
-  if (lv.micro) micro(s, p, army, home);
+  if (lv.micro) micro(s, p, army.filter((id) => !s.c.mend[id]), home);
+  // Damaged machines at home go to the repair workshop while it is quiet.
+  if (!fighters.length && mine(s, p, 'repairshop').some((id) => isRepairShop(s, id, p))) {
+    const worn = atHome.filter((id) => canMend(s, id) && s.c.health[id] < maxHpFor(s, id) * 0.7 && !s.c.combat[id]?.target);
+    if (worn.length) issue(s, { type: 'mend', player: p, ids: worn, target: 0 });
+  }
 
   // A beaten-off attack leaves the enemy weak: counter-attack soon.
   if (ai.homeThreat >= 4 && !fighters.length && lv.edge && atHome.length >= 6) ai.nextAttack = Math.min(ai.nextAttack, s.tick + 10 * 20);
