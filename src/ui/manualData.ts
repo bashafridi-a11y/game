@@ -346,6 +346,7 @@ export function manualPages(): Page[] {
             ['Shift + place', 'Keep placing the same building'],
             ['Esc', 'Cancel placement or targeting, or clear the selection; closes windows'],
             [k('help'), 'Open or close this manual'],
+            [k('techTree'), 'Open or close the tech tree: what every building unlocks in every era'],
             [k('menu'), 'Game menu (also Esc with nothing selected): pause, save, load, help, controls'],
             ['F5 / F9', 'Quick save / quick load (the game also autosaves every few minutes)'],
           ],
@@ -405,6 +406,7 @@ export function manualPages(): Page[] {
       blocks: [
         { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
         { p: 'Soldiers do not change by themselves: refit their line at the building that trains them to bring them into the new era. See Upgrades.' },
+        { p: `The tech tree (${k('techTree')}, or the button at the top) shows all of this in pictures: every building, and what it unlocks in each era.` },
         erasTable(),
         { h: 'Satellites and drones' },
         { p: `From the Modern Era a ${KINDS.satstation.name} (Military page) watches a wide circle round itself and builds recon drones: unarmed, fast and far-sighted. A new drone starts to patrol on its own, new ground first, and keeps clear of the anti-air guns you have found; right-click to send it somewhere yourself, ${k('survey')} to set it patrolling again. Only anti-air weapons can hit it.` },
@@ -542,3 +544,5 @@ export function pageText(p: Page): string {
   }
   return parts.join('\n');
 }
+
+export { ROLE_NAME };

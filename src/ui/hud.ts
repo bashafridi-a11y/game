@@ -172,6 +172,7 @@ export class Hud {
   /** Selects the next idle worker and jumps to it. */
   onIdle: (() => void) | null = null;
   onHelp: (() => void) | null = null;
+  onTechTree: (() => void) | null = null;
   onMenu: (() => void) | null = null;
   /** Starts strike targeting for the selected silo (wired by main). */
   onStrike: (() => void) | null = null;
@@ -209,11 +210,18 @@ export class Hud {
     help.title = `User manual (${keyLabel(keyOf('help'))})`;
     help.dataset.tag = 'help';
     help.addEventListener('click', () => this.onHelp?.());
+    const tree = el('button', 'top-btn', 'Tech tree');
+    tree.title = `What every building unlocks in every era (${keyLabel(keyOf('techTree'))})`;
+    tree.dataset.tag = 'techTree';
+    tree.addEventListener('click', () => {
+      tree.blur();
+      this.onTechTree?.();
+    });
     const menu = el('button', 'top-btn', 'Menu');
     menu.title = `Pause, controls and options (${keyLabel(keyOf('menu'))})`;
     menu.dataset.tag = 'menu';
     menu.addEventListener('click', () => this.onMenu?.());
-    top.append(resWrap, this.era, title, this.clock, help, menu);
+    top.append(resWrap, this.era, title, this.clock, tree, help, menu);
 
     const bottom = el('div', 'hud-bottom');
     const left = el('div', 'panel panel-actions');

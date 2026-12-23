@@ -83,6 +83,7 @@ import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
 import { Nature } from './nature';
+import { PictureBooth } from './pictures';
 import { STEPS, makeQuality, pace } from './quality';
 import { Scatter, inView, type ViewBox } from './scatter';
 import { Wildlife } from './wildlife';
@@ -413,6 +414,13 @@ export class Renderer3D {
     registerRecon(this.assets);
     void this.assets.load(allModels());
   }
+
+  private booth: PictureBooth | null = null;
+  /** A still of a unit or building for the windows (see pictures.ts), or null while models load. */
+  picture = (kind: EntityKind, era: number, faction: string, color: string, w: number, h: number): HTMLCanvasElement | null => {
+    this.booth ??= new PictureBooth(this.gl, this.scene, this.sun, this.assets);
+    return this.mode === 'model' ? this.booth.take(kind, era, faction, color, w, h) : null;
+  };
 
   /** Tell the renderer about the player's order, so units turn and step off in the very next frame. */
   heed(s: GameState, cmd: Command): void {
