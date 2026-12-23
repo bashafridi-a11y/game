@@ -3,7 +3,8 @@ import { becameField } from '../engine/world';
 import type { EntityId, GameState, Missile } from '../engine/state';
 import { isSalvo, missileKey } from '../systems/missiles';
 import { defOf } from '../engine/state';
-import { baseReach, dugGun, unitEra } from '../engine/stats';
+import { baseReach, dugGun, rangeFor, unitEra } from '../engine/stats';
+import { flightTicks, shotStyle } from '../entities/ballistics';
 import { hiddenFrom } from '../engine/depth';
 import { KINDS, isSiege, isVehicle, motorised, type EntityKind, type Fires } from '../entities/types';
 
@@ -109,15 +110,15 @@ export function shotSound(kind: EntityKind, era: number, range: number, heal: bo
   return 'bow';
 }
 
-/** What a shot sounds like where it lands, and after how many ticks. */
-export function impactSound(shot: SfxId, kind: EntityKind): { id: SfxId; delay: number } | null {
+/** What a shot sounds like where it lands. */
+export function impactSound(shot: SfxId, kind: EntityKind): SfxId | null {
   switch (shot) {
-    case 'catapult': return { id: 'boulder', delay: 12 };
-    case 'cannon': return { id: isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: kind === 'castle' ? 8 : 12 };
-    case 'rocket': return { id: isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: isSiege(kind) || kind === 'bombard' ? 12 : kind === 'castle' ? 8 : 4 };
-    case 'tank_fire': return { id: 'expl_small', delay: 3 };
-    case 'bow': return { id: 'arrow_hit', delay: 6 };
-    case 'sword_clash': return { id: 'melee_hit', delay: 2 };
+    case 'catapult': return 'boulder';
+    case 'cannon':
+    case 'rocket': return isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small';
+    case 'tank_fire': return 'expl_small';
+    case 'bow': return 'arrow_hit';
+    case 'sword_clash': return 'melee_hit';
     default: return null;
   }
 }
@@ -205,13 +206,14 @@ export class SfxDirector {
         const prev = this.lastShot.get(id);
         this.lastShot.set(id, cb.lastShot);
         if (!first && prev !== undefined && cb.lastShot !== prev && cb.lastShot >= s.tick - 2 && visible) {
+          const flight = (reach: number) => (reach < 2 ? 2 : flightTicks(shotStyle(kind, era, def.fires), kind, Math.hypot(cb.shotX - cx, cb.shotY - cy)));
           if (kind === 'bomber' && tileVisible(Math.floor(cb.shotX), Math.floor(cb.shotY))) this.pending.push({ tick: cb.lastShot + 10, id: 'expl_large', x: cb.shotX, y: cb.shotY });
           const shot = shotSound(kind, era, baseReach(s, id), !!def.heal, dugGun(s, id), def.fires);
           if (shot) {
             this.out.emit(shot, cx, cy);
             const hit = impactSound(shot, kind);
             if (hit && tileVisible(Math.floor(cb.shotX), Math.floor(cb.shotY))) {
-              this.pending.push({ tick: cb.lastShot + hit.delay, id: hit.id, x: cb.shotX, y: cb.shotY });
+              this.pending.push({ tick: cb.lastShot + flight(rangeFor(s, id)), id: hit, x: cb.shotX, y: cb.shotY });
             }
           }
         }

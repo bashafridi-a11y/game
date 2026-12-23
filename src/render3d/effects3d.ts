@@ -1,6 +1,10 @@
 import {
   AdditiveBlending,
-  BoxGeometry, CylinderGeometry,
+  BoxGeometry,
+  BufferAttribute,
+  ConeGeometry,
+  CylinderGeometry,
+  IcosahedronGeometry,
   CanvasTexture,
   Color,
   DynamicDrawUsage,
@@ -21,7 +25,10 @@ import {
   SphereGeometry,
   Vector3,
   type Blending,
+  type BufferGeometry,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { ShotStyle } from '../entities/ballistics';
 
 /**
  * Render-side visual effects in 3D (never touches the sim): a GPU-instanced
@@ -29,7 +36,7 @@ import {
  * a few pooled point lights for fire and explosions, plus 3D projectiles
  * (arrows, stones, shells, rockets, tracers, beams).
  */
-export type PKind = 'smoke' | 'blacksmoke' | 'fire' | 'spark' | 'dust' | 'flash' | 'debris' | 'muzzle' | 'heal' | 'steam' | 'plasma';
+export type PKind = 'smoke' | 'blacksmoke' | 'fire' | 'spark' | 'dust' | 'flash' | 'debris' | 'muzzle' | 'heal' | 'steam' | 'plasma' | 'promote';
 
 interface P {
   x: number; y: number; z: number;
@@ -165,6 +172,48 @@ class Pool {
   }
 }
 
+/** One thing in the air: from, to, progress 0..1, height of the arc above the straight line, and what it is. */
+export interface Projectile {
+  x0: number; y0: number; h0: number;
+  x1: number; y1: number; h1: number;
+  t: number; arc: number;
+  style: ShotStyle;
+}
+
+/** A coloured part of a small projectile model. */
+function tint(g: BufferGeometry, color: string): BufferGeometry {
+  const c = new Color(color);
+  const n = g.getAttribute('position').count;
+  const a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new BufferAttribute(a, 3));
+  return g.index ? g.toNonIndexed() : g;
+}
+
+/** Shaft, iron head and pale fletching; the tip points along +X at the origin. */
+function arrowGeometry(): BufferGeometry {
+  return mergeGeometries([
+    tint(new BoxGeometry(0.36, 0.014, 0.014).translate(-0.22, 0, 0), '#7a5c3a'),
+    tint(new ConeGeometry(0.018, 0.06, 4).rotateZ(-Math.PI / 2).translate(-0.02, 0, 0), '#b8bcc0'),
+    tint(new BoxGeometry(0.08, 0.042, 0.004).translate(-0.35, 0, 0), '#c9b892'),
+    tint(new BoxGeometry(0.08, 0.004, 0.042).translate(-0.35, 0, 0), '#c9b892'),
+  ])!;
+}
+
+/** Pale tube, red nose and tail fins. */
+function rocketGeometry(): BufferGeometry {
+  return mergeGeometries([
+    tint(new CylinderGeometry(0.035, 0.035, 0.24, 8).rotateZ(Math.PI / 2), '#d8d6cc'),
+    tint(new ConeGeometry(0.035, 0.09, 8).rotateZ(-Math.PI / 2).translate(0.165, 0, 0), '#a8392a'),
+    tint(new BoxGeometry(0.07, 0.13, 0.008).translate(-0.1, 0, 0), '#6a6c6a'),
+    tint(new BoxGeometry(0.07, 0.008, 0.13).translate(-0.1, 0, 0), '#6a6c6a'),
+  ])!;
+}
+
+/** Seconds a spent arrow stands in the ground, and how many are kept. */
+const STUCK_LIFE = 9;
+const STUCK_MAX = 160;
+
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class Effects3D {
@@ -174,6 +223,10 @@ export class Effects3D {
   private lights: Array<{ l: PointLight; t: number; life: number; power: number }> = [];
   // Projectiles.
   private arrows: InstancedMesh;
+  private rockets: InstancedMesh;
+  private stones: InstancedMesh;
+  /** Spent arrows standing in the ground. */
+  private stuck: Array<{ m: Matrix4; age: number }> = [];
   private balls: InstancedMesh;
   private tracers: InstancedMesh;
   private beams: InstancedMesh;
@@ -186,18 +239,19 @@ export class Effects3D {
       this.root.add(l);
       this.lights.push({ l, t: 0, life: 0, power: 0 });
     }
-    const arrowGeo = new BoxGeometry(0.42, 0.012, 0.012);
-    this.arrows = new InstancedMesh(arrowGeo, new MeshStandardMaterial({ color: '#6b5236', roughness: 0.8 }), 400);
+    this.arrows = new InstancedMesh(arrowGeometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), 400 + STUCK_MAX);
+    this.rockets = new InstancedMesh(rocketGeometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 200);
+    this.stones = new InstancedMesh(new IcosahedronGeometry(0.06, 0), new MeshStandardMaterial({ color: '#8d877c', roughness: 0.95, flatShading: true }), 200);
     this.balls = new InstancedMesh(new SphereGeometry(0.05, 8, 6), new MeshStandardMaterial({ color: '#3a3a3a', roughness: 0.6, metalness: 0.4 }), 200);
     this.tracers = new InstancedMesh(new BoxGeometry(0.5, 0.012, 0.012), new MeshBasicMaterial({ color: '#ffd890', blending: AdditiveBlending, transparent: true, depthWrite: false }), 400);
     this.beams = new InstancedMesh(new BoxGeometry(1, 0.025, 0.025), new MeshBasicMaterial({ color: '#8fe6ff', blending: AdditiveBlending, transparent: true, depthWrite: false }), 100);
     // Gathered sunlight: a broad golden shaft.
     this.rays = new InstancedMesh(new CylinderGeometry(0.035, 0.07, 1, 8, 1, true).rotateZ(Math.PI / 2), new MeshBasicMaterial({ color: '#ffd46a', blending: AdditiveBlending, transparent: true, opacity: 0.85, depthWrite: false }), 60);
-    for (const m of [this.arrows, this.balls, this.tracers, this.beams, this.rays]) {
+    for (const m of [this.arrows, this.rockets, this.stones, this.balls, this.tracers, this.beams, this.rays]) {
       m.instanceMatrix.setUsage(DynamicDrawUsage);
       m.count = 0;
       m.frustumCulled = false;
-      m.castShadow = m === this.balls;
+      m.castShadow = m === this.balls || m === this.stones || m === this.rockets;
       this.root.add(m);
     }
   }
@@ -242,6 +296,12 @@ export class Effects3D {
         case 'plasma':
           this.add(this.glow, x + rnd(-0.08, 0.08) * scale, y, z + rnd(-0.08, 0.08) * scale, { vy: rnd(0.2, 0.6), vx: rnd(-0.1, 0.1), life: rnd(0.3, 0.6), s0: 0.2 * scale, s1: 0.04 * scale, c0: new Color('#aef6ff'), c1: new Color('#2a6af0'), a0: 0.9, a1: 0, drag: 0.5 });
           break;
+        case 'promote': {
+          // A ring of gold sparks rising round the feet.
+          const a = (i / n) * Math.PI * 2;
+          this.add(this.glow, x + Math.cos(a) * 0.3, y, z + Math.sin(a) * 0.3, { vy: rnd(0.5, 1), life: rnd(0.8, 1.3), s0: 0.09, s1: 0.02, c0: new Color('#ffe9a0'), c1: new Color('#e09a20'), a0: 1, a1: 0 });
+          break;
+        }
         case 'heal':
           this.add(this.glow, x + rnd(-0.15, 0.15), y + rnd(0, 0.3), z + rnd(-0.15, 0.15), { vy: rnd(0.3, 0.6), life: rnd(0.6, 1), s0: 0.08, s1: 0.02, c0: new Color('#9dff9a'), c1: new Color('#3fbf5a'), a0: 0.9, a1: 0 });
           break;
@@ -272,6 +332,8 @@ export class Effects3D {
   update(dt: number): void {
     this.alpha.update(dt);
     this.glow.update(dt);
+    for (const a of this.stuck) a.age += dt;
+    this.stuck = this.stuck.filter((a) => a.age < STUCK_LIFE);
     for (const s of this.lights) {
       s.t += dt;
       const k = Math.max(0, 1 - s.t / Math.max(0.01, s.life));
@@ -286,11 +348,26 @@ export class Effects3D {
   private dir = new Vector3();
   private X = new Vector3(1, 0, 0);
 
-  /** Draw this frame's projectiles. Each is (from, to, progress 0..1, arc height, style). */
-  projectiles(list: Array<{ x0: number; y0: number; h0: number; x1: number; y1: number; h1: number; t: number; arc: number; style: string }>): void {
-    let na = 0, nb = 0, nt = 0, nbeam = 0, nray = 0;
-    const pos = (s: (typeof list)[0], t: number, out: Vector3) =>
-      out.set(s.x0 + (s.x1 - s.x0) * t, s.h0 + (s.h1 - s.h0) * t + Math.sin(t * Math.PI) * s.arc, s.y0 + (s.y1 - s.y0) * t);
+  /** Leave a spent arrow (or a heavy bolt) standing in the ground at (x, z), leaning back the way it came. */
+  stick(fromX: number, fromZ: number, x: number, ground: number, z: number, heavy: boolean): void {
+    const len = Math.hypot(x - fromX, z - fromZ) || 1;
+    this.dir.set((x - fromX) / len + rnd(-0.2, 0.2), -rnd(0.8, 1.3), (z - fromZ) / len + rnd(-0.2, 0.2)).normalize();
+    this.q.setFromUnitVectors(this.X, this.dir);
+    if (heavy) this.sc.set(1.9, 3, 3);
+    else this.sc.set(1, 1, 1);
+    this.v.set(x + rnd(-0.28, 0.28), ground - 0.03, z + rnd(-0.28, 0.28));
+    this.stuck.push({ m: new Matrix4().compose(this.v, this.q, this.sc), age: 0 });
+    if (this.stuck.length > STUCK_MAX) this.stuck.shift();
+  }
+
+  /** Draw this frame's projectiles. */
+  projectiles(list: Projectile[]): void {
+    let na = 0, nb = 0, nt = 0, nbeam = 0, nray = 0, nr = 0, ns = 0;
+    for (const a of this.stuck) this.arrows.setMatrixAt(na++, a.m);
+    const maxArrows = 400 + STUCK_MAX;
+    // A true parabola: what goes up comes down as steeply.
+    const pos = (s: Projectile, t: number, out: Vector3) =>
+      out.set(s.x0 + (s.x1 - s.x0) * t, s.h0 + (s.h1 - s.h0) * t + 4 * t * (1 - t) * s.arc, s.y0 + (s.y1 - s.y0) * t);
     const p0 = new Vector3();
     const p1 = new Vector3();
     for (const s of list) {
@@ -327,9 +404,9 @@ export class Effects3D {
       if (s.style === 'bolt') {
         // A spear-sized bolt.
         this.sc.set(1.9, 3.4, 3.4);
-        if (na < 400) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
+        if (na < maxArrows) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
       } else if (s.style === 'arrow') {
-        if (na < 400) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
+        if (na < maxArrows) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
       } else if (s.style === 'bullet' || s.style === 'flak') {
         if (nt < 400) this.tracers.setMatrixAt(nt++, this.m.compose(p0, this.q, this.sc));
       } else if (s.style === 'flame' || s.style === 'plasma') {
@@ -341,22 +418,36 @@ export class Effects3D {
           this.emit(kind, p1.x, p1.y, p1.z, 2, 0.8 + t * 1.6);
         }
       } else if (s.style !== 'heal') {
-        const k = s.style === 'stone' ? 1.3 : s.style === 'bomb' ? 1.1 : s.style === 'greatshot' ? 2.1 : s.style === 'firepot' ? 1.5 : s.style === 'rocket' ? 0.8 : 1;
-        this.sc.set(k * (s.style === 'rocket' ? 2.5 : 1), k, k);
-        if (nb < 200) this.balls.setMatrixAt(nb++, this.m.compose(p0, this.q, this.sc));
+        const big = s.arc > 1;
+        if (s.style === 'rocket') {
+          if (nr < 200) this.rockets.setMatrixAt(nr++, this.m.compose(p0, this.q, this.sc));
+        } else if (s.style === 'stone') {
+          // Boulders tumble as they fly.
+          const k = big ? 1.9 : 0.6;
+          this.q.setFromAxisAngle(this.dir.set(-this.dir.z, 0.3, this.dir.x).normalize(), -s.t * 9);
+          if (ns < 200) this.stones.setMatrixAt(ns++, this.m.compose(p0, this.q, this.sc.set(k, k, k)));
+        } else {
+          const k = s.style === 'bomb' ? 1.3 : s.style === 'greatshot' ? 2.1 : s.style === 'firepot' ? 1.5 : big ? 1.2 : 0.8;
+          // Shells and bombs are longer than they are wide; the great gun throws a round ball.
+          this.sc.set(k * (s.style === 'shell' || s.style === 'bomb' ? 2 : 1), k, k);
+          if (nb < 200) this.balls.setMatrixAt(nb++, this.m.compose(p0, this.q, this.sc));
+        }
         // Trails behind shells and rockets.
         if (s.style === 'greatshot' && Math.random() < 0.6) this.emit('smoke', p0.x, p0.y, p0.z, 1, 0.4);
+        if (s.style === 'shell' && Math.random() < 0.5) this.emit('steam', p0.x, p0.y, p0.z, 1, big ? 0.6 : 0.35);
         if (s.style === 'firepot') this.emit('fire', p0.x, p0.y, p0.z, 2, 0.9);
         if (s.style === 'rocket' && Math.random() < 0.8) this.emit('smoke', p0.x, p0.y, p0.z, 1, 0.35);
         if (s.style === 'rocket' && Math.random() < 0.8) this.emit('fire', p0.x, p0.y, p0.z, 1, 0.4);
       }
     }
     this.arrows.count = na;
+    this.rockets.count = nr;
+    this.stones.count = ns;
     this.balls.count = nb;
     this.tracers.count = nt;
     this.beams.count = nbeam;
     this.rays.count = nray;
-    for (const m of [this.arrows, this.balls, this.tracers, this.beams, this.rays]) m.instanceMatrix.needsUpdate = true;
+    for (const m of [this.arrows, this.rockets, this.stones, this.balls, this.tracers, this.beams, this.rays]) m.instanceMatrix.needsUpdate = true;
   }
 }
 

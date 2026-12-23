@@ -64,7 +64,7 @@ export const ORIGINALS: FactionDef[] = [
     patches: {
       melee: { speed: 1.6 },
       unique: { name: 'Cinder Berserker', maxHp: 60, speed: 1.65, attack: { damage: 9, range: 0.7, cooldown: 1.3 }, regen: 1, role: 'infantry' },
-      signature: { fires: 'firepot', attack: { damage: 15, range: 6, cooldown: 3.8 }, splash: [1.1], minRange: 1.5, vsBuildings: 1.6 },
+      signature: { fires: 'firepot', attack: { damage: 18, range: 6, cooldown: 3.8 }, splash: [1.1], minRange: 1.5, vsBuildings: 1.6 },
       hero: { name: 'Brannagh the Unburnt', maxHp: 320, attack: { damage: 20, range: 0.8, cooldown: 1.2 }, regen: 2.5, role: 'infantry' },
     },
     uniqueBlurb: 'Fast axe-swinging infantry that heals itself between fights.',

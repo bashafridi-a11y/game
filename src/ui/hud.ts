@@ -15,7 +15,7 @@ import { ERAS } from '../entities/eras';
 import { KINDS, SCAN, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
 import { YARD_BONUS } from '../engine/resources';
-import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseTech, type ResearchItem } from '../entities/upgrades';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, type RankDef, STATS, TECH_LEVELS, isResearch, linesAt, parseTech, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { diveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
@@ -694,15 +694,16 @@ export class Hud {
       const fill = el('div', 'hp-fill');
       fill.style.width = `${(hp / max) * 100}%`;
       bar.append(fill);
+      const rb = vet ? RANKS[vet.rank] : undefined;
       const bits = [`HP ${hp} / ${max}`];
       if (def.heal) bits.push(`Heals ${def.heal}/s`);
-      else if (def.attack) bits.push(`Attack ${damageFor(s, id).toFixed(1).replace(/\.0$/, '')}`, `Range ${rangeFor(s, id)}`);
+      else if (def.attack) bits.push(`Attack ${damageFor(s, id).toFixed(1).replace(/\.0$/, '')}${rb?.damage ? ` (+${Math.round(rb.damage * 100)}% rank)` : ''}`, `Range ${rangeFor(s, id)}`);
       const lvl = levelOf(s, id);
       if ((def.shots?.[lvl - 1] ?? 1) > 1) bits.push(`${def.shots![lvl - 1]} shots at once`);
       if (def.splash) bits.push(`Blast ${def.splash[lvl - 1]}`);
       if (def.minRange) bits.push(`Not closer than ${def.minRange}`);
       const arm = armourFor(s, id);
-      if (arm > 0) bits.push(`Armour ${Math.round(arm * 100)}%`);
+      if (arm > 0) bits.push(`Defence ${Math.round(arm * 100)}%`);
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
       if (def.sonar) bits.push(`Sonar ${sonarOf(s, id)}`);
@@ -712,11 +713,14 @@ export class Hud {
       this.status.append(head, sub, bar, el('div', 'status-stats', bits.join('   ·   ')));
       if (vet && s.c.owner[id] === this.player) {
         const next = RANKS[vet.rank + 1];
-        const rb = RANKS[vet.rank];
-        const perks = vet.rank ? `+${Math.round(rb.damage * 100)}% attack, +${Math.round(rb.hp * 100)}% HP, +${Math.round(rb.speed * 100)}% speed, ${Math.round(rb.armour * 100)}% armour${rb.regen ? ', regenerates' : ''}` : 'no rank bonus yet';
+        const now = RANKS[vet.rank];
+        const shoots = rangeFor(s, id) >= 2;
+        const gains = (r: RankDef) => `+${Math.round(r.damage * 100)}% attack, +${Math.round(r.armour * 100)}% defence, +${Math.round(r.hp * 100)}% HP`;
+        const perks = vet.rank ? `${gains(now)}, +${Math.round(now.speed * 100)}% speed${shoots ? ', better aim' : ''}${now.regen ? ', regenerates' : ''}` : 'no rank bonus yet';
         this.status.append(next
-          ? this.progress(`${RANKS[vet.rank].name} → ${next.name} (${perks})`, (vet.xp - rb.xp) / (next.xp - rb.xp))
+          ? this.progress(`${RANKS[vet.rank].name} → ${next.name} (${perks})`, (vet.xp - now.xp) / (next.xp - now.xp))
           : el('div', 'status-stats', `${RANKS[MAX_RANK].name}: ${perks}`));
+        if (next) this.status.append(el('div', 'status-coords', `${next.name} brings ${gains(next)}`));
         const st = moraleState(vet.morale, vet.rout > 0);
         const mWrap = this.progress(`Morale: ${st}${fearless(kind) ? ' (never routs)' : ''}${st === 'Wavering' ? ` · ${Math.round((1 - MORALE.waverDamage) * 100)}% less attack` : st === 'Routing' ? ' · fleeing, ignores orders' : ''}`, vet.morale / MORALE.max);
         mWrap.classList.add(`morale-${st.toLowerCase()}`);

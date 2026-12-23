@@ -17,6 +17,7 @@ import { victorySystem } from './victory';
 import { missionSystem } from './mission';
 import { reconSystem } from './recon';
 import { missileSystem } from './missiles';
+import { shotSystem } from './shots';
 import { sonarSystem } from '../engine/depth';
 
 /**
@@ -34,6 +35,7 @@ export const SYSTEMS: System[] = [
   (s) => economySystem(s),
   (s) => productionSystem(s),
   (s) => combatSystem(s),
+  (s) => shotSystem(s),
   (s) => missileSystem(s),
   (s) => strikeSystem(s),
   (s) => moraleSystem(s),

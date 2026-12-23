@@ -1,3 +1,4 @@
+import { LEAD } from '../entities/ballistics';
 import { STUDIES, STUDY_LEVELS, studiesAt, studyCost } from '../entities/studies';
 import { CARRY_CAP, YARD_BONUS, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
@@ -184,15 +185,16 @@ function factionBlocks(): Block[] {
 function ranksTable(): Block {
   return {
     table: {
-      head: ['Rank', 'Experience', 'Attack', 'HP', 'Armour', 'Speed', 'Attack rate', 'Other'],
+      head: ['Rank', 'Experience', 'Attack', 'HP', 'Defence', 'Speed', 'Attack rate', 'Aim', 'Other'],
       rows: RANKS.map((r, i) => [
         r.name,
         i ? `${r.xp} kills` : '-',
         `+${pct(r.damage)}`,
         `+${pct(r.hp)}`,
-        pct(r.armour),
+        `+${pct(r.armour)}`,
         `+${pct(r.speed)}`,
         `+${pct(r.rate)}`,
+        pct(LEAD[i]),
         [i >= ABILITY_RANK ? 'battle move' : '', r.regen ? `regenerates ${pct(r.regen)} HP/s` : ''].filter(Boolean).join(', ') || '-',
       ]),
     },
@@ -486,6 +488,16 @@ export function manualPages(): Page[] {
         { h: 'Promotions' },
         { p: 'Fighting units earn experience by dealing damage, killing, surviving hits and (healers) healing. One kill of an equal enemy is worth about 1.5 experience. Ranked units wear gold chevrons; a star marks the top rank.' },
         ranksTable(),
+        { p: 'Defence is the share of every hit a unit shrugs off. Aim is how well siege engines, big guns and bombers lead a target on the move.' },
+        { h: 'How shots fly' },
+        {
+          list: [
+            'Every shot takes time to arrive and does its damage where it lands, even if the shooter has fallen by then.',
+            'Arrows, bullets and tank shells follow their target. If it dies first, they strike an enemy standing right beside it.',
+            'Stones, fire pots, great shot and bombs come down where they were aimed. Keep moving to dodge them; promoted crews are much harder to dodge.',
+            'Towers aim better with each level of Ballistics from the academy.',
+          ],
+        },
         { h: 'Battle moves' },
         { p: `At ${RANKS[ABILITY_RANK].name} rank a unit learns a move for its class and uses it on its own. ${RANKS[RANKS.length - 1].name} units recharge it faster. The badge flares when a move fires.` },
         movesTable(),

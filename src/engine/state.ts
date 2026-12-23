@@ -1,3 +1,4 @@
+import type { ShotStyle } from '../entities/ballistics';
 import { studyAdd } from '../entities/studies';
 import type { EntityKind, ProductionItem } from '../entities/types';
 import { KINDS, SCAN, isUnitItem, kindDef } from '../entities/types';
@@ -142,14 +143,10 @@ export interface Combat {
   passive: boolean;
   /** Target was ordered by the player (chase further, never auto-switch). */
   forced: boolean;
-  /** Tick of the last attack and where it landed (for projectile visuals). */
+  /** Tick of the last attack and where it was aimed (for facing and sounds). */
   lastShot: number;
   shotX: number;
   shotY: number;
-  /** Where the last volley's other shots landed (castles, level III towers): flat [x, y, ...]. */
-  extra?: number[];
-  /** The last shot went at something flying this high (tiles; absent = on the ground). */
-  shotAlt?: number;
   /** Ticks until the chase path is refreshed. */
   repath: number;
 }
@@ -296,6 +293,37 @@ export interface Dive {
   seen: number[];
 }
 
+/** An arrow, bullet, stone, shell or bomb in flight (systems/shots.ts). */
+export interface Shot {
+  player: number;
+  /** Who fired it, and that shooter's kind and era then (it may be gone when this lands). */
+  from: EntityId;
+  kind: EntityKind;
+  era: number;
+  style: ShotStyle;
+  target: EntityId;
+  /** Where it left, and where it comes down. */
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  /** Height above the ground it was aimed at (0 = on the ground). */
+  alt: number;
+  /** Ticks it was fired and lands. */
+  start: number;
+  impact: number;
+  /** Damage before counters, cover and armour (0 = only to be seen), and blast radius in tiles. */
+  power: number;
+  blast: number;
+  /** Comes down at (x, y) whatever the target does. */
+  lob: boolean;
+  /** From a dug-in machine gun. */
+  gun: boolean;
+  /** Spare shots of a volley are seen to land this far beside the target. */
+  ox: number;
+  oy: number;
+}
+
 /** A missile or torpedo on its way (systems/missiles.ts). */
 export interface Missile {
   player: number;
@@ -345,6 +373,8 @@ export interface GameState {
   blasts: Strike[];
   /** Satellite scans under way. */
   scans: Scan[];
+  /** Arrows, bullets, stones, shells and bombs in flight. */
+  shots: Shot[];
   /** Missiles and torpedoes in flight. */
   missiles: Missile[];
   messages: Message[];
@@ -533,6 +563,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     strikes: [],
     blasts: [],
     scans: [],
+    shots: [],
     missiles: [],
     messages: [],
   };
