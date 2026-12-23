@@ -165,7 +165,7 @@ export const KINDS: Record<EntityKind, KindDef> = {
   tank: { name: 'Tank', size: 1, maxHp: 120, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 1.3, cost: { wood: 100, gold: 150, stone: 50 }, buildTime: 30, attack: { damage: 16, range: 4, cooldown: 2.5 }, vsBuildings: 1.5, minEra: 5, role: 'vehicle' },
   // Ships sail on open water only (see isSailable in engine/map.ts).
   fisher: { name: 'Fishing Boat', size: 1, maxHp: 40, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.7, cost: { wood: 60 }, buildTime: 14, naval: true, role: 'civilian' },
-  warship: { name: 'Warship', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 8, speed: 1.9, cost: { wood: 140, gold: 40 }, buildTime: 26, attack: { damage: 7, range: 5, cooldown: 2 }, antiAir: true, naval: true, sonar: 4, depth: 1, minEra: 1, role: 'naval' },
+  warship: { name: 'Warship', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 8, speed: 1.9, cost: { wood: 140, gold: 40 }, buildTime: 26, attack: { damage: 7, range: 5, cooldown: 2 }, antiAir: true, naval: true, sonar: 3, depth: 0.5, minEra: 1, role: 'naval' },
   siegeship: { name: 'Siege Ship', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.3, cost: { wood: 180, gold: 90 }, buildTime: 34, attack: { damage: 18, range: 7, cooldown: 4.5 }, vsBuildings: 3, naval: true, minEra: 2, role: 'siege' },
   transport: { name: 'Transport', size: 1, maxHp: 140, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2, cost: { wood: 120 }, buildTime: 22, garrison: 8, naval: true, minEra: 1, role: 'naval' },
   // The modern fleet. Submarines slip past anyone without sonar; destroyers hunt them; a carrier is an airfield at sea, helpless
