@@ -2,6 +2,7 @@ import { Terrain, idx, inBounds } from './map';
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
 import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
 import { decreeMul } from '../entities/decrees';
+import { studyMul } from '../entities/studies';
 import { DEFENCE_LEVELS } from '../entities/defences';
 import type { EntityId, GameState, Player } from './state';
 
@@ -45,15 +46,16 @@ export function maxHpFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
   if (!pl) return KINDS[kind].maxHp;
-  if (KINDS[kind].isBuilding) return Math.round(maxHpOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].hp * decreeMul(pl.decrees, 'hp', 'building'));
+  if (KINDS[kind].isBuilding) return Math.round(maxHpOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].hp * decreeMul(pl.decrees, 'hp', 'building') * studyMul(pl, 'masonry'));
   const base = maxHpOf(kind, unitEra(pl, kind), pl.faction);
-  return Math.round(base * decreeMul(pl.decrees, 'hp', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'vitality')) * (1 + RANKS[rankOf(s, id)].hp));
+  const hardy = kind === 'worker' ? studyMul(pl, 'hardiness') : 1;
+  return Math.round(base * hardy * decreeMul(pl.decrees, 'hp', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'vitality')) * (1 + RANKS[rankOf(s, id)].hp));
 }
 
 export function damageFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
-  if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].damage * decreeMul(pl.decrees, 'attack', 'building');
+  if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].damage * decreeMul(pl.decrees, 'attack', 'building') * studyMul(pl, 'ballistics');
   const shaken = (s.c.vet[id]?.morale ?? 100) < MORALE.waver ? MORALE.waverDamage : 1;
   return damageOf(kind, unitEra(pl, kind), pl.faction) * decreeMul(pl.decrees, 'attack', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
 }
@@ -102,7 +104,8 @@ export function speedFor(s: GameState, id: EntityId): number {
   // Wading through a ford slows ground units.
   const p = s.c.position[id];
   const wading = !KINDS[s.c.kind[id]].flying && !KINDS[s.c.kind[id]].naval && inBounds(s.map, Math.floor(p.x), Math.floor(p.y)) && s.map.terrain[idx(s.map, Math.floor(p.x), Math.floor(p.y))] === Terrain.Ford;
-  return base * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1) * (wading ? FORD_SPEED : 1);
+  const paths = s.c.kind[id] === 'worker' ? studyMul(owner(s, id), 'pace') : 1;
+  return base * paths * (1 + RANKS[rankOf(s, id)].speed) * (moveActive(s, id, 'overdrive') ? 1.5 : 1) * (wading ? FORD_SPEED : 1);
 }
 
 /** Ticks between attacks (rank and rapid fire). */

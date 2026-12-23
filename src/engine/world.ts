@@ -2,7 +2,7 @@ import { KINDS, type EntityKind } from '../entities/types';
 import { RESOURCE_NAME } from './resources';
 import { ResourceKind, SEA_MIN, buildableTerrain, idx, inBounds, isPassable, isSailable } from './map';
 import { onFrontier } from './frontier';
-import type { EntityId, GameState, Resources } from './state';
+import type { EntityId, GameState, ResourceName, Resources } from './state';
 
 /** Read-only world queries shared by systems, AI and UI. */
 
@@ -64,12 +64,18 @@ export function onCoast(s: GameState, x: number, y: number, size: number): boole
   return n >= 2;
 }
 
-/** Nearest completed drop site owned by `player` (with `kind`, only that kind: fishing boats unload at docks). */
-export function nearestDropSite(s: GameState, player: number, x: number, y: number, kind?: EntityKind): EntityId | null {
+/** Does a kind of building take in this resource? (Lumber yards take wood, quarries stone and gold, the rest everything.) */
+export function takes(kind: EntityKind, res: ResourceName | null | undefined): boolean {
+  const d = KINDS[kind];
+  return !!d.dropSite && (!d.accepts || !res || d.accepts.includes(res));
+}
+
+/** Nearest completed drop site owned by `player` that takes `res` (with `kind`, only that kind: fishing boats unload at docks). */
+export function nearestDropSite(s: GameState, player: number, x: number, y: number, res: ResourceName | null, kind?: EntityKind): EntityId | null {
   let best: EntityId | null = null;
   let bestD = Infinity;
   for (const id of s.entities) {
-    if (s.c.owner[id] !== player || !KINDS[s.c.kind[id]].dropSite || s.c.construction[id] !== undefined) continue;
+    if (s.c.owner[id] !== player || !takes(s.c.kind[id], res) || s.c.construction[id] !== undefined) continue;
     if (kind && s.c.kind[id] !== kind) continue;
     const d = distToEntity(s, x, y, id);
     if (d < bestD) {

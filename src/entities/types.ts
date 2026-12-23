@@ -1,4 +1,4 @@
-import type { Resources } from '../engine/state';
+import type { ResourceName, Resources } from '../engine/state';
 import type { ResearchItem } from './upgrades';
 
 /**
@@ -7,7 +7,7 @@ import type { ResearchItem } from './upgrades';
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
 export type EntityKind =
-  | 'capital' | 'house' | 'storehouse' | 'barracks' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
+  | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero'
   | 'fisher' | 'warship' | 'siegeship' | 'transport';
 /** What a building can queue: units, era advancement, strikes, raising a tower or castle a level (`fortify`), and research (see upgrades.ts). */
@@ -43,10 +43,12 @@ export interface KindDef {
   cost: Partial<Resources>;
   /** Seconds to train (units) or to construct with one worker (buildings). */
   buildTime: number;
-  /** What this building can produce. */
+  /** What this building can produce (an empty list: only research, see STUDIES in studies.ts). */
   trains?: ProductionItem[];
   /** Workers can drop resources here. */
   dropSite?: boolean;
+  /** A drop site only for these resources (default: everything). */
+  accepts?: ResourceName[];
   attack?: AttackDef;
   /** Workers can construct it. */
   buildable?: boolean;
@@ -103,9 +105,15 @@ export const COUNTERS: Partial<Record<UnitRole, Partial<Record<UnitRole, number>
 
 export const KINDS: Record<EntityKind, KindDef> = {
   capital: { name: 'Capital', size: 3, maxHp: 2400, isBuilding: true, popCap: 5, pop: 0, sight: 8, speed: 0, cost: { wood: 300, stone: 100 }, buildTime: 120, trains: ['worker', 'healer', 'hero', 'advance'], dropSite: true, attack: { damage: 4, range: 6, cooldown: 2 }, antiAir: true, garrison: 10 },
-  house: { name: 'House', size: 2, maxHp: 550, isBuilding: true, popCap: 5, pop: 0, sight: 3, speed: 0, cost: { wood: 30 }, buildTime: 15, buildable: true },
-  storehouse: { name: 'Storehouse', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 100 }, buildTime: 25, dropSite: true, buildable: true },
-  barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged', 'cavalry', 'unique', 'siege'], buildable: true },
+  house: { name: 'House', size: 2, maxHp: 550, isBuilding: true, popCap: 5, pop: 0, sight: 3, speed: 0, cost: { wood: 30 }, buildTime: 15, trains: [], buildable: true },
+  storehouse: { name: 'Storehouse', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 100 }, buildTime: 25, trains: [], dropSite: true, buildable: true },
+  // Work yards: cheap drop sites for one trade; loads brought here are worth YARD_BONUS more (engine/resources.ts).
+  lumberyard: { name: 'Lumber Yard', size: 2, maxHp: 700, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 60 }, buildTime: 20, trains: [], dropSite: true, accepts: ['wood'], buildable: true },
+  quarry: { name: 'Quarry', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 60 }, buildTime: 20, trains: [], dropSite: true, accepts: ['stone', 'gold'], buildable: true },
+  barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged', 'unique'], buildable: true },
+  stable: { name: 'Stables', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 140 }, buildTime: 32, trains: ['cavalry'], buildable: true, minEra: 1 },
+  workshop: { name: 'Siege Workshop', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 160, stone: 40 }, buildTime: 35, trains: ['siege'], buildable: true, minEra: 2 },
+  academy: { name: 'Academy', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 180, stone: 60 }, buildTime: 40, trains: [], buildable: true, minEra: 1 },
   factory: { name: 'Factory', size: 3, maxHp: 1600, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 250, stone: 150 }, buildTime: 45, trains: ['tank'], buildable: true, minEra: 5 },
   airfield: { name: 'Airfield', size: 3, maxHp: 1400, isBuilding: true, popCap: 0, pop: 0, sight: 6, speed: 0, cost: { wood: 250, gold: 150, stone: 100 }, buildTime: 50, trains: ['aircraft'], buildable: true, minEra: 6 },
   silo: { name: 'Strike Silo', size: 2, maxHp: 2000, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 300, gold: 500, stone: 400 }, buildTime: 60, trains: ['strike'], buildable: true, minEra: 7 },

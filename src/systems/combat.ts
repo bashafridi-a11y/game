@@ -1,3 +1,4 @@
+import { studyMul } from '../entities/studies';
 import { SIM_DT, alive, defOf, garrisonOf, removeEntity, say, type EntityId, type GameState } from '../engine/state';
 import { isPassable, isSailable, levelAt } from '../engine/map';
 import { distToEntity, distToRect, canReach, moveKey, within } from '../engine/world';
@@ -348,7 +349,7 @@ export function combatSystem(s: GameState): void {
     }
     if (!cb) continue;
     if (def.heal) {
-      healer(s, id, def.heal, def.attack!.range, def.sight);
+      healer(s, id, def.heal * studyMul(s.players[s.c.owner[id]], 'medicine'), def.attack!.range, def.sight);
       continue;
     }
     const reach = rangeFor(s, id);

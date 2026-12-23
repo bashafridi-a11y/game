@@ -173,7 +173,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
         for (const id of workers) orderBuild(s, id, cmd.target);
       } else if (KINDS[s.c.kind[cmd.target]].dropSite) {
         // Fishing boats unload only at docks.
-        for (const id of workers) if (s.c.kind[id] !== 'fisher' || s.c.kind[cmd.target] === 'dock') orderDropOff(s, id);
+        for (const id of workers) if (takes(s.c.kind[cmd.target], s.c.worker[id].carryKind) && (s.c.kind[id] !== 'fisher' || s.c.kind[cmd.target] === 'dock')) orderDropOff(s, id);
       }
       break;
     }

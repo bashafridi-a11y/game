@@ -1,3 +1,4 @@
+import { studyAdd } from '../entities/studies';
 import type { EntityKind, ProductionItem } from '../entities/types';
 import { KINDS, isUnitItem, kindDef } from '../entities/types';
 import { earnsXp } from '../entities/upgrades';
@@ -389,7 +390,7 @@ export function populationOf(s: GameState, player: number): { current: number; m
     if (s.c.owner[id] !== player) continue;
     const def = KINDS[s.c.kind[id]];
     current += def.pop;
-    if (s.c.construction[id] === undefined) max += def.popCap;
+    if (s.c.construction[id] === undefined) max += def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[player], 'homes') : 0);
   }
   return { current, max: Math.min(max, 200) };
 }

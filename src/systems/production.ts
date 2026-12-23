@@ -4,9 +4,10 @@ import { canAfford, pay, refund } from '../engine/world';
 import { ERAS, eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { decreeSpeed } from '../entities/decrees';
-import { ADVANCE_TIME, KINDS, STRIKE, isUnitItem, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { ADVANCE_TIME, KINDS, STRIKE, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, defenceTime } from '../entities/defences';
+import { STUDY_LEVELS, isStudy, studyCost, studyLevel, studyMul, studyOf } from '../entities/studies';
 import { keepHealthRatio, levelOf, techLevel, unitEra } from '../engine/stats';
 import type { Player } from '../engine/state';
 import { groupMove, passableFn, sailableFn } from './movement';
@@ -33,11 +34,16 @@ export function itemCost(s: GameState, building: EntityId, item: ProductionItem)
 
 /** Next level a research item would reach for a player (refits: the target era). */
 export function researchLevel(pl: Player, item: ResearchItem): number {
+  if (isStudy(item)) return studyLevel(pl, studyOf(item).id) + 1;
   const r = parseResearch(item);
   return r.refit ? pl.era : techLevel(pl, r.line.id, r.stat!) + 1;
 }
 
 export function researchCost(pl: Player, item: ResearchItem): Partial<Resources> | null {
+  if (isStudy(item)) {
+    const n = researchLevel(pl, item);
+    return n > STUDY_LEVELS ? null : studyCost(studyOf(item), n);
+  }
   const r = parseResearch(item);
   if (r.refit) return refitCost(r.line, pl.era);
   const lvl = researchLevel(pl, item);
@@ -47,9 +53,15 @@ export function researchCost(pl: Player, item: ResearchItem): Partial<Resources>
 /** Why a research item can't be started by this player right now (ignoring cost and building), or null. */
 export function researchBlock(s: GameState, player: number, item: ResearchItem): string | null {
   const pl = s.players[player];
-  const r = parseResearch(item);
   const queued = s.entities.some((id) => s.c.owner[id] === player && !!s.c.production[id]?.queue.includes(item));
   if (queued) return 'Already researching';
+  if (isStudy(item)) {
+    const n = researchLevel(pl, item);
+    if (n > STUDY_LEVELS) return 'Fully upgraded';
+    const need = studyOf(item).eras[n - 1];
+    return pl.era < need ? `Requires ${ERAS[need].name}` : null;
+  }
+  const r = parseResearch(item);
   if (r.refit) {
     if (pl.era < r.line.minEra) return `Requires ${ERAS[r.line.minEra].name}`;
     if (unitEra(pl, r.line.kinds[0]) >= pl.era) return 'Line is up to date';
@@ -76,8 +88,8 @@ export function frontTime(s: GameState, building: EntityId): number {
   const pl = s.players[s.c.owner[building]];
   const item = s.c.production[building].queue[0];
   if (item === 'fortify') return itemTime(item, pl.faction, levelOf(s, building) + 1, s.c.kind[building]);
-  const unit = isUnitItem(item);
-  return itemTime(item, pl.faction, isResearch(item) ? researchLevel(pl, item) : 1) / (unit ? decreeSpeed(pl.decrees, 'train') : 1);
+  const speed = isUnitItem(item) ? decreeSpeed(pl.decrees, 'train') * studyMul(pl, 'drill') : isResearch(item) ? studyMul(pl, 'scholarship') : item === 'strike' ? studyMul(pl, 'charging') : 1;
+  return itemTime(item, pl.faction, isResearch(item) ? researchLevel(pl, item) : 1) / speed;
 }
 
 /** Why an item can't be queued right now, or null if it can. */
@@ -85,7 +97,7 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
   const pr = s.c.production[building];
   if (!pr || s.c.construction[building] !== undefined) return 'Not ready';
   const research = isResearch(item);
-  if (research ? !researchAt(s.c.kind[building]).includes(item) : !KINDS[s.c.kind[building]].trains?.includes(item)) return 'Not trained here';
+  if (research ? !researchAt(s.c.kind[building]).includes(item) : !kindDef(s.c.kind[building], s.players[s.c.owner[building]].faction).trains?.includes(item)) return 'Not trained here';
   if (pr.queue.length >= MAX_QUEUE) return 'Queue full';
   const player = s.players[s.c.owner[building]];
   if (research) {
@@ -144,9 +156,16 @@ function advanceEra(s: GameState, player: number): void {
   }
 }
 
-/** Apply a finished research item to every unit of its line, keeping health ratios. */
+/** Apply a finished research item (to every unit of its line, or for a study to everything owned), keeping health ratios. */
 export function completeResearch(s: GameState, player: number, item: ResearchItem): void {
   const pl = s.players[player];
+  if (isStudy(item)) {
+    const d = studyOf(item);
+    const lvl = Math.min(STUDY_LEVELS, studyLevel(pl, d.id) + 1);
+    keepHealthRatio(s, s.entities.filter((id) => s.c.owner[id] === player), () => (pl.tech[item] = lvl));
+    say(s, -1, player, `${d.names[lvl - 1]} learned: ${d.describe(lvl * d.perLevel)}.`);
+    return;
+  }
   const r = parseResearch(item);
   const units = s.entities.filter((id) => s.c.owner[id] === player && r.line.kinds.includes(s.c.kind[id]));
   keepHealthRatio(s, units, () => {
