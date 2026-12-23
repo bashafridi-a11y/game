@@ -212,7 +212,7 @@ export class SfxDirector {
       this.nextEngine.delete(id);
       if (!e.visible || becameField(s, e.kind, e.x, e.y)) continue;
       if (e.building) this.out.emit('collapse', e.x, e.y);
-      else if (e.machine) this.out.emit(e.kind === 'siege' ? 'collapse' : 'expl_large', e.x, e.y);
+      else if (e.machine) this.out.emit(e.kind === 'siege' ? 'collapse' : e.kind === 'drone' ? 'expl_small' : 'expl_large', e.x, e.y);
       else this.out.emit('cry', e.x, e.y);
     }
 

@@ -3,7 +3,7 @@ import { KINDS, type EntityKind } from '../src/entities/types';
 import { HOUSES, drawTown } from '../src/render3d/town3d';
 import { TownKit, isSurface } from '../src/render3d/townKit';
 
-const TOWN: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'factory', 'airfield', 'silo', 'dock'];
+const TOWN: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'factory', 'airfield', 'silo', 'dock', 'satstation'];
 
 describe('town buildings', () => {
   for (const kind of TOWN) {

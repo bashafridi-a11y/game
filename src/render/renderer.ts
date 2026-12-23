@@ -2,6 +2,7 @@ import { drawFrontier } from './frontier';
 import { drawHoverTile } from './hover';
 import { drawLoadMark, type ResourceGlyph } from './glyphs';
 import { drawAttackLines, type AttackLines } from './attackLines';
+import { drawScans, type ScanMark } from './scans';
 import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
@@ -134,6 +135,7 @@ export class Renderer {
       box: { x0: number; y0: number; x1: number; y1: number } | null;
       marker: { x: number; y: number; age: number } | null;
       rally?: RallyFlag[];
+      scans?: ScanMark[];
       attacks?: { lines: AttackLines[]; age: number };
       ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
     },
@@ -395,6 +397,7 @@ export class Renderer {
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time);
     if (overlay.attacks?.lines.length) drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time);
+    if (overlay.scans?.length) drawScans(b, overlay.scans, left, top, cam.zoom, this.time);
 
     // Strikes: pulsing target ring while incoming, then an expanding fireball and shock ring.
     const R = STRIKE.radius;

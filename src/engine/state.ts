@@ -1,6 +1,6 @@
 import { studyAdd } from '../entities/studies';
 import type { EntityKind, ProductionItem } from '../entities/types';
-import { KINDS, isUnitItem, kindDef } from '../entities/types';
+import { KINDS, SCAN, isUnitItem, kindDef } from '../entities/types';
 import { earnsXp } from '../entities/upgrades';
 import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
@@ -126,7 +126,7 @@ export interface Production {
   queue: ProductionItem[];
   /** Seconds spent on queue[0]. */
   progress: number;
-  /** Charged strikes waiting to be launched (silos). */
+  /** Charged strikes (silos) or satellite scans (satellite stations) waiting to be used. */
   ready: number;
   rallyX: number;
   rallyY: number;
@@ -255,6 +255,16 @@ export interface Components {
   recall: Record<EntityId, WorkerJob>;
   /** Aeroplane -> its heading and the point it circles (see systems/flight.ts). */
   flight: Record<EntityId, Flight>;
+  /** Recon drone patrolling by itself -> the spot it is flying to (see systems/recon.ts). */
+  survey: Record<EntityId, Position>;
+}
+
+/** A satellite looking down on a spot until `until`. */
+export interface Scan {
+  player: number;
+  x: number;
+  y: number;
+  until: number;
 }
 
 export interface GameState {
@@ -274,6 +284,8 @@ export interface GameState {
   strikes: Strike[];
   /** Impacts in the last few seconds, for effects. */
   blasts: Strike[];
+  /** Satellite scans under way. */
+  scans: Scan[];
   messages: Message[];
   /** Waystones and caches (skirmishes only). */
   frontier?: Frontier;
@@ -451,12 +463,13 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {}, flight: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {}, flight: {}, survey: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
     strikes: [],
     blasts: [],
+    scans: [],
     messages: [],
   };
   s.players.forEach((p) => {
@@ -518,6 +531,17 @@ export function deserialize(json: string): GameState {
   });
 }
 
+/** How far an entity sees, in tiles from its edge: better optics help drones and their station. */
+export function sightOf(s: GameState, id: EntityId): number {
+  const kind = s.c.kind[id];
+  return defOf(s, id).sight + (kind === 'drone' || kind === 'satstation' ? studyAdd(s.players[s.c.owner[id]], 'optics') : 0);
+}
+
+/** Radius a player's satellite scans uncover, in tiles. */
+export function scanRadius(s: GameState, player: number): number {
+  return SCAN.radius + studyAdd(s.players[player], 'widebeam');
+}
+
 /** Mark what each player can currently see (used at start; fogSystem keeps it updated). */
 export function revealAll(s: GameState): void {
   const m = s.map;
@@ -539,8 +563,9 @@ export function revealAll(s: GameState): void {
     const p = s.c.position[id];
     const cx = p.x + (def.isBuilding ? def.size / 2 : 0);
     const cy = p.y + (def.isBuilding ? def.size / 2 : 0);
-    light(f, cx, cy, def.sight + (def.isBuilding ? def.size / 2 : 0));
+    light(f, cx, cy, sightOf(s, id) + (def.isBuilding ? def.size / 2 : 0));
   }
   // A held waystone keeps watch over its surroundings.
   for (const w of s.frontier?.stones ?? []) if (s.fog[w.owner]) light(s.fog[w.owner], w.x, w.y, WAYSTONE_SIGHT);
+  for (const k of s.scans) if (s.fog[k.player]) light(s.fog[k.player], k.x, k.y, scanRadius(s, k.player));
 }

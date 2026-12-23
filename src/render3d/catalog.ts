@@ -66,6 +66,7 @@ export function buildingSpec(kind: EntityKind, era: number, team: Team, variant:
     case 'factory': return { model: 'space/basemodule_garage', fill: 0.95, flag: true, props: [['space/containers_A', -0.42, 0.42, 0.45]] };
     case 'airfield': return { model: 'space/landingpad_large', fill: 0.95, flag: true };
     case 'silo': return { model: 'space/drill_structure', fill: 0.9, flag: true };
+    case 'satstation': return { model: 'space/basemodule_B', fill: 0.9, flag: true };
     case 'dock': return { model: era >= 7 ? 'space/cargodepot_B' : 'space/cargodepot_A', fill: 0.7, flag: true, props: [['space/containers_A', -0.4, 0.4, 0.4]] };
     default: return { model: 'space/structure_low', fill: 0.9 };
   }
@@ -194,6 +195,8 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
       return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'real/bomber', 2.2) : flyer(kind, 'real/stealth', 2.3);
     case 'flaktrack':
       return { ride: era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', rideLen: era <= 5 ? 1.3 : 1.35, rideYaw: FACE_Z, team: true };
+    case 'drone':
+      return flyer(kind, era >= 7 ? 'proc/drone-disc' : 'proc/drone', 0.92);
     // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
     // procedural hulls (navy3d.ts) for the raft, skiff, trawler, galley, destroyer and cruiser.
     case 'fisher':
@@ -231,7 +234,7 @@ function ship(model: string, len: number): UnitSpec {
 /** Every model the game may show, for preloading. */
 export function allModels(): string[] {
   const out = new Set<string>(['hex/scaffolding', 'hex/destroyed', 'hex/flag_blue', 'hex/flag_red']);
-  const kinds: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo', 'dock'];
+  const kinds: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo', 'dock', 'satstation'];
   for (let era = 0; era < 8; era++) {
     for (const team of ['blue', 'red'] as Team[]) {
       for (const k of kinds) {
@@ -242,7 +245,7 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {

@@ -58,6 +58,7 @@ import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
+import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
 import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
@@ -70,6 +71,7 @@ import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
 import { allModels, teamOf } from './catalog';
 import { makePier, registerNavy } from './navy3d';
 import { registerAir } from './air3d';
+import { registerRecon } from './recon3d';
 import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
@@ -88,6 +90,7 @@ type OverlayState = {
   box: { x0: number; y0: number; x1: number; y1: number } | null;
   marker: { x: number; y: number; age: number } | null;
   rally?: RallyFlag[];
+  scans?: ScanMark[];
   attacks?: { lines: AttackLines[]; age: number };
   ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; line?: Array<[number, number, boolean]> } | null;
 };
@@ -389,6 +392,7 @@ export class Renderer3D {
     this.scene.add(this.fx3.root);
     registerNavy(this.assets);
     registerAir(this.assets);
+    registerRecon(this.assets);
     void this.assets.load(allModels());
   }
 
@@ -703,6 +707,8 @@ export class Renderer3D {
           const turn = want - e.mb.turret.rotation.y;
           e.mb.turret.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dtMs / 70);
         }
+        // The big dish follows its satellite across the sky.
+        if (e.mb?.dish && cons === undefined) e.mb.dish.rotation.y = Math.sin(t * 0.22 + id) * 0.55;
         if (e.mb?.flame !== undefined && cons === undefined && Math.random() < dt * 14) this.fx3.emit(era >= 7 ? 'plasma' : 'fire', cx, by + e.mb.flame, cz, 1, 1.4);
         const top = e.height * k + by;
         if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') {
@@ -1193,6 +1199,7 @@ export class Renderer3D {
 
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
+    if (overlay.scans?.length) drawScans(b, overlay.scans, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
 
     const R = STRIKE.radius;
     for (const k of s.strikes) {

@@ -355,6 +355,11 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   root.traverse((o) => {
     if (/^spin-[xyz]$/.test(o.name)) spinners.push([o, o.name[5] as 'x' | 'y' | 'z', hover ? 26 : 1.6]);
   });
+  // Drone propellers.
+  const rotors: Object3D[] = [];
+  body.traverse((o) => {
+    if (o.name === 'rotor') rotors.push(o);
+  });
   const mounted = !gait && /rider-|horse/.test(spec.ride);
   let dead = false;
   // Random phase so crowds do not move in lockstep.
@@ -378,6 +383,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       if (!dead) {
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
         for (const [o, axis, rate] of spinners) o.rotation[axis] += rate * s;
+        for (const r of rotors) r.rotation.y += s * 34;
         if (hover) body.position.set(0, Math.sin(performance.now() / 450 + offset * 3) * 0.04, 0);
       }
       if (first && rideMixer) {
@@ -425,6 +431,8 @@ export interface ModelBuilding {
   /** Fortifications only: see FortModel. */
   muzzle?: number;
   turret?: Object3D;
+  /** A big dish that turns on its pedestal (satellite station). */
+  dish?: Object3D;
   flame?: number;
   /** Where chimneys and hearths smoke, in building space. */
   smoke?: Vector3[];

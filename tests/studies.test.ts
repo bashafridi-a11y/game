@@ -73,7 +73,7 @@ describe('specialised buildings', () => {
   });
 
   it('every building that does a job can research or be raised', () => {
-    for (const k of ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'academy', 'factory', 'airfield', 'silo', 'dock'] as EntityKind[]) {
+    for (const k of ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'academy', 'factory', 'airfield', 'silo', 'dock', 'satstation'] as EntityKind[]) {
       expect(researchAt(k).length, k).toBeGreaterThan(0);
       expect(KINDS[k].trains, k).toBeDefined();
     }

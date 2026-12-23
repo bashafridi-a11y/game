@@ -154,6 +154,19 @@ describe('who can hit what', () => {
     run(s, 8);
     expect(s.c.combat[truck].target).toBe(plane);
   });
+
+  it('fighters bring down recon drones, but turn on armed aircraft first', () => {
+    const s = field();
+    const drone = spawn(s, 'drone', 1, 33, 30);
+    const f = spawn(s, 'fighter', 0, 30, 30);
+    run(s, 200);
+    expect(s.c.kind[drone]).toBeUndefined();
+    spawn(s, 'drone', 1, s.c.position[f].x + 1, s.c.position[f].y);
+    const armed = spawn(s, 'aircraft', 1, s.c.position[f].x + 3, s.c.position[f].y);
+    s.c.combat[f].target = 0;
+    run(s, 10);
+    expect(s.c.combat[f].target).toBe(armed);
+  });
 });
 
 describe('air research', () => {

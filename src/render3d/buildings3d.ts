@@ -255,6 +255,18 @@ function silo(team: string): G[] {
   return out;
 }
 
+/** A dish on its pedestal beside a control hut. */
+function satstation(team: string): G[] {
+  return [
+    part(box(2.8, 0.05, 2.8), '#9a9a94', { p: [0, 0.025, 0] }),
+    part(cyl(0.16, 0.36, 0.7, 10), '#7c838a', { p: [-0.35, 0.4, -0.35] }),
+    part(cone(0.95, 0.4, 20), '#e8e8e2', { p: [-0.2, 1.05, -0.2], r: [Math.PI + 0.6, 0, -0.6] }),
+    part(box(1.0, 0.5, 0.7), '#d8d4c8', { p: [0.75, 0.3, 0.75] }),
+    part(box(1.02, 0.08, 0.72), team, { p: [0.75, 0.5, 0.75] }),
+    ...flag(team, 1.25, -1.1, 0.9, 0.25),
+  ];
+}
+
 const cache = new Map<string, G>();
 
 export function buildingGeometry(kind: EntityKind, style: number, team: string): G {
@@ -270,6 +282,7 @@ export function buildingGeometry(kind: EntityKind, style: number, team: string):
     case 'farm': parts = farm(team); break;
     case 'factory': parts = factory(team); break;
     case 'airfield': parts = airfield(team); break;
+    case 'satstation': parts = satstation(team); break;
     case 'lumberyard': case 'quarry': parts = storehouse(style, team); break;
     case 'stable': case 'workshop': case 'academy': parts = barracks(style, team); break;
     default: parts = silo(team);

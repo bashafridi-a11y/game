@@ -40,6 +40,23 @@ function wheat(g: G, x: number, y: number): void {
     }
 }
 
+/** A satellite: gold-foil body between two solar wings, centred on (x, y). */
+function satellite(g: G, x: number, y: number, k: number): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.42);
+  g.scale(k, k);
+  const wing: Ramp = ['#8fb4e4', '#4a74b4', '#24406e'];
+  stroke(g, 'M-9 0L9 0', 0.9, '#5a636b');
+  for (const s of [-1, 1]) {
+    shape(g, `M${s * 3.4} -2.4L${s * 10} -2.4L${s * 10} 2.4L${s * 3.4} 2.4Z`, wing, [-10, -3], [10, 3], 0.35);
+    stroke(g, `M${s * 5.6} -2.3L${s * 5.6} 2.3M${s * 7.8} -2.3L${s * 7.8} 2.3M${s * 3.6} 0L${s * 9.8} 0`, 0.3, 'rgba(230, 240, 255, 0.7)');
+  }
+  shape(g, 'M-2.4 -3L2.4 -3L2.4 3L-2.4 3Z', BRASS, [-2, -3], [2, 3], 0.35);
+  ball(g, 0, 4.2, 1.5, STEEL);
+  g.restore();
+}
+
 const DRAW: Record<StudyId, (g: G) => void> = {
   forestry: (g) => drawTool(g, 'axe'),
   timbercarts: (g) => cart(g, () => drawResource(g, 'wood')),
@@ -122,6 +139,26 @@ const DRAW: Record<StudyId, (g: G) => void> = {
     stroke(g, 'M6.2 9.4L13.8 9.4M6.2 15.8L13.8 15.8', 0.7, 'rgba(60, 28, 6, 0.6)');
     shape(g, 'M18.4 3.4L13 13L16.4 13L14.6 21L21.6 10.4L17.8 10.4Z', ['#fff6c0', '#ffd84a', '#d29a10'], [14, 4], [20, 20]);
     shape(g, 'M8.4 11L11.6 11L11.6 14L8.4 14Z', GLASS, [8, 11], [12, 14], 0.3);
+  },
+  optics: (g) => {
+    // A gimballed camera.
+    shape(g, 'M6 3.4L18 3.4L18 6.4L6 6.4Z', STEEL, [6, 3], [18, 7]);
+    stroke(g, 'M5.4 6L5.4 13M18.6 6L18.6 13', 1.8, 'rgba(30, 34, 38, 0.9)');
+    ball(g, 12, 13.2, 7, IRON);
+    ball(g, 12, 14.2, 4.6, STEEL);
+    ball(g, 12, 14.2, 3.4, GLASS);
+    ball(g, 10.8, 13, 0.9, ['#ffffff', '#eefcff', '#c8eef4']);
+  },
+  widebeam: (g) => {
+    // A satellite's beam spreading over the ground.
+    shape(g, 'M12 6.4L21.6 18.2C18 21.4 6 21.4 2.4 18.2Z', ['rgba(190, 240, 250, 0.9)', 'rgba(110, 200, 220, 0.6)', 'rgba(60, 140, 165, 0.75)'], [12, 6], [12, 21], 0.3);
+    stroke(g, 'M7.4 13.2C10 14.8 14 14.8 16.6 13.2M5 16C9 18.4 15 18.4 19 16', 0.7, 'rgba(255, 255, 255, 0.8)');
+    satellite(g, 12, 4.6, 0.62);
+  },
+  constellation: (g) => {
+    stroke(g, 'M3 20.6C7 16.4 17 16.4 21 20.6', 2, 'rgba(60, 140, 165, 0.9)');
+    satellite(g, 12, 9.4, 1.05);
+    stroke(g, 'M9.6 14.4C11 15.4 13 15.4 14.4 14.4M8 16.2C10.4 17.8 13.6 17.8 16 16.2', 0.8, 'rgba(120, 210, 230, 0.95)');
   },
   payload: (g) => {
     // A finned bomb, nose down.

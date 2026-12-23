@@ -1,6 +1,6 @@
 import { isSecondary } from './selection';
 import { ResourceKind, Terrain, idx } from '../engine/map';
-import type { GameState } from '../engine/state';
+import { scanRadius, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
 import { screenToWorld } from '../engine/iso';
@@ -39,7 +39,7 @@ export class Minimap {
   /** Fog + visibility source (set by main). */
   vis: { fog: Uint8Array | null; canSee: (id: number) => boolean } = { fog: null, canSee: () => true };
 
-  constructor(private s: GameState, private cam: Camera, readonly size = 220) {
+  constructor(private s: GameState, private cam: Camera, readonly size = 220, private player = 0) {
     this.canvas.width = size;
     this.canvas.height = size / 2;
     this.canvas.className = 'minimap-canvas';
@@ -164,6 +164,17 @@ export class Minimap {
       if (this.vis.fog && !this.vis.fog[idx(s.map, Math.floor(k.x), Math.floor(k.y))]) continue;
       const c = this.toMini(k.x, k.y);
       ctx.fillRect(c.x - 1.5, c.y - 1.5, 3, 3);
+    }
+    // Satellite scans of ours: the ring they uncover.
+    ctx.strokeStyle = '#8fe6ff';
+    ctx.lineWidth = 1;
+    for (const k of s.scans) {
+      if (k.player !== this.player && this.vis.fog) continue;
+      const c = this.toMini(k.x, k.y);
+      const r = scanRadius(s, k.player) * this.a * Math.SQRT2;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, r, r / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
     }
     // Camera frustum: project the four view corners into the minimap.
     const cam = this.cam;

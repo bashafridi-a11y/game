@@ -786,6 +786,39 @@ function planeSprite(look: UnitLook, anim: Anim, frame: number, tick: number): S
   return { canvas: c, ax: gx, ay: gy };
 }
 
+/** Recon drone: a quadcopter with a camera ball, later a finned disc on a ring of light. */
+function droneSprite(look: UnitLook, tick: number): Sprite {
+  const [c, ctx] = makeCanvas(56, 72);
+  const gx = 28;
+  const gy = 66;
+  groundShadow(ctx, gx, gy - 1, 9, 2);
+  const y = gy - ALTITUDE - 6;
+  const [b2, ctx2] = makeCanvas(56, 72);
+  if (look.era >= 7) {
+    ellipse(ctx2, gx, y + 1, 13, 5, '#59626c');
+    ellipse(ctx2, gx, y, 12, 4, '#dfe5e8');
+    ellipse(ctx2, gx, y - 2, 6, 3, '#aab6bd');
+    rect(ctx2, gx - 11, y, 5, 2, look.color);
+    rect(ctx2, gx + 7, y, 5, 2, look.color);
+    ellipse(ctx2, gx, y + 5, 6, 1, tick % 2 ? '#8fe6ff' : '#58c8ff');
+  } else {
+    line(ctx2, gx - 13, y - 3, gx + 13, y + 3, '#3c4248', 2);
+    line(ctx2, gx + 13, y - 3, gx - 13, y + 3, '#3c4248', 2);
+    ellipse(ctx2, gx, y, 7, 4, '#c9ced1');
+    rect(ctx2, gx - 5, y - 2, 10, 2, look.color);
+    ellipse(ctx2, gx + 1, y + 5, 3, 2, '#1c1d20');
+    rect(ctx2, gx + 2, y + 5, 1, 1, '#8fd8f0');
+    for (const [dx, dy] of [[-13, -3], [13, -3], [-13, 3], [13, 3]]) {
+      rect(ctx2, gx + dx, y + dy - 3, 1, 3, '#1c1d20');
+      const w = tick % 2 ? 6 : 4;
+      line(ctx2, gx + dx - w, y + dy - 4, gx + dx + w, y + dy - 4, 'rgba(40,44,48,0.8)', 1);
+    }
+  }
+  outline(b2);
+  ctx.drawImage(b2, 0, 0);
+  return { canvas: c, ax: gx, ay: gy };
+}
+
 /** Flak vehicles: raised guns on a lorry, rockets on tracks, or a pulse dish. */
 function flakSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   const [c, ctx] = makeCanvas(56, 50);
@@ -823,6 +856,7 @@ export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): 
   if (kind === 'aircraft') return aircraftSprite(look, anim, frame, tick);
   if (kind === 'fighter' || kind === 'bomber') return planeSprite(look, anim, frame, tick);
   if (kind === 'flaktrack') return flakSprite(look, anim, frame);
+  if (kind === 'drone') return droneSprite(look, tick);
   if (kind === 'fisher' || kind === 'warship' || kind === 'siegeship' || kind === 'transport') return shipSprite(look, anim, frame);
   return humanoid(look, anim, frame);
 }
