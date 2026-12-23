@@ -477,7 +477,7 @@ export class Scatter {
             const count = 1 + Math.floor(h3 * 4);
             for (let k = 0; k < count; k++) place(`proc/tuft/${k % 3}`, px + (hash2(x + k, y, 36) - 0.5) * 0.7, pz + (hash2(x, y + k, 37) - 0.5) * 0.7, 0.1 + hash2(x + k, y + k, 38) * 0.07, k * 2 + h3, tint, 1);
           } else if (roll > 0.955) stones(px, pz, 0.07 + h3 * 0.09, 2 + Math.floor(h1 * 4), biome === Biome.Desert);
-          else if (roll > 0.952) place('ph/dead_tree_trunk', x + 0.5, y + 0.5, 0.11, h3 * 6.283, 0.9);
+          else if (roll > 0.952 && ![-0.8, 0.8].some((d) => this.tracks.at(x + 0.5 + d, y + 0.5) > 0 || this.tracks.at(x + 0.5, y + 0.5 + d) > 0)) place('ph/dead_tree_trunk', x + 0.5, y + 0.5, 0.11, h3 * 6.283, 0.9);
         } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i)) {
           const forest = near(x, y, ResourceKind.Tree);
           // Dense swaying grass over the whole meadow.
