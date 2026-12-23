@@ -246,16 +246,17 @@ export function allModels(): string[] {
   }
   for (const n of NATURE_MODELS) out.add(n);
   for (const n of ['real/deer', 'real/horse-bay', 'real/horse-chestnut', 'real/horse-grey', 'real/bison', 'real/caribou', 'real/fox']) out.add(n);
+  // What lies at the caches (frontier3d.ts).
+  for (const n of ['hex/sack', 'hex/tent', 'ph/wooden_crate_01', 'ph/wine_barrel_01', 'ph/stone_fire_pit']) out.add(n);
   out.add('real/fish-tuna');
   return [...out];
 }
 
 export const TREES_BROAD = ['proc/broad/0', 'proc/broad/1', 'proc/broad/2', 'proc/broad/3'];
 export const TREES_PINE = ['proc/pine/0', 'proc/pine/1', 'proc/pine/2'];
-export const GOLD = ['ph/rock_07#gold', 'ph/rock_09#gold', 'ph/rock_07#gold'];
-export const STONE = ['ph/rock_moss_set_01#grey', 'ph/stone_01#grey', 'ph/rock_07#grey', 'ph/namaqualand_boulder_03#grey'];
-export const BERRIES = ['ph/shrub_03#berry', 'ph/shrub_04#berry'];
-export const WHEAT = ['proc/wheat/0', 'proc/wheat/1', 'proc/wheat/2', 'proc/wheat/3'];
+export const GOLD = ['proc/gold/0', 'proc/gold/1', 'proc/gold/2'];
+export const STONE = ['proc/stone/0', 'proc/stone/1', 'proc/stone/2'];
+export const BERRIES = ['proc/berry/0', 'proc/berry/1', 'proc/berry/2'];
 export const GRASS = ['proc/grass/0', 'proc/grass/1', 'proc/grass/2'];
 /** Ground clutter: [model, height, weight near forest, weight in open grass]. */
 export const DECOR: Array<[string, number, number, number]> = [
@@ -264,8 +265,8 @@ export const DECOR: Array<[string, number, number, number]> = [
   ['ph/shrub_03', 0.3, 2, 0.6],
   ['ph/rock_moss_set_01', 0.16, 1.5, 0.5],
   ['ph/rock_moss_set_02', 0.16, 1.5, 0.5],
-  ['ph/rock_07', 0.12, 0.6, 0.6],
+  ['ph/rock_07#grey', 0.12, 0.6, 0.6],
   ['ph/tree_stump_01', 0.2, 1, 0.15],
-  ['ph/dead_tree_trunk', 0.18, 0.6, 0.05],
+  ['ph/dead_tree_trunk', 0.14, 0.3, 0],
 ];
-const NATURE_MODELS = [...GOLD, ...STONE, ...BERRIES, ...DECOR.map((d) => d[0])].map((n) => n.split('#')[0]);
+const NATURE_MODELS = [...DECOR.map((d) => d[0].split('#')[0]), 'ph/shrub_04'];

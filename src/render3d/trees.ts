@@ -4,6 +4,7 @@ import {
   LinearFilter,
   RGBAFormat,
   Color,
+  IcosahedronGeometry,
   DoubleSide,
   Float32BufferAttribute,
   LinearMipmapLinearFilter,
@@ -12,6 +13,7 @@ import {
   Vector3,
   type Material,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pbrTex } from './pbr';
 
 /**
@@ -32,7 +34,7 @@ const rng = (seed: number): Rand => {
   };
 };
 
-class Builder {
+export class Builder {
   pos: number[] = [];
   nrm: number[] = [];
   uv: number[] = [];
@@ -134,12 +136,12 @@ export function broadleafTree(seed: number): TreeGeo {
     tube(trunk, [top.clone().add(new Vector3(0, -0.06, 0)), mid, c.clone().lerp(top, 0.25)], 0.018, 0.006, 5);
   }
   for (const [c, rad] of blobs) {
-    const n = Math.round(rad * rad * 1500);
+    const n = Math.round(rad * rad * 1900);
     for (let i = 0; i < n; i++) {
       // Points biased to the blob surface so the crown reads as foliage, not a ball.
       const d = new Vector3(r() - 0.5, (r() - 0.5) * 0.85, r() - 0.5).normalize();
       const p = c.clone().addScaledVector(d, rad * (0.55 + 0.45 * Math.sqrt(r())));
-      card(leaves, p, crown, 0.13 + r() * 0.06, r);
+      card(leaves, p, crown, 0.11 + r() * 0.05, r);
     }
   }
   return { trunk: trunk.build(), leaves: leaves.build() };
@@ -212,7 +214,7 @@ function foliageTexture(file: string, cols: number, rows: number, stamps: number
         const i = (y * S + x) * 4;
         // Inner leaves are shaded by the outer ones.
         const rr = Math.hypot(x - S / 2, y - S / 2) / (S * 0.45);
-        const k = 0.58 + 0.5 * Math.min(1, rr);
+        const k = 0.88 + 0.14 * Math.min(1, rr);
         if (px[i + 3] < 8) {
           data[i] = ar * 0.7; data[i + 1] = ag * 0.7; data[i + 2] = ab * 0.7; data[i + 3] = 0;
         } else {
@@ -307,42 +309,72 @@ export function grassClump(seed: number, cards = 3): BufferGeometry {
   return b.build();
 }
 
-let vegMats: { grass: MeshStandardMaterial; wheat: MeshStandardMaterial[] } | null = null;
+/** Low plants: tips sway with the trees' wind, and blades take the light like the ground under them. */
+export function plantSway(m: MeshStandardMaterial, amount: number): void {
+  const wind = treeMaterials().wind;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = wind;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+{
+  vec3 o = vec3(0.0);
+  #ifdef USE_INSTANCING
+  o = instanceMatrix[3].xyz;
+  #endif
+  float ph = o.x * 0.9 + o.z * 0.6;
+  float k = position.y * position.y * ${amount.toFixed(3)};
+  transformed.x += (sin(uWind * 2.1 + ph) + 0.5 * sin(uWind * 4.3 + ph * 3.0)) * k;
+  transformed.z += cos(uWind * 1.7 + ph * 1.2) * k * 0.6;
+}`,
+      );
+    // Blades take the light like the ground under them: normals point up.
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+  };
+  m.customProgramCacheKey = () => `plant${amount}`;
+}
 
-/** Grass and wheat materials: the photo blade texture, swaying with the trees' wind. */
+let vegMats: { grass: MeshStandardMaterial } | null = null;
+
+/** Meadow grass: the photo blade texture, swaying with the trees' wind. */
 export function vegetationMaterials() {
   if (vegMats) return vegMats;
-  const wind = treeMaterials().wind;
   const blades = pbrTex('grass_blades', true, 'png');
   blades.wrapS = blades.wrapT = 1001; // ClampToEdge
   const make = (color: string) => {
     const m = new MeshStandardMaterial({ map: blades, alphaTest: 0.35, side: DoubleSide, roughness: 0.9, vertexColors: true, color: new Color(color) });
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uWind = wind;
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uWind;')
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-{
-  vec3 o = vec3(0.0);
-  #ifdef USE_INSTANCING
-    o = instanceMatrix[3].xyz;
-  #endif
-  float ph = o.x * 0.9 + o.z * 0.6;
-  float k = position.y * position.y * 0.09;
-  transformed.x += (sin(uWind * 2.1 + ph) + 0.5 * sin(uWind * 4.3 + ph * 3.0)) * k;
-  transformed.z += cos(uWind * 1.7 + ph * 1.2) * k * 0.6;
-}`,
-        );
-      // Blades take the light like the ground under them: normals point up.
-      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
-    };
-    m.customProgramCacheKey = () => 'grass';
+    plantSway(m, 0.09);
     return m;
   };
-  vegMats = { grass: make('#a4ad6c'), wheat: [make('#7f9a46'), make('#a8a650'), make('#c8b264'), make('#d8bc6c')] };
+  vegMats = { grass: make('#a4ad6c') };
   return vegMats;
+}
+
+/** A berry bush: a low mound of leaves with bunches of fruit at its surface. Height 1. */
+export function berryBush(seed: number): { leaves: BufferGeometry; fruit: BufferGeometry } {
+  const r = rng(seed * 2711 + 5);
+  const leaves = new Builder();
+  const fruit: BufferGeometry[] = [];
+  const heart = new Vector3(0, 0.3, 0);
+  const mounds = 4 + Math.floor(r() * 2);
+  for (let k = 0; k < mounds; k++) {
+    const a = (k / mounds) * Math.PI * 2 + r();
+    const out = k === 0 ? 0 : 0.32 + r() * 0.12;
+    const rad = k === 0 ? 0.5 : 0.33 + r() * 0.1;
+    const c = new Vector3(Math.cos(a) * out, k === 0 ? 0.45 : 0.3, Math.sin(a) * out);
+    const spot = () => new Vector3(r() - 0.5, r() * 0.75 - 0.2, r() - 0.5).normalize();
+    for (let i = 0; i < Math.round(rad * 150); i++) card(leaves, c.clone().addScaledVector(spot(), rad * (0.6 + 0.4 * Math.sqrt(r()))), heart, 0.26 + r() * 0.1, r);
+    for (let i = 0; i < Math.round(rad * 24); i++) {
+      const at = c.clone().addScaledVector(spot(), rad * 1.08);
+      for (let q = 0; q < 4; q++) {
+        const s = 0.034 + r() * 0.016;
+        fruit.push(new IcosahedronGeometry(s, 0).translate(at.x + (r() - 0.5) * 0.12, Math.max(0.05, at.y - r() * 0.1), at.z + (r() - 0.5) * 0.12));
+      }
+    }
+  }
+  return { leaves: leaves.build(), fruit: mergeGeometries(fruit)! };
 }
 
 /**
@@ -442,7 +474,7 @@ export function climateMaterials() {
     );
   };
   frond.customProgramCacheKey = () => 'frond';
-  const cactusMat = new MeshStandardMaterial({ map: pbrTex('bark_pine_c'), color: new Color('#5d7a46'), roughness: 0.7, vertexColors: true });
+  const cactusMat = new MeshStandardMaterial({ map: pbrTex('bark_pine_c'), color: new Color('#a9c98a'), roughness: 0.8, vertexColors: true });
   // Snow settles on the upward-facing parts of a crown.
   const frost = (src: Material, key: string) => {
     const m = (src as MeshStandardMaterial).clone();

@@ -8,7 +8,7 @@ import { groundY } from './height';
 /** Crates, sacks and barrels heaped at a cache: model, x, z, footprint, yaw. */
 const CACHE_PROPS: Record<CacheKind, Array<[string, number, number, number, number]>> = {
   food: [['hex/sack', -0.2, 0, 0.45, 0.4], ['hex/sack', 0.2, 0.15, 0.4, 1.7], ['ph/wine_barrel_01', 0.05, -0.3, 0.42, 0]],
-  wood: [['hex/resource_lumber', 0, 0, 0.95, 0.5]],
+  wood: [['ph/dead_tree_trunk', -0.09, -0.12, 1, 0.5], ['ph/dead_tree_trunk', 0.02, 0.03, 0.9, 0.62], ['ph/dead_tree_trunk', 0.12, 0.17, 1, 3.55]],
   gold: [['ph/wooden_crate_01', 0, 0, 0.5, 0.5], ['hex/sack', 0.38, 0.2, 0.32, 1]],
   wanderers: [['hex/tent', -0.1, -0.1, 0.95, 0.6], ['ph/stone_fire_pit', 0.5, 0.45, 0.4, 0]],
 };
