@@ -16,7 +16,7 @@ import {
 import { RESOURCE_AMOUNT, ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { Assets } from './assets';
-import { BERRIES, DECOR, GOLD, GRASS, STONE, TREES_BROAD, TREES_PINE } from './catalog';
+import { BERRIES, DECOR, FERNS, GOLD, GRASS, ROCKS, ROCKS_SAND, SHRUBS, STONE, TREES_BROAD, TREES_PINE } from './catalog';
 
 const PALMS = ['proc/palm/0', 'proc/palm/1', 'proc/palm/2'];
 const CACTI = ['proc/cactus/0', 'proc/cactus/1'];
@@ -24,7 +24,11 @@ import { CUTS, Edge, fieldMaterials, rowSpot, sheaf, soilTile, standing, stubble
 import { goldOutcrop, mineralMaterials, stoneOutcrop } from './minerals';
 import { berryBush, broadleafTree, cactus, climateMaterials, grassClump, palmTree, pineTree, treeMaterials, vegetationMaterials } from './trees';
 import { Biome } from '../entities/maptypes';
+import type { Land } from './cliffs';
+import { meadow, type Meadow } from './groundFields';
 import { groundY } from './height';
+import { FLOWER_KINDS, dryTuft, flowerPatch, reedBed, shootMaterial } from './meadowPlants';
+import type { Tracks } from './tracks';
 import { HEIGHT_PX } from './camera3d';
 import { HALF_H, HALF_W } from '../engine/iso';
 
@@ -116,9 +120,11 @@ export class Scatter {
   private blocked = new Set<number>();
   private chunks: Chunk[] = [];
   private cols: number;
+  private meadow: Meadow;
   private batches = new Map<string, Batch>();
 
-  constructor(private m: TileMap, private seed: number, private assets: Assets) {
+  constructor(private m: TileMap, private seed: number, private assets: Assets, private land: Land, private tracks: Tracks) {
+    this.meadow = meadow(seed);
     const n = m.width * m.height;
     this.snapshot = new Uint8Array(n).fill(255);
     this.level = new Uint8Array(n);
@@ -133,10 +139,13 @@ export class Scatter {
 
   /** Geometry of a loaded model, normalised to unit height, centred, standing on y = 0. */
   private loaded(name: string): Proto | null {
-    const g = this.assets.gltf(name);
+    const [file, pick] = name.split('@');
+    const g = this.assets.gltf(file);
     if (!g) return null;
-    const root = g.scene;
-    root.updateMatrixWorld(true);
+    g.scene.updateMatrixWorld(true);
+    // '@k': one plant or stone out of a scanned set.
+    const root = pick === undefined ? g.scene : g.scene.getObjectsByProperty('type', 'Mesh')[Number(pick)];
+    if (!root) return null;
     const box = new Box3().setFromObject(root);
     const size = box.getSize(new Vector3());
     const c = box.getCenter(new Vector3());
@@ -194,6 +203,8 @@ export class Scatter {
         p = { parts: [{ geo: cactus(i + 1), mat: climateMaterials().cactus, shadow: true }] };
       } else if (kind === 'grass') {
         p = { parts: [{ geo: grassClump(i + 1, 3), mat: vegetationMaterials().grass, shadow: false }] };
+      } else if (kind === 'flower' || kind === 'reed' || kind === 'tuft') {
+        p = { parts: [{ geo: kind === 'flower' ? flowerPatch(i) : kind === 'reed' ? reedBed(i) : dryTuft(i), mat: shootMaterial(), shadow: kind === 'reed' }] };
       } else if (kind === 'gold' || kind === 'stone') {
         const o = kind === 'gold' ? goldOutcrop(i + 1) : stoneOutcrop(i + 1);
         const mm = mineralMaterials();
@@ -217,7 +228,7 @@ export class Scatter {
       p = { parts: [...src.parts] };
       if (variant === 'grey' || variant === 'sand') {
         // The scanned granite is dark, wet and orange: cool it to grey stone, or bleach it to desert sandstone.
-        const [keep, tone] = variant === 'grey' ? ['0.3', '0.95, 0.97, 1.0'] : ['0.25', '2.6, 2.05, 1.45'];
+        const [keep, tone] = variant === 'grey' ? ['0.3', '1.9, 1.8, 1.62'] : ['0.25', '3.1, 2.3, 1.55'];
         p.parts = p.parts.map((q) => {
           const m = (q.mat as MeshStandardMaterial).clone();
           m.metalness = 0;
@@ -361,6 +372,18 @@ export class Scatter {
         const yy = y + dy;
         return xx >= 0 && yy >= 0 && xx < m.width && yy < m.height && m.resource[idx(m, xx, yy)] === kind;
       });
+    const land = this.land;
+    const pickOf = (list: string[], h: number) => list[Math.min(list.length - 1, Math.floor(h * list.length))];
+    /** A few stones lying together, the first the biggest. */
+    const stones = (cx: number, cz: number, size: number, count: number, sandy: boolean, y?: (x: number, z: number) => number) => {
+      for (let k = 0; k < count; k++) {
+        const a = hash2(Math.floor(cx * 8) + k, Math.floor(cz * 8), 61) * 6.283;
+        const d = k === 0 ? 0 : size * (0.9 + hash2(k, Math.floor(cx * 8), 62) * 0.9);
+        const s = k === 0 ? size : size * (0.35 + hash2(k, Math.floor(cz * 8), 63) * 0.35);
+        const [px, pz] = [cx + Math.cos(a) * d, cz + Math.sin(a) * d];
+        place(pickOf(sandy ? ROCKS_SAND : ROCKS, hash2(k + Math.floor(cx * 8), Math.floor(cz * 8), 64)), px, pz, s, a * 3, 0.9 + hash2(k, Math.floor(cx * 8), 65) * 0.25, 1, y && y(px, pz) - s * 0.12);
+      }
+    };
     const weight = (forest: boolean) => DECOR.reduce((a, d) => a + (forest ? d[2] : d[3]), 0);
     for (let y = c.y0; y < Math.min(m.height, c.y0 + CHUNK); y++) {
       for (let x = c.x0; x < Math.min(m.width, c.x0 + CHUNK); x++) {
@@ -381,7 +404,7 @@ export class Scatter {
           place(model, x + 0.5 + jx, y + 0.5 + jz, tall + hash2(x, y, 14) * 0.7, h3 * 6.283, tint);
           // Jungle: a second, smaller tree and undergrowth crowd each tile.
           if (biome === Biome.Jungle && h1 > 0.4) place(TREES_BROAD[Math.floor(h2 * TREES_BROAD.length)], x + 0.2 + h2 * 0.6, y + 0.2 + h1 * 0.6, 1.2 + h3 * 0.5, h1 * 6.283, tint * 0.95);
-          if (biome === Biome.Jungle) place('ph/fern_02', x + 0.5 - jx, y + 0.5 - jz, 0.3 + h2 * 0.15, h2 * 6.283, tint);
+          if (biome === Biome.Jungle) place(pickOf(FERNS, h1), x + 0.5 - jx, y + 0.5 - jz, 0.3 + h2 * 0.15, h2 * 6.283, tint);
         } else if (r === ResourceKind.Gold) {
           // Worked-out rock sinks a little with every load taken.
           const s = 0.8 + 0.1 * this.level[i];
@@ -413,15 +436,48 @@ export class Scatter {
           // Cut rows are bound into sheaves and left standing to dry.
           if (left <= CUTS - 3) place('proc/sheaf/0', x + 0.68, y + 0.82, 0.34, h1 * 6.283, tint);
           if (left <= 2) place('proc/sheaf/0', x + 0.3, y + 0.58, 0.31, h2 * 6.283, tint);
+        } else if (m.terrain[i] === Terrain.Cliff) {
+          // Fallen blocks along the foot, loose stones and bushes along the lip: they mark the ridge from every side.
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const xx = x + dx;
+            const yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= m.width || yy >= m.height) continue;
+            const j = idx(m, xx, yy);
+            if (m.terrain[j] === Terrain.Cliff || m.terrain[j] === Terrain.Water) continue;
+            const roll = hash2(x * 5 + dx, y * 5 + dy, 71);
+            const along = 0.2 + hash2(x * 5 + dx, y * 5 + dy, 72) * 0.6;
+            const below = m.elev[j] < m.elev[i];
+            const inset = below ? 0.4 : 0.32;
+            const bx = x + 0.5 + dx * inset + (dy ? along - 0.5 : 0);
+            const bz = y + 0.5 + dy * inset + (dx ? along - 0.5 : 0);
+            const lie = (px: number, pz: number) => land.height(px, pz);
+            if (below && roll < 0.6) stones(bx, bz, 0.14 + h3 * 0.16, 2 + Math.floor(h1 * 3), biome === Biome.Desert, lie);
+            else if (!below && roll < 0.45) stones(bx, bz, 0.12 + h3 * 0.1, 1 + Math.floor(h1 * 3), biome === Biome.Desert, lie);
+            else if (!below && roll < 0.75 && (biome === Biome.Temperate || biome === Biome.Jungle)) place(pickOf(SHRUBS, h2), bx, bz, 0.2 + h1 * 0.14, h3 * 6.283, tint, 1, lie(bx, bz) - 0.02);
+          }
+        } else if (m.terrain[i] === Terrain.Shore && !blocked.has(i)) {
+          const roll = hash2(x, y, 33);
+          const onWay = this.tracks.at(x + 0.5, y + 0.5) > 0;
+          if (onWay) continue;
+          const side = [[1, 0], [0, 1], [-1, 0], [0, -1]].find(([dx, dy]) => x + dx >= 0 && y + dy >= 0 && x + dx < m.width && y + dy < m.height && m.terrain[idx(m, x + dx, y + dy)] === Terrain.Water);
+          if (side && roll < 0.42 && (biome === Biome.Temperate || biome === Biome.Jungle)) {
+            for (let k = 0; k < 3; k++) {
+              const off = (hash2(x * 3 + k, y, 34) - 0.5) * 0.8;
+              place(`proc/reed/${k}`, x + 0.5 + side[0] * 0.42 + (side[1] ? off : 0), y + 0.5 + side[1] * 0.42 + (side[0] ? off : 0), 0.34 + hash2(x, y * 3 + k, 35) * 0.16, h2 * 6.283 + k, tint, 1, -0.02);
+            }
+          } else if (roll > 0.86) stones(x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.07 + h3 * 0.07, 2 + Math.floor(h1 * 3), biome === Biome.Desert);
         } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i) && (biome === Biome.Desert || biome === Biome.Snow)) {
-          // Dry or frozen ground: no meadow, just the odd cactus, shrub, rock or dead trunk.
+          // Dry or frozen ground: no meadow, just tussocks, stones and the odd cactus or dead trunk.
           const roll = hash2(x, y, 31);
-          if (biome === Biome.Desert) {
-            if (roll < 0.035) place(CACTI[Math.floor(h3 * CACTI.length)], x + 0.5 + jx, y + 0.5 + jz, 0.45 + h1 * 0.35, h2 * 6.283, tint);
-            else if (roll < 0.09) place('ph/shrub_04', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.18 + h3 * 0.1, h3 * 6.283, 1.2);
-            else if (roll < 0.13) place('ph/rock_07#sand', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.1 + h3 * 0.1, h3 * 6.283, 1);
-            else if (roll < 0.133) place('ph/dead_tree_trunk', x + 0.5, y + 0.5, 0.11, h3 * 6.283, 0.9);
-          } else if (roll < 0.06) place(roll < 0.03 ? 'ph/rock_moss_set_02' : 'ph/tree_stump_01', x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4, 0.14 + h3 * 0.08, h3 * 6.283, 1.1);
+          if (this.tracks.at(x + 0.5, y + 0.5) > 0) continue;
+          const [px, pz] = [x + 0.3 + h1 * 0.4, y + 0.3 + h2 * 0.4];
+          const thick = this.meadow.bare(px, pz);
+          if (biome === Biome.Desert && roll < 0.03) place(CACTI[Math.floor(h3 * CACTI.length)], x + 0.5 + jx, y + 0.5 + jz, 0.45 + h1 * 0.35, h2 * 6.283, tint);
+          else if (roll < 0.1 + thick * 0.45) {
+            const count = 1 + Math.floor(h3 * 4);
+            for (let k = 0; k < count; k++) place(`proc/tuft/${k % 3}`, px + (hash2(x + k, y, 36) - 0.5) * 0.7, pz + (hash2(x, y + k, 37) - 0.5) * 0.7, 0.1 + hash2(x + k, y + k, 38) * 0.07, k * 2 + h3, tint, 1);
+          } else if (roll > 0.955) stones(px, pz, 0.07 + h3 * 0.09, 2 + Math.floor(h1 * 4), biome === Biome.Desert);
+          else if (roll > 0.952 && ![-0.8, 0.8].some((d) => this.tracks.at(x + 0.5 + d, y + 0.5) > 0 || this.tracks.at(x + 0.5, y + 0.5 + d) > 0)) place('ph/dead_tree_trunk', x + 0.5, y + 0.5, 0.11, h3 * 6.283, 0.9);
         } else if (m.terrain[i] === Terrain.Grass && !blocked.has(i)) {
           const forest = near(x, y, ResourceKind.Tree);
           // Dense swaying grass over the whole meadow.
@@ -429,13 +485,32 @@ export class Scatter {
           for (let k = 0; k < clumps; k++) {
             const gx = x + hash2(x * 7 + k, y, 42);
             const gz = y + hash2(x, y * 7 + k, 43);
-            place(GRASS[k % GRASS.length], gx, gz, 0.09 + hash2(k, x, y) * 0.07, hash2(x + k, y, 44) * 6.283, 0.85 + hash2(x, k, y) * 0.3, 1.5);
+            // None on roads or bare earth, taller where the ground is lush.
+            if (this.tracks.at(gx, gz) > 0.08 || this.meadow.bare(gx, gz) > 0.45) continue;
+            place(GRASS[k % GRASS.length], gx, gz, 0.08 + hash2(k, x, y) * 0.05 + this.meadow.lush(gx, gz) * 0.05, hash2(x + k, y, 44) * 6.283, 0.85 + hash2(x, k, y) * 0.3, 1.5);
+          }
+          // Wild flowers in drifts, one or two colours to a drift.
+          const bloom = biome === Biome.Temperate && !forest ? this.meadow.bloom(x + 0.5, y + 0.5) : 0;
+          if (bloom > hash2(x, y, 45)) {
+            const main = Math.floor(hash2(Math.floor(x / 9), Math.floor(y / 9), this.seed + 46) * FLOWER_KINDS);
+            for (let k = 0; k < 3; k++) {
+              const fx = x + hash2(x * 3 + k, y, 47);
+              const fz = y + hash2(x, y * 3 + k, 48);
+              if (this.tracks.at(fx, fz) > 0) continue;
+              place(`proc/flower/${k === 2 ? (main + 1) % FLOWER_KINDS : main}`, fx, fz, 0.11 + hash2(x + k, y, 49) * 0.04, h1 * 6.283 + k, tint, 1);
+            }
           }
           // Clutter: ferns and stumps near forests, tall grass and the odd rock in the open.
-          if (hash2(x, y, 31) < (forest ? 0.5 : 0.14)) {
+          if (hash2(x, y, 31) < (forest ? 0.6 : 0.16) && this.tracks.at(x + 0.5, y + 0.5) <= 0) {
             let pick = hash2(x, y, 32) * weight(forest);
             const d = DECOR.find((e) => (pick -= forest ? e[2] : e[3]) < 0) ?? DECOR[0];
-            place(d[0], x + 0.2 + h1 * 0.6, y + 0.2 + h2 * 0.6, d[1] * (0.75 + h3 * 0.5), h3 * 6.283, tint);
+            const [px, pz] = [x + 0.2 + h1 * 0.6, y + 0.2 + h2 * 0.6];
+            if (d[0] === ROCKS) stones(px, pz, d[1] * (0.6 + h3 * 0.7), 2 + Math.floor(h1 * 4), false);
+            else {
+              place(pickOf(d[0], h3), px, pz, d[1] * (0.75 + h3 * 0.5), h3 * 6.283, tint);
+              // Plants seldom stand alone.
+              if (d[0].length > 1 && h1 > 0.35) place(pickOf(d[0], h2), px + (h2 - 0.5) * 0.7, pz + (h1 - 0.5) * 0.7, d[1] * (0.6 + h2 * 0.4), h2 * 6.283, tint);
+            }
           }
         }
       }
