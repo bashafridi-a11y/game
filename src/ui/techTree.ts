@@ -4,7 +4,6 @@ import { ERAS } from '../entities/eras';
 import { FACTIONS, displayName, factionOf } from '../entities/factions';
 import { ADVANCE_TIME, KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
 import { lineOf } from '../entities/upgrades';
-import { drawTool, glyphCanvas } from '../render/glyphs';
 import { techIcon } from '../render/rank';
 import { studyIcon } from '../render/studyIcons';
 import { ICONS } from './icons';
@@ -134,10 +133,9 @@ function iconOf(r: ResearchStep): string {
   }
   return url;
 }
-const powerIcon = (() => {
-  let url = '';
-  return () => (url ||= glyphCanvas((g) => drawTool(g, 'sword'), 72).toDataURL());
-})();
+/** Special jobs (strikes and the like) are aimed at a spot on the map: a target mark. */
+let target = '';
+const powerIcon = (): string => (target ||= techIcon('range', 0, 72).toDataURL());
 
 function costLine(c: Partial<Resources>): HTMLElement {
   const out = h('span', 'tt-cost');
