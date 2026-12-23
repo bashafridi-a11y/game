@@ -62,7 +62,7 @@ export const NATIONS: FactionDef[] = [
       ranged: { attack: { damage: 3.8, cooldown: 1.5 } },
       unique: { name: 'Dragon Lance Guard', maxHp: 58, speed: 1.4, attack: { damage: 7, range: 2.2, cooldown: 1.7 }, fires: 'flame', splash: [0.7], role: 'infantry' },
       hero: { name: 'General Shen Yulan', maxHp: 290, speed: 1.7, attack: { damage: 17, range: 1, cooldown: 1.2 }, regen: 2, role: 'infantry' },
-      signature: { fires: 'rocket', attack: { damage: 4.6, range: 7, cooldown: 5.4 }, salvo: { rockets: [8], reach: 2.5, gap: 2 }, vsBuildings: 0.7, bonus: { vehicle: 0.8 } },
+      signature: { fires: 'rocket', attack: { damage: 4.6, range: 7, cooldown: 5.4 }, salvo: { rockets: [9], reach: 2.5, gap: 2 }, vsBuildings: 0.7, bonus: { vehicle: 0.8 } },
     },
     uniqueBlurb: 'Guards with fire lances: a burst of flame that scorches a whole rank.',
     engineBlurb: 'Looses a swarm of rocket arrows that spreads over everyone near the target.',
