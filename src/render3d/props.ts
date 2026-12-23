@@ -50,11 +50,11 @@ function mats() {
   if (propMats) return propMats;
   const metalN = pbrTex('metal_worn_n', false);
   propMats = {
-    steel: new MeshStandardMaterial({ color: '#a9adb2', metalness: 0.6, roughness: 0.5, normalMap: metalN }),
+    steel: new MeshStandardMaterial({ color: '#dfe3e8', metalness: 0.7, roughness: 0.46, normalMap: metalN }),
     dark: new MeshStandardMaterial({ color: '#5a5d62', metalness: 0.55, roughness: 0.55, normalMap: metalN }),
     wood: new MeshStandardMaterial({ map: pbrTex('wood_dark_c'), normalMap: pbrTex('wood_dark_n', false), roughness: 0.8 }),
     leather: new MeshStandardMaterial({ color: '#4a3020', roughness: 0.75 }),
-    brass: new MeshStandardMaterial({ color: '#b08a3a', metalness: 0.65, roughness: 0.5 }),
+    brass: new MeshStandardMaterial({ color: '#d9a640', metalness: 0.7, roughness: 0.38 }),
     black: new MeshStandardMaterial({ color: '#1d1f22', metalness: 0.5, roughness: 0.5 }),
     cloth: new MeshStandardMaterial({ color: '#c9b68c', roughness: 0.95 }),
     stone: new MeshStandardMaterial({ color: '#8f8b84', roughness: 0.95 }),
@@ -255,8 +255,28 @@ function shield(kind: 'round' | 'kite', team: string): Object3D {
   return wrap;
 }
 
+/**
+ * Arms are drawn stouter than life ([across, along]): a true spear shaft is thinner than a pixel at
+ * playing distance.
+ */
+const HEFT: Partial<Record<Weapon | Tool | Offhand, [number, number]>> = {
+  spear: [1.75, 1.05], pike: [1.8, 1], harpoon: [1.5, 1.05], pilum: [2, 1.05], trident: [1.4, 1.08], halberd: [1.55, 1.05], daggeraxe: [1.6, 1.05], glaive: [1.5, 1.08], firelance: [1.7, 1.05],
+  sword: [1.7, 1.2], gladius: [1.6, 1.3], saif: [1.5, 1.2], kilij: [1.5, 1.2], khopesh: [1.5, 1.25], greataxe: [1.35, 1.08], waraxe: [1.4, 1.2], mace: [1.6, 1.25], gurz: [1.4, 1.1], club: [1.5, 1.2],
+  staff: [1.2, 1.05], crossbow: [1.3, 1.15], repeater: [1.2, 1.15], axe: [1.4, 1.15], pick: [1.4, 1.15], hammer: [1.4, 1.2], hoe: [1.4, 1.05], wrench: [1.3, 1.1],
+  bow: [1.35, 1.12], compbow: [1.35, 1.15], shield_round: [1.12, 1.12], kalkan: [1.15, 1.15],
+};
+
 /** A hand-held prop, oriented along +Y from the grip point. */
 export function makeProp(kind: Weapon | Tool | Offhand, team: string): Object3D {
+  const g = new Group();
+  const [across, along] = HEFT[kind] ?? [1, 1];
+  const prop = buildProp(kind, team);
+  prop.scale.set(across, along, across);
+  g.add(prop);
+  return g;
+}
+
+function buildProp(kind: Weapon | Tool | Offhand, team: string): Object3D {
   const M = mats();
   const g = new Group();
   /** A shaft of length `len` whose butt sits `below` the grip. */
@@ -340,11 +360,16 @@ export function makeProp(kind: Weapon | Tool | Offhand, team: string): Object3D 
       g.add(part(new CylinderGeometry(0.007, 0.007, 0.1, 4), M.cloth, 0.015, 0.22, 0, 0, -0.3));
       break;
     case 'crossbow': {
-      // Lies along +Y from the trigger hand; stock behind, prod ahead.
-      const len = 0.8;
-      g.add(part(new BoxGeometry(0.05, len * 0.6, 0.09), M.wood, 0, len * 0.1));
-      g.add(part(new CylinderGeometry(0.014, 0.014, len * 0.55, 6), M.dark, 0, len * 0.6, 0.02));
-      g.add(part(new BoxGeometry(0.6, 0.03, 0.03), M.wood, 0, len * 0.45));
+      // Lies along +Y from the trigger hand; stock behind, bent steel prod ahead.
+      g.add(part(new BoxGeometry(0.05, 0.62, 0.075), M.wood, 0, 0.12), part(new BoxGeometry(0.044, 0.2, 0.12), M.wood, 0, -0.2, -0.02), part(new BoxGeometry(0.03, 0.34, 0.012), M.brass, 0, 0.24, 0.042));
+      for (const s of [-1, 1]) {
+        const limb = new CatmullRomCurve3([new Vector3(0, 0.42, 0.02), new Vector3(s * 0.16, 0.41, 0.02), new Vector3(s * 0.29, 0.33, 0.02), new Vector3(s * 0.34, 0.24, 0.02)]);
+        const str = new CatmullRomCurve3([new Vector3(s * 0.34, 0.24, 0.045), new Vector3(0, 0.12, 0.05)]);
+        g.add(part(new TubeGeometry(limb, 14, 0.019, 6), M.steel), part(new TubeGeometry(str, 1, 0.005, 4), M.cloth));
+      }
+      // Stirrup, lashing, trigger and a bolt on the string.
+      g.add(part(new TorusGeometry(0.05, 0.01, 5, 14), M.dark, 0, 0.5, 0.0), part(new BoxGeometry(0.075, 0.06, 0.1), M.leather, 0, 0.41, 0.0));
+      g.add(part(new CylinderGeometry(0.008, 0.008, 0.2, 4), M.dark, 0, -0.06, -0.06, 0.35), part(new CylinderGeometry(0.009, 0.009, 0.42, 5), M.wood, 0, 0.32, 0.062), part(new ConeGeometry(0.02, 0.07, 4), M.steel, 0, 0.56, 0.062));
       break;
     }
     case 'bow': {

@@ -86,7 +86,7 @@ export interface ViewBox {
 
 /**
  * Can anything on this square of ground, up to `rise` tiles above it, be seen or throw its shadow
- * into the view? The margins cover shadows, which fall away from the sun by about 0.8 tiles per
+ * into the view? The margins cover shadows, which fall away from the sun by about 1.1 tiles per
  * tile of height.
  */
 export function inView(v: ViewBox, x0: number, y0: number, size: number, rise: number): boolean {
@@ -94,7 +94,7 @@ export function inView(v: ViewBox, x0: number, y0: number, size: number, rise: n
   const right = (x0 + size - y0) * HALF_W;
   const top = (x0 + y0) * HALF_H - rise * HEIGHT_PX;
   const bottom = (x0 + y0 + size * 2) * HALF_H;
-  const cast = Math.min(3, rise + 0.5) * 0.8;
+  const cast = Math.min(3, rise + 0.5) * 1.1;
   return right + cast * 48 > v.left && left - cast * 48 < v.right && bottom + cast * 24 > v.top && top < v.bottom;
 }
 

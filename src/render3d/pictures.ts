@@ -79,7 +79,7 @@ export class PictureBooth {
     const def = KINDS[kind];
     if (isFort(kind)) return makeFort(kind, era, teamOf(color), kind === 'wall' || kind === 'gate' ? 0b00010001 : 0, 0).root;
     if (def.isBuilding) {
-      const b = makeModelBuilding(this.assets, kind, era, def.size, teamOf(color), 0);
+      const b = makeModelBuilding(this.assets, kind, era, def.size, teamOf(color), 0, faction);
       if (b?.scaffold) b.scaffold.visible = false;
       return b?.root ?? null;
     }

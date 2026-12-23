@@ -15,6 +15,7 @@ import { makeTown } from './town3d';
 import { craftPaint, repaint } from './craftKit';
 import { LOOKS } from './nations3d';
 import { type Waterline, waterline } from './wake';
+import { lightFigure } from './figureShade';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import type { Anim3, Tool3 } from './units3d';
 
@@ -199,7 +200,24 @@ float steelOf(vec3 c) {
   return m;
 }
 
+/** People are drawn a little broader than life, and their guns larger, to read from above. */
+const STOUT = 1.14;
+const GUN = 1.25;
+
 let seedCounter = 0;
+
+const dyes = new Map<string, string>();
+/** The owner's colour as dyed wool and linen: deeper and less bright than paint. */
+function clothDye(color: string): string {
+  let d = dyes.get(color);
+  if (!d) {
+    const hsl = { h: 0, s: 0, l: 0 };
+    const c = new Color(color);
+    c.getHSL(hsl);
+    dyes.set(color, (d = `#${c.setHSL(hsl.h, hsl.s * 0.74, hsl.l * 0.92).getHexString()}`));
+  }
+  return d;
+}
 
 export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, faction: string, color: string, rank = 0, gear = 0, variant = 0): ModelUnit | null {
   const spec = { ...unitSpec(kind, era, faction, variant) };
@@ -213,6 +231,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     spec.folk = { ...spec.folk, dress: d };
   }
   const elite = /rider-(knight|crusader)/.test(spec.ride ?? '');
+  const dye = clothDye(color);
   const root = new Group();
   const body = new Group();
   root.add(body);
@@ -225,14 +244,16 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   let folkDress: ReturnType<typeof dressFolk> | null = null;
   let poser: Poser | null = null;
   let gait: GaitRig | null = null;
+  /** The bone a sculpted soldier's gun hangs on. */
+  let gun: Object3D | null = null;
   let hull: Waterline | undefined;
   {
     const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
-    if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, color, era);
-    if (elite) adornRider(v.children[0].children[0], color, !spec.hat);
+    if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, dye, era);
+    if (elite) adornRider(v.children[0].children[0], dye, !spec.hat);
     const rigScene = v.children[0].children[0];
-    if (spec.rigH || /rider-/.test(spec.ride)) adornRank(rigScene, rank, color, elite, spec.ride.includes('rider-'));
+    if (spec.rigH || /rider-/.test(spec.ride)) adornRank(rigScene, rank, dye, elite, spec.ride.includes('rider-'));
     if (spec.folk) {
       // The rig's own farming tool is one of ours now; hide it.
       rigScene.traverse((o) => {
@@ -241,17 +262,17 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       rigScene.traverse((o) => {
         if ((o as Mesh).isMesh) smoothByPosition((o as Mesh).geometry);
       });
-      folkDress = dressFolk(rigScene, spec.folk.dress, color, variant * 5 + seedCounter++ % 5);
-      poser = makePoser(rigScene, spec.folk, color);
+      folkDress = dressFolk(rigScene, spec.folk.dress, dye, variant * 5 + seedCounter++ % 5);
+      poser = makePoser(rigScene, spec.folk, dye);
     }
     gait = makeGait(rigScene);
-    if (spec.visor) makeVisor(rigScene, color);
-    if (spec.hat) wearHat(rigScene, spec.hat, color, spec.visor ? 1.26 : 1.12);
+    if (spec.visor) makeVisor(rigScene, dye);
+    if (spec.hat) wearHat(rigScene, spec.hat, dye, spec.visor ? 1.26 : 1.12);
     if (spec.bow) {
       // Upright in the left hand, held clear of the horse's neck.
       const hand = boneOf(rigScene, 'hand.L') ?? boneOf(rigScene, 'forearm.L');
       if (hand) {
-        const bow = makeProp(spec.bow, color);
+        const bow = makeProp(spec.bow, dye);
         rigScene.updateMatrixWorld(true);
         bow.position.copy(rigScene.worldToLocal(hand.getWorldPosition(new Vector3()))).add(new Vector3(0.12, 0.08, 0.16));
         bow.rotation.set(0.15, 0.35, -0.15);
@@ -280,9 +301,9 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         } else if (mm.name === 'proc-owner') {
           // Procedural hulls: sails, strakes and stripes simply take the owner's colour.
           const m = mm.clone();
-          m.color.set(color).multiplyScalar(0.85);
+          m.color.set(dye).multiplyScalar(0.85);
           mesh.material = m;
-        } else if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
+        } else if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, dye, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
         else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12), spec.tint ?? spec.dye, spec.tint ? 0.85 : 0.3);
       });
     }
@@ -292,10 +313,15 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       const prop = v.getObjectByName('prop');
       if (prop) {
         const grip = new Group();
-        grip.add(makeProp(spec.held, color));
+        grip.add(makeProp(spec.held, dye));
         grip.position.y = -0.3;
         prop.add(grip);
       }
+    }
+    if (spec.rigH || /rider-/.test(spec.ride)) {
+      if (spec.rigH) v.scale.set(STOUT, 1, STOUT);
+      lightFigure(v);
+      gun = v.getObjectByName('prop') ?? null;
     }
     body.add(v);
     const b = assets.box(spec.ride)!;
@@ -441,6 +467,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         poser?.before();
       }
       rideMixer?.update(s);
+      gun?.scale.setScalar(GUN);
       if (!dead) {
         gait?.after(stride.reach, s);
         poser?.after(anim, tool, s);
@@ -482,7 +509,7 @@ export interface ModelBuilding {
   smoke?: Vector3[];
 }
 
-export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number): ModelBuilding | null {
+export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number, faction = ''): ModelBuilding | null {
   if (kind === 'farm') {
     // Ploughed at once, then the crop comes up as the work goes on.
     const { bed, shoots } = youngField(size);
@@ -492,13 +519,13 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
   }
   if (isWorks(kind)) {
     // The buildings of the trades and arms, with loaded models (horses, engines) standing in their yards.
-    const works = makeWorks(assets, kind, era, size, team);
+    const works = makeWorks(assets, kind, era, size, team, faction);
     for (const p of works.props) if (p.name.startsWith('proc/')) repaint(p, team === 'blue' ? '#3f6fb0' : '#b0402f');
     const root = new Group();
     root.add(works.model, works.scaffold);
     return { root, ...works };
   }
-  const town = makeTown(kind, era, size, team, variant);
+  const town = makeTown(kind, era, size, team, variant, faction);
   if (town) {
     const root = new Group();
     town.scaffold.visible = false;
