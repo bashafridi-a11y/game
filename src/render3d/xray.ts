@@ -94,7 +94,7 @@ export class Xray {
   private build(): Mesh[] {
     const src: Mesh[] = [];
     this.unit.traverse((o) => {
-      if ((o as Mesh).isMesh) src.push(o as Mesh);
+      if ((o as Mesh).isMesh && o.name !== 'ink') src.push(o as Mesh);
     });
     const mat = twinMaterial(this.color);
     return src.map((o) => {

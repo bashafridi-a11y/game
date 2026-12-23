@@ -26,6 +26,8 @@ export const WOOD_DARK = '#5a3a22';
 export const STONE = '#8f8b82';
 export const STONE_DARK = '#6f6b64';
 export const CONCRETE = '#bdb8ad';
+/** Weathered concrete of bunkers, gun towers and sea walls: darker, so the weapons on top stand out. */
+export const FORT_CONCRETE = '#918c81';
 export const DARK = '#141414';
 export const METAL = '#3a3d40';
 

@@ -4,7 +4,7 @@ import { CylinderGeometry, Euler, SphereGeometry, Vector3 } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import { stoneCastle } from './stoneCastle';
-import { CONCRETE, DARK, STONE, STONE_DARK, WOOD, WOOD_DARK, type Kit } from './fortKit';
+import { FORT_CONCRETE, DARK, STONE, STONE_DARK, WOOD, WOOD_DARK, type Kit } from './fortKit';
 
 /**
  * Castles and the special towers (repeater, bombard, fire, flak), one look per era
@@ -92,7 +92,7 @@ function logWalls(k: Kit, r: number, y0: number, h: number): void {
  */
 export function dressTower(k: Kit, style: number, level: number): number {
   if (level <= 1) return 0;
-  const base = style === 2 ? CONCRETE : style === 0 ? STONE_DARK : STONE;
+  const base = style === 2 ? FORT_CONCRETE : style === 0 ? STONE_DARK : STONE;
   const lift = level === 2 ? 0.2 : 0.42;
   k.box(STONE_DARK, 0, 0, 0, 1.84, lift * 0.55, 1.84);
   k.box(base, 0, lift * 0.55, 0, 1.7, lift * 0.45, 1.7);
@@ -151,7 +151,7 @@ export function specialTower(k: Kit, w: Kit, kind: EntityKind, era: number, leve
 function flak(k: Kit, era: number): Works {
   if (era <= 5) {
     // Gun pit: concrete ring, sandbag breastwork, ready ammunition round the inside.
-    k.cyl(CONCRETE, 0, 0, 0, 0.92, 0.98, 0.16, 28);
+    k.cyl(FORT_CONCRETE, 0, 0, 0, 0.92, 0.98, 0.16, 28);
     for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 22; i++) {
       const a = ((i + (ring % 2) * 0.5) / 22) * TAU;
       if (ring > 0 && Math.abs(Math.atan2(Math.sin(a - Q), Math.cos(a - Q))) < 0.32) continue; // the way in
@@ -170,8 +170,8 @@ function flak(k: Kit, era: number): Works {
     return { height: 1.9, muzzle: 1.6, mount: 0.17, gun: 'flak' };
   }
   // Later: a hardened pad with a blast ring, control cabin and search radar.
-  k.cyl(CONCRETE, 0, 0, 0, 0.93, 1.0, 0.2, 8, Math.PI / 8);
-  k.cyl(era >= 7 ? 'iron' : CONCRETE, 0, 0.2, 0, 0.72, 0.78, 0.14, 8, Math.PI / 8);
+  k.cyl(FORT_CONCRETE, 0, 0, 0, 0.93, 1.0, 0.2, 8, Math.PI / 8);
+  k.cyl(era >= 7 ? 'iron' : FORT_CONCRETE, 0, 0.2, 0, 0.72, 0.78, 0.14, 8, Math.PI / 8);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
     k.box(i % 2 ? '#d8b23a' : DARK, Math.cos(a) * 0.86, 0.2, Math.sin(a) * 0.86, 0.05, 0.015, 0.34, -a);
@@ -250,8 +250,8 @@ function repeater(k: Kit, w: Kit, era: number, level: number): Works {
     top += 0.12;
   } else {
     top = 1.15;
-    k.cyl(CONCRETE, 0, 0, 0, 0.62, 0.8, 0.45, 8, Math.PI / 8);
-    k.cyl(CONCRETE, 0, 0.45, 0, 0.5, 0.56, 0.55, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0, 0, 0.62, 0.8, 0.45, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0.45, 0, 0.5, 0.56, 0.55, 8, Math.PI / 8);
     k.cyl(DARK, 0, 0.66, 0, 0.545, 0.55, 0.09, 8, Math.PI / 8);
     k.cyl('iron', 0, 1.0, 0, 0.66, 0.6, 0.15, 16);
     if (era >= 7) {
@@ -350,9 +350,9 @@ function bombard(k: Kit, era: number): Works {
     for (const [x, z] of [[-0.55, 0.3], [-0.42, 0.42], [-0.6, 0.12]]) k.ball(era === 4 ? 'iron' : STONE, x, top + 0.07, z, 0.08);
   } else {
     top = 0.95;
-    k.cyl(CONCRETE, 0, 0, 0, 0.88, 1.0, 0.5, 8, Math.PI / 8);
-    k.cyl(CONCRETE, 0, 0.5, 0, 0.8, 0.84, 0.35, 8, Math.PI / 8);
-    k.cyl(CONCRETE, 0, 0.85, 0, 0.78, 0.82, 0.1, 32);
+    k.cyl(FORT_CONCRETE, 0, 0, 0, 0.88, 1.0, 0.5, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0.5, 0, 0.8, 0.84, 0.35, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0.85, 0, 0.78, 0.82, 0.1, 32);
     k.cyl('iron', 0, 0.94, 0, 0.6, 0.62, 0.02, 32);
     // Guard rail round the deck, access ladder, blast door, vision slits, vents.
     for (let i = 0; i < 16; i++) {
@@ -365,18 +365,18 @@ function bombard(k: Kit, era: number): Works {
       const c = 0.8;
       const [x, z] = s ? [u, c] : [c, u];
       k.box(DARK, x, 0.62, z, s ? 0.2 : 0.05, 0.05, s ? 0.05 : 0.2);
-      k.box(CONCRETE, x, 0.68, z, s ? 0.26 : 0.12, 0.03, s ? 0.12 : 0.26);
+      k.box(FORT_CONCRETE, x, 0.68, z, s ? 0.26 : 0.12, 0.03, s ? 0.12 : 0.26);
     }
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU + Q;
-      k.box(CONCRETE, Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9, 0.24, 0.72, 0.3, -a);
+      k.box(FORT_CONCRETE, Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9, 0.24, 0.72, 0.3, -a);
       if (era >= 7) k.box('glow', Math.cos(a) * 1.0, 0.3, Math.sin(a) * 1.0, 0.06, 0.3, 0.08, -a);
     }
     if (era >= 7) k.cyl('glow', 0, 0.62, 0, 0.83, 0.84, 0.05, 24);
     k.box('iron', 0.95, 0.02, 0, 0.05, 0.4, 0.26);
     k.box(DARK, 0.972, 0.28, 0, 0.012, 0.05, 0.12);
     for (const u of [-0.09, 0.09]) k.box('olive', 0.975, 0.06, u, 0.015, 0.3, 0.02);
-    k.box(CONCRETE, 0.95, 0.42, 0, 0.16, 0.05, 0.36);
+    k.box(FORT_CONCRETE, 0.95, 0.42, 0, 0.16, 0.05, 0.36);
     for (const s of [-1, 1]) k.box('iron', s * 0.09, 0, 0.965, 0.02, 0.95, 0.02);
     for (let i = 0; i < 9; i++) k.box('iron', 0, 0.08 + i * 0.1, 0.965, 0.18, 0.014, 0.014);
     k.box('cloth', 0.965, 0.5, 0, 0.012, 0.15, 0.3);
@@ -438,7 +438,7 @@ function fireTower(k: Kit, w: Kit, era: number, level: number): Works {
     return { height: top + 1.0, muzzle: top + 0.6, mount: top + 0.36, flame: top + 0.62 };
   }
   // Modern: armoured pump house with fuel tanks and a projector; nuclear: a caged plasma orb.
-  k.cyl(CONCRETE, 0, 0, 0, 0.66, 0.84, 0.5, 6);
+  k.cyl(FORT_CONCRETE, 0, 0, 0, 0.66, 0.84, 0.5, 6);
   k.cyl('iron', 0, 0.5, 0, 0.5, 0.56, 0.4, 6);
   if (era <= 6) {
     for (const [x, z] of [[-0.62, 0.55], [0.55, -0.62], ...(level >= 2 ? [[-0.7, -0.62]] : [])]) {
@@ -541,21 +541,21 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
   const nuclear = era >= 7;
   const steel = nuclear ? 'iron' : 'olive';
   // Sloped apron and main deck.
-  k.cyl(CONCRETE, 0, 0, 0, 2.35, 2.72, 0.42, 4, Q);
-  k.box(CONCRETE, 0, 0.42, 0, 3.0, 0.5, 3.0);
+  k.cyl(FORT_CONCRETE, 0, 0, 0, 2.35, 2.72, 0.42, 4, Q);
+  k.box(FORT_CONCRETE, 0, 0.42, 0, 3.0, 0.5, 3.0);
   k.box(DARK, 0, 0.6, 0, 3.03, 0.08, 2.3);
   k.box(DARK, 0, 0.6, 0, 2.3, 0.08, 3.03);
-  k.box(CONCRETE, 0, 0.92, 0, 3.16, 0.12, 3.16);
+  k.box(FORT_CONCRETE, 0, 0.92, 0, 3.16, 0.12, 3.16);
   if (nuclear) {
     k.box('glow', 0, 0.8, 0, 3.04, 0.05, 3.04);
     k.cyl('glow', 0, 0.36, 0, 2.38, 2.42, 0.04, 4, Q);
   }
   for (const s of [-1, 1]) for (const o of [-0.9, -0.3, 0.3, 0.9]) {
-    k.box(CONCRETE, s * 1.56, 0.1, o, 0.22, 0.85, 0.14);
-    k.box(CONCRETE, o, 0.1, s * 1.56, 0.14, 0.85, 0.22);
+    k.box(FORT_CONCRETE, s * 1.56, 0.1, o, 0.22, 0.85, 0.14);
+    k.box(FORT_CONCRETE, o, 0.1, s * 1.56, 0.14, 0.85, 0.22);
   }
   // Blast doors.
-  k.box(CONCRETE, 0, 0, 1.72, 0.9, 0.78, 0.4);
+  k.box(FORT_CONCRETE, 0, 0, 1.72, 0.9, 0.78, 0.4);
   k.box('iron', 0, 0.02, 1.93, 0.62, 0.6, 0.04);
   k.box(DARK, 0, 0.02, 1.955, 0.02, 0.6, 0.02);
   for (let i = 0; i < 6; i++) k.box(i % 2 ? DARK : 'gold', -0.375 + i * 0.15, 0.64, 1.94, 0.15, 0.07, 0.04);
@@ -565,13 +565,13 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
     const [x, z] = [sx * 1.36, sz * 1.36];
     const a = Math.atan2(sz, sx);
     if (nuclear) {
-      k.cyl(CONCRETE, x, 0, z, 0.36, 0.5, 1.2, 8);
+      k.cyl(FORT_CONCRETE, x, 0, z, 0.36, 0.5, 1.2, 8);
       k.cyl('iron', x, 1.2, z, 0.12, 0.3, 0.7 + level * 0.12, 8);
       k.ball('glow', x, 2.05 + level * 0.12, z, 0.13 + level * 0.015);
       for (let i = 0; i < 3; i++) k.cyl('glow', x, 1.3 + i * 0.2, z, 0.27 - i * 0.045, 0.27 - i * 0.045, 0.035, 12);
       continue;
     }
-    k.cyl(CONCRETE, x, 0, z, 0.44, 0.52, 1.12, 12);
+    k.cyl(FORT_CONCRETE, x, 0, z, 0.44, 0.52, 1.12, 12);
     k.cyl(steel, x, 1.12, z, 0.38, 0.42, 0.12, 18);
     k.ball(steel, x, 1.22, z, 0.32);
     for (const d of level >= 2 ? [-0.1, 0.1] : [0]) k.tube('iron', x + Math.sin(a) * d, 1.32, z - Math.cos(a) * d, 0.8, 0.055, 0.045, 0.1, -a);
@@ -582,9 +582,9 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
   const bh = 0.62 + level * 0.18;
   const bx = -0.35;
   const bz = -0.35;
-  k.box(CONCRETE, bx, 1.04, bz, 1.5, bh, 1.5);
+  k.box(FORT_CONCRETE, bx, 1.04, bz, 1.5, bh, 1.5);
   k.box(nuclear ? 'glow' : DARK, bx, 1.04 + bh * 0.55, bz, 1.53, 0.12, 1.53);
-  k.box(CONCRETE, bx, 1.04 + bh, bz, 1.62, 0.1, 1.62);
+  k.box(FORT_CONCRETE, bx, 1.04 + bh, bz, 1.62, 0.1, 1.62);
   banner(k, bx + 0.78, 1.04 + bh * 0.95, bz + 0.45, 'x', 0.26, 0.5);
   banner(k, bx + 0.45, 1.04 + bh * 0.95, bz + 0.78, 'z', 0.26, 0.5);
   const deck = 1.14 + bh;
@@ -593,7 +593,7 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
   k.box('iron', bx - 0.6, deck + 0.6, bz - 0.6, 0.4, 0.02, 0.02);
   k.box('iron', bx - 0.6, deck + 0.75, bz - 0.6, 0.26, 0.02, 0.02);
   k.cyl('iron', bx + 0.55, deck, bz - 0.6, 0.03, 0.05, 0.28, 8);
-  k.tube(CONCRETE, bx + 0.52, deck + 0.36, bz - 0.58, 0.1, 0.05, 0.26, 0.5, -0.9);
+  k.tube(FORT_CONCRETE, bx + 0.52, deck + 0.36, bz - 0.58, 0.1, 0.05, 0.26, 0.5, -0.9);
   k.box('iron', bx - 0.55, deck, bz + 0.55, 0.26, 0.14, 0.26);
   pennant(k, bx + 0.7, deck, bz + 0.7, 0.55);
   // Crates and sandbags on the open deck.

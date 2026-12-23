@@ -62,9 +62,12 @@ function flakBarrel(c: Craft, x: number, y: number, len: number, r: number): voi
   for (let i = 0; i < 6; i++) c.ring('steel', x, y, 0.42 + i * 0.075, r * 1.85, r * 0.2, 'z', 14);
 }
 
-/** A part of the hull that turns round the vertical axis at `z`; `make` still builds in the hull's own coordinates. */
-export function turretAt(c: Craft, z: number, make: (c: Craft) => void): void {
-  c.within(0, 0, z, {}, () => c.sub('turret', (t) => t.within(0, 0, -z, {}, () => make(t))));
+/**
+ * A part of the hull that turns round the vertical axis at `z` on a ring at height `y`; `make` still builds in the
+ * hull's own coordinates. Drawn `k` times larger than life, so the weapon is what you notice first.
+ */
+export function turretAt(c: Craft, y: number, z: number, make: (c: Craft) => void, k = 1.25): void {
+  c.within(0, y, z, { scale: k }, () => c.sub('turret', (t) => t.within(0, -y, -z, {}, () => make(t))));
 }
 
 /** Tracks as separate links round sprung road wheels, with the hull above them. `skirt` is the depth of the side plates (0 = open). */
@@ -114,8 +117,8 @@ export function trackedHull(c: Craft, p: Paint, len: number, w: number, o: { whe
     c.box(p, x, 1.02, -0.05, 0.74, 0.07, len - 1.1);
     c.box(p, x, 1.0, h - 0.48, 0.74, 0.06, 0.32, -0.3);
     // The owner's stripe along the fender, broad enough to read from above.
-    c.box('owner', x + s * 0.375, 1.03, -0.05, 0.025, 0.13, len - 1.5);
-    c.box('owner', x + s * 0.3, 1.062, -0.05, 0.16, 0.02, len - 1.5);
+    c.box('owner', x + s * 0.375, 1.0, -0.05, 0.025, 0.2, len - 1.5);
+    c.box('owner', x + s * 0.24, 1.062, -0.05, 0.28, 0.02, len - 1.5);
     if (skirt) for (let i = 0; i < 5; i++) {
       const d = (len - 1.7) / 5;
       c.box(p, x + s * 0.34, 0.98 - skirt / 2, -h + 0.95 + d * (i + 0.5), 0.04, skirt, d - 0.05, 0, 0, s * 0.06);
@@ -141,7 +144,7 @@ export function jerrycan(c: Craft, x: number, y: number, z: number, yaw = 0): vo
 
 /** Industrial Era: a bonneted six-wheeled lorry with a four-barrelled flak mount on its bed. */
 function flakTruck(): Group {
-  const c = new Craft(1.1);
+  const c = new Craft(1.1, { stout: 1.18 });
   // Ladder frame, axles, springs.
   for (const s of [1, -1]) c.box('oliveDark', s * 0.42, 0.82, -0.15, 0.13, 0.2, 6.5);
   for (const z of [2.35, -1.15, -2.35]) c.rod('gunmetal', [-0.95, 0.52, z], [0.95, 0.52, z], 0.08);
@@ -196,7 +199,7 @@ function flakTruck(): Group {
   // Spare wheel behind the cab.
   c.within(0.62, 1.68, 0.22, { yaw: Math.PI / 2 }, () => c.wheel(0, 0, 0, 0.46, 0.22, 1, 'olive'));
   // The mount: pedestal, yoke, four barrels on a common cradle, drum magazines, shield and layers' seats.
-  c.within(0, 1.16, -1.75, {}, () => c.sub('turret', (c) => {
+  c.within(0, 1.16, -1.75, { scale: 1.25 }, () => c.sub('turret', (c) => {
     c.turn('oliveDark', 0, 0, 0, [[0, 0.82], [0.08, 0.82], [0.1, 0.5], [0.34, 0.42], [0.36, 0]], 'y', 24);
     for (const s of [1, -1]) {
       c.slab('oliveDark', [[-0.4, 0.3], [0.4, 0.3], [0.22, 1.2], [-0.12, 1.2]], 0.08, s * 0.52);
@@ -240,7 +243,7 @@ function rocket(c: Craft, len: number, r: number): void {
 
 /** Modern Era: a tracked rocket carrier with four rockets on a raised launcher and a radar. */
 function rocketCarrier(): Group {
-  const c = new Craft(1.0);
+  const c = new Craft(1.0, { stout: 1.18 });
   trackedHull(c, 'olive', 6.6, 2.1);
   // Glacis, driver's hatch and vision blocks, deck grilles, exhaust, tow hooks.
   c.slab('olive', [[2.55, 1.45], [2.35, 1.78], [0.9, 1.84], [0.8, 1.45]], 1.7);
@@ -257,7 +260,7 @@ function rocketCarrier(): Group {
     c.box('gunmetal', s * 1.42, 1.1, 1.75, 0.2, 0.03, 0.24);
     c.rod('gunmetal', [s * 0.95, 1.5, -3.1], [s * 0.95, 3.0, -3.3], 0.014, 0.006, 4);
   }
-  turretAt(c, -0.7, (c) => {
+  turretAt(c, 1.5, -0.7, (c) => {
     // Turntable, cabin with owner's panels, and the launcher arms.
     c.turn('oliveDark', 0, 1.5, -0.7, [[0, 1.0], [0.1, 1.0], [0.14, 0.85], [0.3, 0.8]], 'y', 28);
     c.slab('olive', [[0.05, 1.78], [-0.1, 2.55], [-1.2, 2.62], [-1.45, 1.78]], 1.0);
@@ -318,7 +321,7 @@ function pulseHead(c: Craft, coils: number): void {
 
 /** Nuclear Era: a low crawler whose coils throw pulses into the sky. */
 function pulseCrawler(): Group {
-  const c = new Craft(0.8);
+  const c = new Craft(0.8, { stout: 1.18 });
   trackedHull(c, 'ceramic', 6.4, 2.2);
   // Faceted superstructure, sensor strip, armour tiles, radiators.
   c.slab('ceramic', [[2.7, 1.45], [2.15, 1.95], [0.7, 2.1], [-2.4, 2.1], [-2.95, 1.7], [-2.95, 1.45]], 2.1, 0, { y: 1.8, by: 0.22 });
@@ -331,7 +334,7 @@ function pulseCrawler(): Group {
     c.box('owner', s * 0.6, 2.115, 1.05, 0.34, 0.03, 0.75);
     c.rod('gunmetal', [s * 0.8, 2.0, -2.4], [s * 0.8, 3.0, -2.6], 0.014, 0.006, 4);
   }
-  turretAt(c, -0.35, (c) => {
+  turretAt(c, 2.08, -0.35, (c) => {
     // Turntable and yoke carrying the projector.
     c.turn('gunmetal', 0, 2.08, -0.35, [[0, 0.95], [0.08, 0.95], [0.1, 0.8], [0.26, 0.74], [0.26, 0]], 'y', 32);
     c.ring('glow', 0, 2.19, -0.35, 0.82, 0.018, 'y', 36);
@@ -526,7 +529,7 @@ function howitzerBarrel(c: Craft, len: number, r: number): void {
 
 /** Industrial Era: a steel howitzer with a gun shield on split trails. */
 function howitzer(): Group {
-  const c = new Craft(0.7);
+  const c = new Craft(0.7, { stout: 1.18 });
   for (const s of [1, -1]) {
     c.wheel(s * 0.98, 0.58, 0.25, 0.58, 0.24, s, 'olive');
     // Trails spread behind, each ending in a spade.
@@ -557,7 +560,7 @@ function howitzer(): Group {
 
 /** Six by six lorry with an armoured cab, used by the rocket artillery. */
 function rocketTruck(): Group {
-  const c = new Craft(1.1);
+  const c = new Craft(1.1, { stout: 1.18 });
   for (const s of [1, -1]) {
     c.box('oliveDark', s * 0.45, 0.88, -0.2, 0.15, 0.24, 6.7);
     for (const z of [2.35, -1.3, -2.55]) {
@@ -596,7 +599,7 @@ function rocketTruck(): Group {
     c.rod('steel', [s * 0.95, 1.1, -3.45], [s * 1.0, 0.25, -3.45], 0.06);
     c.turn('gunmetal', s * 1.0, 0.18, -3.45, [[0, 0.2], [0.07, 0.17], [0.09, 0]], 'y', 14);
   }
-  turretAt(c, -2.0, (c) => {
+  turretAt(c, 1.22, -2.0, (c) => {
     // Launcher: twelve tubes in a braced frame on a turntable, two rams beneath.
     c.turn('oliveDark', 0, 1.22, -2.0, [[0, 0.95], [0.12, 0.92], [0.16, 0.7], [0.28, 0.66], [0.28, 0]], 'y', 26);
     for (const s of [1, -1]) {
@@ -648,7 +651,7 @@ function railBarrel(c: Craft, len: number): void {
 
 /** Nuclear Era: a rail gun on a tracked carriage. */
 function railCrawler(): Group {
-  const c = new Craft(0.8);
+  const c = new Craft(0.8, { stout: 1.18 });
   trackedHull(c, 'ceramic', 6.2, 2.1);
   c.slab('ceramic', [[2.7, 1.45], [2.2, 1.85], [1.0, 1.92], [0.8, 1.45]], 1.8, 0, { y: 1.7, by: 0.14 });
   c.box('glass', 0, 1.7, 2.42, 1.2, 0.12, 0.05, -0.7);
@@ -657,7 +660,7 @@ function railCrawler(): Group {
     c.box('greyDark', s * 0.72, 1.68, -2.4, 0.55, 0.4, 1.0);
     for (let i = 0; i < 5; i++) c.box('dark', s * 0.72, 1.89, -2.75 + i * 0.17, 0.42, 0.02, 0.08);
   }
-  turretAt(c, -0.6, (c) => {
+  turretAt(c, 1.48, -0.6, (c) => {
     // Turning part of the rail gun.
     c.turn('gunmetal', 0, 1.48, -0.6, [[0, 1.0], [0.1, 1.0], [0.14, 0.86], [0.3, 0.8], [0.3, 0]], 'y', 30);
     c.ring('glow', 0, 1.62, -0.6, 0.9, 0.018, 'y', 34);
@@ -740,7 +743,7 @@ export function towerGun(kind: TowerGun, era: number, level: number, owner: stri
     c.within(0, 1.2, 0, { pitch: 0.2, scale: [1.15, 1.25, 1] }, () => c.sub('recoil', (b) => railBarrel(b, 4.0 + level * 0.3)));
   }
   const g = c.build(owner);
-  g.scale.setScalar(scale);
+  g.scale.setScalar(scale * 1.15);
   g.rotation.y = Math.PI / 2;
   return g;
 }

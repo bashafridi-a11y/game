@@ -80,14 +80,15 @@ function trackingHead(c: Craft, across: number, up: number, late: boolean, pitch
 
 /** Modern Era: a six-wheeled armoured car with the tracking launcher behind its cab. */
 function salvoTruck(): Group {
-  const c = new Craft(1.0);
+  const c = new Craft(1.0, { stout: 1.18 });
   // Boat-shaped hull with sloped sides, over three axles.
   c.slab('olive', [[3.3, 1.15], [2.9, 0.72], [-2.9, 0.72], [-3.15, 1.1], [-3.0, 1.62], [0.9, 1.62], [1.2, 1.7], [2.35, 1.7], [3.2, 1.34]], 1.95);
   c.slab('olive', [[2.3, 1.7], [1.75, 2.3], [0.72, 2.34], [0.55, 1.7]], 1.8, 0, { y: 2.0, by: 0.14 });
   for (const s of [1, -1]) {
     c.box('glass', s * 0.4, 2.02, 2.06, 0.62, 0.42, 0.04, -0.72);
     c.box('glass', s * 0.86, 2.04, 1.3, 0.04, 0.3, 0.56, 0, 0, s * 0.2);
-    c.box('owner', s * 0.99, 1.3, 0.35, 0.03, 0.3, 2.5);
+    c.box('owner', s * 0.99, 1.3, 0.35, 0.03, 0.46, 2.6);
+    c.box('owner', s * 1.12, 1.31, -1.32, 0.4, 0.03, 2.7);
     c.box('white', s * 1.0, 1.3, 1.72, 0.03, 0.3, 0.1);
     for (const z of [2.15, -0.55, -2.1]) {
       c.wheel(s * 1.1, 0.6, z, 0.6, 0.42, s, 'olive');
@@ -105,13 +106,13 @@ function salvoTruck(): Group {
   c.turn('oliveDark', 0.35, 2.33, 1.2, [[0, 0.3], [0.06, 0.28], [0.08, 0]], 'y', 18);
   c.rod('heat', [-0.85, 1.68, 0.3], [-0.85, 1.68, -0.7], 0.09, 0.09, 12);
   for (let i = 0; i < 5; i++) c.box('dark', 0.35, 1.63, 0.35 - i * 0.12, 0.7, 0.02, 0.05);
-  c.within(0, 1.62, -1.35, {}, () => c.sub('turret', (t) => trackingHead(t, 3, 3, false, 0.5)));
+  c.within(0, 1.62, -1.35, { scale: [1.12, 1.3, 1.3] }, () => c.sub('turret', (t) => trackingHead(t, 3, 3, false, 0.5)));
   return c.build();
 }
 
 /** Nuclear Era: a tracked crawler with bigger pods of glowing darts. */
 function swarmCrawler(): Group {
-  const c = new Craft(0.8);
+  const c = new Craft(0.8, { stout: 1.18 });
   trackedHull(c, 'ceramic', 6.4, 2.1);
   c.slab('ceramic', [[2.7, 1.45], [2.1, 1.98], [0.8, 2.06], [0.45, 1.5], [0.45, 1.45]], 1.95, 0, { y: 1.8, by: 0.2 });
   c.box('glass', 0, 1.78, 2.38, 1.3, 0.14, 0.05, -0.75);
@@ -121,7 +122,7 @@ function swarmCrawler(): Group {
     c.rod('glow', [s * 1.06, 1.42, 2.2], [s * 1.06, 1.42, -2.8], 0.018, 0.018, 5);
     c.box('greyDark', s * 0.7, 1.66, -2.6, 0.6, 0.34, 0.8);
   }
-  c.within(0, 1.48, -0.95, {}, () => c.sub('turret', (t) => trackingHead(t, 4, 3, true, 0.5)));
+  c.within(0, 1.48, -0.95, { scale: [1.12, 1.3, 1.3] }, () => c.sub('turret', (t) => trackingHead(t, 4, 3, true, 0.5)));
   return c.build();
 }
 
@@ -148,7 +149,7 @@ function erector(c: Craft, len: number, r: number, pitch: number, late: boolean)
 
 /** Modern Era: an eight-wheeled carrier under one great missile. */
 function missileTruck(): Group {
-  const c = new Craft(1.1);
+  const c = new Craft(1.1, { stout: 1.18 });
   const axles = [3.7, 2.2, -1.9, -3.4];
   for (const s of [1, -1]) {
     c.box('oliveDark', s * 0.5, 0.98, -0.1, 0.18, 0.3, 9.2);
@@ -156,7 +157,10 @@ function missileTruck(): Group {
       c.wheel(s * 1.18, 0.64, z, 0.64, 0.44, s, 'olive');
       c.rod('gunmetal', [0, 0.64, z], [s * 1.0, 0.64, z], 0.1);
     }
-    for (const [z, d] of [[2.95, 3.0], [-2.65, 3.0]]) c.box('olive', s * 1.18, 1.36, z, 0.56, 0.07, d);
+    for (const [z, d] of [[2.95, 3.0], [-2.65, 3.0]]) {
+      c.box('olive', s * 1.18, 1.36, z, 0.56, 0.07, d);
+      c.box('owner', s * 1.24, 1.405, z, 0.3, 0.025, d);
+    }
     // Stowage between the axle pairs, its doors in the owner's colour, and stabiliser legs.
     c.box('olive', s * 1.1, 1.0, 0.15, 0.56, 0.66, 2.0);
     c.box('owner', s * 1.39, 1.04, 0.15, 0.03, 0.42, 1.7);
@@ -189,13 +193,13 @@ function missileTruck(): Group {
     c.rod('steel', [s * 0.4, 1.25, -0.9], [s * 0.4, 2.85, -1.05], 0.12, 0.09, 12);
     c.rod('gunmetal', [s * 0.4, 1.25, -0.9], [s * 0.4, 2.1, -0.98], 0.17, 0.17, 12);
   }
-  c.within(0, 1.62, -3.7, {}, () => erector(c, 7.6, 0.5, 0.5, false));
+  c.within(0, 1.62, -3.7, {}, () => erector(c, 7.6, 0.62, 0.5, false));
   return c.build();
 }
 
 /** Nuclear Era: the same reach on a tracked ceramic hull. */
 function starfallCarrier(): Group {
-  const c = new Craft(0.8);
+  const c = new Craft(0.8, { stout: 1.18 });
   trackedHull(c, 'ceramic', 8.2, 2.3);
   c.slab('ceramic', [[3.6, 1.45], [2.9, 2.05], [1.7, 2.12], [1.5, 1.45]], 2.1, 0, { y: 1.8, by: 0.2 });
   c.box('glass', 0, 1.8, 3.2, 1.5, 0.15, 0.05, -0.72);
@@ -207,7 +211,7 @@ function starfallCarrier(): Group {
     c.rod('steel', [s * 0.4, 1.45, -0.6], [s * 0.4, 2.95, -0.75], 0.12, 0.09, 12);
     for (let i = 0; i < 3; i++) c.turn('gunmetal', s * 0.85, 1.48, 0.9 - i * 0.5, [[0, 0.18], [0.34, 0.18], [0.38, 0.12], [0.38, 0]], 'y', 14);
   }
-  c.within(0, 1.75, -3.3, {}, () => erector(c, 6.9, 0.52, 0.52, true));
+  c.within(0, 1.75, -3.3, {}, () => erector(c, 6.9, 0.64, 0.52, true));
   return c.build();
 }
 
