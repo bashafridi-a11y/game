@@ -77,6 +77,8 @@ const FINISHES = {
   tar: { color: '#33271e', rough: 0.8, metal: 0, kind: WOOD },
   deckWood: { color: '#b99c74', rough: 0.85, metal: 0, kind: WOOD },
   skin: { color: '#b98360', rough: 0.7, metal: 0, kind: PLAIN },
+  /** Pale smooth plating of Nuclear Era ships. */
+  shell: { color: '#b9bfbb', rough: 0.45, metal: 0.15, kind: PANEL },
   black: { color: '#25282b', rough: 0.6, metal: 0.2, kind: PANEL },
   buff: { color: '#c39a5c', rough: 0.6, metal: 0.05, kind: PANEL },
   cream: { color: '#ddd5bf', rough: 0.6, metal: 0.03, kind: PANEL },

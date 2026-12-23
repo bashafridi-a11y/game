@@ -64,7 +64,8 @@ describe('aircraft, guns and vehicles', () => {
     const act = makeAction(tank)!;
     expect(act.hasTurret).toBe(true);
     for (let i = 0; i < 200; i++) act.aim(-3, 16);
-    expect(tank.getObjectByName('turret')!.rotation.y).toBeCloseTo(-3, 2);
+    const q = tank.getObjectByName('turret')!.quaternion;
+    expect(2 * Math.atan2(q.y, q.w)).toBeCloseTo(-3, 2);
   });
 
   it('kicks barrels back and swings throwing arms, then brings both home', () => {
