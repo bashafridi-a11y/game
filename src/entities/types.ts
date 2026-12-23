@@ -215,6 +215,11 @@ export function unlocked(kind: EntityKind, era: number): boolean {
 }
 
 /** Military kinds (for AI and HUD grouping). */
+/** Things on wheels or tracks: they turn slowly, raise dust and rumble. */
+export function isVehicle(kind: EntityKind): boolean {
+  return kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'salvotruck' || kind === 'missiletruck';
+}
+
 export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'tank', 'aircraft', 'flaktrack', 'salvotruck', 'missiletruck'];
 /** Aeroplanes (the AI runs them as a separate wing, see systems/aiAir.ts). */
 export const WING_KINDS: EntityKind[] = ['fighter', 'bomber'];

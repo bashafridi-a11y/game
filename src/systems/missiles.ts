@@ -64,14 +64,40 @@ function caught(s: GameState, m: Missile, def: KindDef, id: EntityId): boolean {
   return Math.hypot(s.c.position[id].x - m.x, s.c.position[id].y - m.y) <= m.blast;
 }
 
+/** A salvo rocket whose target is gone turns to the nearest enemy round there; 0 when there is none. */
+function seek(s: GameState, m: Missile, reach: number): EntityId {
+  let best = 0;
+  let near = reach;
+  for (const id of s.entities) {
+    if (s.c.owner[id] === m.player || s.c.inside[id] !== undefined || s.c.health[id] === undefined || underwater(s, id)) continue;
+    const d = KINDS[s.c.kind[id]];
+    if (d.fortification || (d.flying && !KINDS[m.kind].antiAir)) continue;
+    const [x, y] = centre(s, id);
+    const far = Math.max(0, Math.hypot(x - m.x, y - m.y) - (d.isBuilding ? d.size / 2 : 0));
+    if (far < near) [best, near] = [id, far];
+  }
+  return best;
+}
+
 export function missileSystem(s: GameState): void {
   if (!s.missiles.length) return;
   const due: Missile[] = [];
   for (const m of s.missiles) {
+    const spec = KINDS[m.kind].salvo;
+    if (spec) {
+      if (m.start >= s.tick) {
+        // Still in its tube: it leaves from where the launcher is now, or is lost with it.
+        if (!alive(s, m.from)) {
+          m.impact = -1;
+          continue;
+        }
+        [m.x0, m.y0] = centre(s, m.from);
+      }
+      if (!alive(s, m.target) || s.c.inside[m.target] !== undefined) m.target = seek(s, m, spec.reach);
+    }
     if (alive(s, m.target) && s.c.inside[m.target] === undefined) [m.x, m.y] = centre(s, m.target);
     if (m.impact <= s.tick) due.push(m);
   }
-  if (!due.length) return;
   s.missiles = s.missiles.filter((m) => m.impact > s.tick);
   for (const m of due) {
     const def = KINDS[m.kind];

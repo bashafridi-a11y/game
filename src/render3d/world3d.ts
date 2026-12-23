@@ -51,7 +51,7 @@ import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
-import { KINDS, STRIKE, flightAlt, type EntityKind } from '../entities/types';
+import { KINDS, STRIKE, flightAlt, isVehicle, type EntityKind } from '../entities/types';
 import { maxHpFor, levelOf, unitEra, unitLook } from '../engine/stats';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
@@ -613,7 +613,7 @@ export class Renderer3D {
       const sel = selected.has(id);
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
-      if (cb && (def.attack!.range >= 2 || def.heal || def.winged)) {
+      if (cb && !def.missile && !def.salvo && (def.attack!.range >= 2 || def.heal || def.winged)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
@@ -763,7 +763,7 @@ export class Renderer3D {
         const mo = e?.mo ?? makeMotion(pos.x, pos.y, hash2(id, 1, 9) * Math.PI * 2);
         const ringAt = e?.ringAt ?? -1e9;
         if (e) this.scene.remove(e.obj);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
+        const big = isVehicle(kind) || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
@@ -859,14 +859,14 @@ export class Renderer3D {
         face = null; // an aeroplane points where it flies
         turnTo(e.mo, -flight.h, 0.07, dt);
       }
-      const machine = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || !!def.naval;
+      const machine = isVehicle(kind) || !!def.flying || !!def.naval;
       if (face) {
         const dx = face[0] - ix;
         const dz = face[1] - iz;
         if (dx * dx + dz * dz > 1e-4) turnTo(e.mo, Math.atan2(-dz, dx), machine ? 0.14 : 0.06, dt);
       }
       if (moving) {
-        const heavy = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry';
+        const heavy = isVehicle(kind) || kind === 'cavalry';
         if (def.naval) {
           // A wake of white water astern.
           if (Math.random() < dt * 6) this.fx3.emit('steam', ix - (pos.x - pr!.x) * 8, 0.05, iz - (pos.y - pr!.y) * 8, 1, 0.25);
@@ -913,7 +913,7 @@ export class Renderer3D {
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
         const top = project(ix, uy + e.height + 0.1, iz);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry' || !!def.winged;
+        const big = isVehicle(kind) || kind === 'cavalry' || !!def.winged;
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing, group });
       }
     }

@@ -847,6 +847,36 @@ function flakSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   return { canvas: c, ax: gx, ay: gy };
 }
 
+/** Launcher trucks: a tilted block of rocket tubes, or one great missile on its rail. */
+function launcherSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
+  const [c, ctx] = makeCanvas(64, 50);
+  const gx = 32;
+  const gy = 44;
+  groundShadow(ctx, gx, gy - 1, 24, 5);
+  const late = look.era >= 7;
+  const hull = late ? '#a9afb4' : '#59603f';
+  if (late) treads(ctx, gx - 22, gy - 8, 44, anim === 'walk' ? frame : 0);
+  else for (const x of [-17, -8, 4, 15]) ellipse(ctx, gx + x, gy - 4, 4, 4, '#1e1e1e');
+  rect(ctx, gx - 22, gy - 13, 44, 5, hull);
+  rect(ctx, gx + 12, gy - 22, 10, 10, shadeHex(hull, 1.15));
+  rect(ctx, gx + 16, gy - 20, 5, 4, late ? '#6ad8ff' : '#8ab0c8');
+  rect(ctx, gx - 22, gy - 11, 44, 2, look.color);
+  if (look.kind === 'salvotruck') {
+    for (let i = 0; i < 4; i++) line(ctx, gx - 16 + i * 4, gy - 15, gx - 4 + i * 4, gy - 31, i % 2 ? shadeHex(hull, 0.75) : shadeHex(hull, 1.25), 4);
+    for (let i = 0; i < 4; i++) ellipse(ctx, gx - 4 + i * 4, gy - 32, 2, 2, late ? '#6ad8ff' : '#a83a2a');
+  } else {
+    line(ctx, gx - 18, gy - 14, gx + 6, gy - 30, shadeHex(hull, 0.7), 3);
+    if (!(anim === 'attack' && frame === 1)) {
+      line(ctx, gx - 18, gy - 19, gx + 5, gy - 34, '#e2dfd5', 6);
+      line(ctx, gx + 5, gy - 34, gx + 10, gy - 37, late ? '#6ad8ff' : '#a83a2a', 4);
+      line(ctx, gx - 20, gy - 24, gx - 15, gy - 15, look.color, 3);
+    }
+  }
+  if (anim === 'attack' && frame === 1) ellipse(ctx, gx - 18, gy - 17, 4, 4, '#ffd040');
+  outline(c);
+  return { canvas: c, ax: gx, ay: gy };
+}
+
 /** Build one animation frame (facing right). `tick` drives rotor/exhaust flicker. */
 export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): Sprite {
   const { kind, faction } = look;
@@ -856,6 +886,7 @@ export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): 
   if (kind === 'aircraft') return aircraftSprite(look, anim, frame, tick);
   if (kind === 'fighter' || kind === 'bomber') return planeSprite(look, anim, frame, tick);
   if (kind === 'flaktrack') return flakSprite(look, anim, frame);
+  if (kind === 'salvotruck' || kind === 'missiletruck') return launcherSprite(look, anim, frame);
   if (kind === 'drone') return droneSprite(look, tick);
   if (kind === 'fisher' || kind === 'warship' || kind === 'siegeship' || kind === 'transport') return shipSprite(look, anim, frame);
   return humanoid(look, anim, frame);
