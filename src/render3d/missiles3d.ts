@@ -1,7 +1,7 @@
 import { AdditiveBlending, ConeGeometry, CylinderGeometry, BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3 } from 'three';
 import type { GameState, Missile } from '../engine/state';
 import { KINDS, flightAlt } from '../entities/types';
-import { missileKey } from '../systems/missiles';
+import { isSalvo, missileKey } from '../systems/missiles';
 import type { Effects3D } from './effects3d';
 
 /**
@@ -25,6 +25,7 @@ const LOOKS: Partial<Record<Missile['kind'], Look>> = {
   missiletruck: { size: 0.85, tube: 0.95, boom: 1.2 },
   missilesite: { size: 0.95, tube: 1.3, boom: 1.4 },
   salvotruck: { size: 0.3, tube: 0.65, boom: 0.35, arc: 0.4 },
+  signature: { size: 0.24, tube: 0.55, boom: 0.3, arc: 0.55 },
   rocketpost: { size: 0.32, tube: 0.8, boom: 0.38, arc: 0.4 },
   rockettower: { size: 0.32, tube: 2.05, boom: 0.38, arc: 0.25 },
 };
@@ -91,7 +92,7 @@ export class Missiles3D {
       const key = missileKey(m);
       live.add(key);
       const under = !!KINDS[m.kind].missile?.under;
-      const small = !!KINDS[m.kind].salvo;
+      const small = isSalvo(m);
       const look = lookOf(m);
       const water = !!KINDS[m.kind].naval;
       const h0 = under ? -0.03 : (water ? 0 : groundAt(m.x0, m.y0)) + look.tube;

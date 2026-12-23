@@ -1,7 +1,7 @@
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { SIM_DT, populationOf, say, spawn, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, pay, refund } from '../engine/world';
-import { ERAS, eraName } from '../entities/eras';
+import { ERAS } from '../entities/eras';
 import { displayName, factionOf } from '../entities/factions';
 import { decreeSpeed } from '../entities/decrees';
 import { ADVANCE_TIME, KINDS, SCAN, STRIKE, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
@@ -19,7 +19,7 @@ export const MAX_QUEUE = 5;
 
 /** Cost of a kind for a faction (Tidewardens build with less wood). */
 export function costOf(kind: EntityKind, faction: string): Partial<Resources> {
-  const c = { ...KINDS[kind].cost };
+  const c = { ...kindDef(kind, faction).cost };
   if (KINDS[kind].isBuilding && c.wood) c.wood = Math.round(c.wood * factionOf(faction).buildingWood);
   return c;
 }
@@ -83,7 +83,7 @@ export function itemTime(item: ProductionItem, faction = '', level = 1, kind: En
   if (item === 'scan') return SCAN.time;
   if (isResearch(item)) return item.startsWith('refit.') ? REFIT_TIME : techTime(level);
   if (item === 'fortify') return defenceTime(kind, level);
-  return KINDS[item].buildTime;
+  return kindDef(item, faction).buildTime;
 }
 
 /** Seconds the item at the front of a building's queue takes. */
@@ -191,7 +191,7 @@ export function fortify(s: GameState, id: EntityId): void {
   keepHealthRatio(s, [id], () => (s.c.level[id] = lvl));
   const kind = s.c.kind[id];
   const owner = s.players[s.c.owner[id]];
-  say(s, -1, owner.id, `${eraName(kind, owner.era, KINDS[kind].name)} raised to level ${DEFENCE_LEVELS[lvl - 1].name}.`);
+  say(s, -1, owner.id, `${displayName(kind, owner.era, owner.faction)} raised to level ${DEFENCE_LEVELS[lvl - 1].name}.`);
 }
 
 /** Training queues, era research, upgrades and silo charging. */

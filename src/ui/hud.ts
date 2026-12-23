@@ -338,6 +338,7 @@ export class Hud {
         : displayName(item, unitEra(pl, item), pl.faction);
       let blurb = '';
       if (item === 'unique') blurb = ` · ${factionOf(pl.faction).uniqueBlurb}`;
+      else if (item === 'signature') blurb = ` · ${factionOf(pl.faction).engineBlurb}`;
       else if (item === 'hero') blurb = ` · ${factionOf(pl.faction).heroBlurb} One at a time.`;
       else if (item === 'strike') blurb = ' · Charges one strike; launch it at any spot on the map';
       else if (item === 'scan') blurb = ` · Readies one scan: see everything within ${scanRadius(s, this.player)} tiles of any spot for ${SCAN.seconds}s`;

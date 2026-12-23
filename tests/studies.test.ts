@@ -67,7 +67,7 @@ describe('specialised buildings', () => {
   it('every arm has its own building', () => {
     expect(KINDS.barracks.trains).toEqual(['melee', 'ranged', 'unique']);
     expect(KINDS.stable.trains).toEqual(['cavalry']);
-    expect(KINDS.workshop.trains).toEqual(['siege']);
+    expect(KINDS.workshop.trains).toEqual(['siege', 'signature']);
     expect(kindDef('stable', 'sun').trains).toContain('unique');
     expect(kindDef('barracks', 'sun').trains).not.toContain('unique');
   });

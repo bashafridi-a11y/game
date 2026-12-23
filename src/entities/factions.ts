@@ -1,16 +1,24 @@
 import type { ResourceName } from '../engine/state';
-import { eraName } from './eras';
+import { ERAS, eraName } from './eras';
+import { ARSENAL } from './arsenal';
+import { NATIONS } from './nations';
 import { FACTION_PATCHES, kindDef, type EntityKind, type KindPatch } from './types';
 
 /**
  * Playable cultures. Each has economic bonuses, a unique unit (trained at the
  * barracks, or the stables for riders, from the Medieval Era) and a hero (one at a time, from the Iron Age).
- * All names and designs are original to Epochs.
+ * The first four are our own inventions; the nations of history (nations.ts) follow them. Every
+ * people also has its own war engine (`signature`) and its own names for its soldiers (arsenal.ts).
+ * Leaders, special units and bonuses are original to Epochs throughout.
  */
 export interface FactionDef {
   id: string;
   name: string;
   motto: string;
+  /** A nation of real history (the menu groups them). */
+  history?: boolean;
+  /** How this people makes war, in one line. */
+  style: string;
   /** One-line summary of bonuses for the menu. */
   bonusText: string[];
   gather: Partial<Record<ResourceName, number>>;
@@ -23,6 +31,8 @@ export interface FactionDef {
   /** Per-kind stat patches, including the unique unit and hero. */
   patches: Partial<Record<EntityKind, KindPatch>>;
   uniqueBlurb: string;
+  /** Its war engine from the siege workshop. */
+  engineBlurb: string;
   heroBlurb: string;
   /** The campy commander voice used when this faction is the computer opponent. */
   taunts: {
@@ -39,12 +49,14 @@ export interface FactionDef {
   };
 }
 
-export const FACTIONS: FactionDef[] = [
+/** The four peoples the game began with; the campaign tells their story. */
+export const ORIGINALS: FactionDef[] = [
   {
     id: 'ashen',
     name: 'Ashen Clans',
     motto: 'We are what the fire could not take.',
-    bonusText: ['Wood gathered 20% faster', 'Foot soldiers move 15% faster', 'Unique: Cinder Berserker (regenerates)'],
+    style: 'Great axes in the front line and burning pots over the wall.',
+    bonusText: ['Wood gathered 20% faster', 'Foot soldiers move 15% faster', 'Unique: Cinder Berserker (regenerates)', 'War engine: Ember Slinger (splashing fire)'],
     gather: { wood: 1.2 },
     buildingWood: 1,
     advanceTime: 1,
@@ -52,9 +64,11 @@ export const FACTIONS: FactionDef[] = [
     patches: {
       melee: { speed: 1.6 },
       unique: { name: 'Cinder Berserker', maxHp: 60, speed: 1.65, attack: { damage: 9, range: 0.7, cooldown: 1.3 }, regen: 1, role: 'infantry' },
+      signature: { fires: 'firepot', attack: { damage: 15, range: 6, cooldown: 3.8 }, splash: [1.1], minRange: 1.5, vsBuildings: 1.6 },
       hero: { name: 'Brannagh the Unburnt', maxHp: 320, attack: { damage: 20, range: 0.8, cooldown: 1.2 }, regen: 2.5, role: 'infantry' },
     },
     uniqueBlurb: 'Fast axe-swinging infantry that heals itself between fights.',
+    engineBlurb: 'Lobs pots of burning pitch that splash fire over a crowd.',
     heroBlurb: 'Brannagh the Unburnt: a towering warrior who shrugs off wounds.',
     taunts: {
       start: 'Brannagh here! Your little camp smells like kindling. I brought matches.',
@@ -72,16 +86,19 @@ export const FACTIONS: FactionDef[] = [
     id: 'tide',
     name: 'Tidewardens',
     motto: 'The river gives, the river keeps.',
-    bonusText: ['Farms yield 50% more food', 'Buildings cost 15% less wood', 'Unique: Harpoon Thrower (beats cavalry and siege)'],
+    style: 'Tridents, nets and barbed harpoons, on the water and off it.',
+    bonusText: ['Farms yield 50% more food', 'Buildings cost 15% less wood', 'Unique: Harpoon Thrower (beats cavalry and siege)', 'War engine: Harpoon Ballista (beats vehicles)'],
     gather: {},
     buildingWood: 0.85,
     advanceTime: 1,
     cropYield: 1.5,
     patches: {
       unique: { name: 'Harpoon Thrower', maxHp: 50, speed: 1.5, attack: { damage: 7, range: 4, cooldown: 1.8 }, antiAir: true, role: 'archer', bonus: { cavalry: 3, siege: 1.6, vehicle: 1.6 } },
+      signature: { fires: 'bolt', attack: { damage: 20, range: 7.5, cooldown: 3.6 }, vsBuildings: 0.8, bonus: { cavalry: 1.6, vehicle: 1.8, naval: 1.5, siege: 1.3 } },
       hero: { name: 'Admiral Quillon Vane', maxHp: 240, speed: 1.7, attack: { damage: 14, range: 5, cooldown: 1.4 }, antiAir: true, role: 'archer' },
     },
     uniqueBlurb: 'Ranged skirmisher whose barbed harpoons punish riders and engines.',
+    engineBlurb: 'Shoots a heavy harpoon that stops riders, vehicles and ships.',
     heroBlurb: 'Admiral Quillon Vane: a dead-eye with a spyglass and too many medals.',
     taunts: {
       start: 'Admiral Vane, at your disservice! Do try to keep your boots dry.',
@@ -99,7 +116,8 @@ export const FACTIONS: FactionDef[] = [
     id: 'sun',
     name: 'Sunspire Dominion',
     motto: 'All roads end at the golden gate.',
-    bonusText: ['Gold gathered 25% faster', 'Eras advance 25% faster', 'Unique: Sun Lancer (armoured cavalry)'],
+    style: 'Gilded curved blades, proud riders and mirrors that burn.',
+    bonusText: ['Gold gathered 25% faster', 'Eras advance 25% faster', 'Unique: Sun Lancer (armoured cavalry)', 'War engine: Golden Mirror (burning beam)'],
     gather: { gold: 1.25 },
     buildingWood: 1,
     advanceTime: 0.75,
@@ -109,9 +127,11 @@ export const FACTIONS: FactionDef[] = [
       barracks: { trains: ['melee', 'ranged'] },
       stable: { trains: ['cavalry', 'unique'] },
       unique: { name: 'Sun Lancer', maxHp: 90, speed: 2.1, attack: { damage: 9, range: 0.8, cooldown: 1.7 }, role: 'cavalry' },
+      signature: { fires: 'sunbeam', maxHp: 55, attack: { damage: 5, range: 6.5, cooldown: 1 }, vsBuildings: 1.2, bonus: { naval: 1.3 } },
       hero: { name: 'Empress Saffira', maxHp: 300, speed: 2.2, attack: { damage: 17, range: 0.9, cooldown: 1.3 }, regen: 1.5, role: 'cavalry' },
     },
     uniqueBlurb: 'Heavy lancers in gilded armour that ride down archers.',
+    engineBlurb: 'Gathers the sun into a steady burning beam.',
     heroBlurb: 'Empress Saffira: rides a golden charger, never misses a parade.',
     taunts: {
       start: 'Kneel before Empress Saffira! Or at least curtsy. Curtsying is fine.',
@@ -129,7 +149,8 @@ export const FACTIONS: FactionDef[] = [
     id: 'iron',
     name: 'Ironmarch League',
     motto: 'Measure twice, siege once.',
-    bonusText: ['Buildings have 25% more hit points', 'Siege engines and tanks have 25% more hit points', 'Unique: Bombardier (blasts buildings)'],
+    style: 'Halberds, plate armour and guns with far too many barrels.',
+    bonusText: ['Buildings have 25% more hit points', 'Siege engines and tanks have 25% more hit points', 'Unique: Bombardier (blasts buildings)', 'War engine: Thunder Organ (mows down infantry)'],
     gather: { stone: 1.15 },
     buildingWood: 1,
     advanceTime: 1,
@@ -143,9 +164,11 @@ export const FACTIONS: FactionDef[] = [
       barracks: { maxHp: 1500 },
       castle: { maxHp: 5250 },
       unique: { name: 'Bombardier', maxHp: 50, speed: 1.2, attack: { damage: 10, range: 4.5, cooldown: 2.6 }, vsBuildings: 2.5, role: 'archer' },
+      signature: { fires: 'organ', maxHp: 80, attack: { damage: 5.5, range: 5, cooldown: 3.6 }, shots: [5], vsBuildings: 0.5, bonus: { cavalry: 1.2, vehicle: 0.5 } },
       hero: { name: 'Chief Engineer Odo Gearwright', maxHp: 280, speed: 1.4, attack: { damage: 18, range: 5, cooldown: 1.8 }, vsBuildings: 2, regen: 1.5, antiAir: true, role: 'archer' },
     },
     uniqueBlurb: 'Grenadiers with fizzing charges that crack walls.',
+    engineBlurb: 'Many barrels fired at once: mows down foot soldiers up close.',
     heroBlurb: 'Chief Engineer Odo Gearwright: carries a wrench the size of a door.',
     taunts: {
       start: 'Odo Gearwright reporting! I have drawn up 400 pages of plans to defeat you.',
@@ -161,6 +184,8 @@ export const FACTIONS: FactionDef[] = [
   },
 ];
 
+export const FACTIONS: FactionDef[] = [...ORIGINALS, ...NATIONS];
+
 for (const f of FACTIONS) FACTION_PATCHES[f.id] = f.patches;
 
 export function factionOf(id: string): FactionDef {
@@ -170,5 +195,6 @@ export function factionOf(id: string): FactionDef {
 /** Display name for a kind owned by a player of this era and faction. */
 export function displayName(kind: EntityKind, era: number, faction: string): string {
   const def = kindDef(kind, faction);
-  return kind === 'unique' || kind === 'hero' ? def.name : eraName(kind, era, def.name);
+  if (kind === 'unique' || kind === 'hero') return def.name;
+  return ARSENAL[faction]?.[kind]?.[Math.min(era, ERAS.length - 1)] || eraName(kind, era, def.name);
 }

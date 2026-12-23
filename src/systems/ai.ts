@@ -5,7 +5,7 @@ import { defOf, garrisonOf, populationOf, populationWithQueued, say, type Entity
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
 import { TOWER_KINDS, isStronghold } from '../entities/defences';
 import { ERAS } from '../entities/eras';
-import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
+import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost } from './production';
 import { isLineItem, isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
@@ -562,7 +562,7 @@ function think(s: GameState, p: number): void {
   };
   const producers = mine(s, p).filter((id) => ['barracks', 'stable', 'workshop', 'factory', 'airfield'].includes(s.c.kind[id]));
   // Every building trains its own arm now, so riders and engines are kept to a share of the army.
-  const SHARE: Partial<Record<EntityKind, number>> = { cavalry: 0.3, siege: 0.15, aircraft: 0.25, salvotruck: 0.15, missiletruck: 0.1, flaktrack: (ai.intel.air ?? 0) >= 1 ? 0.2 : 0.08 };
+  const SHARE: Partial<Record<EntityKind, number>> = { cavalry: 0.3, siege: 0.12, signature: 0.12, aircraft: 0.25, salvotruck: 0.15, missiletruck: 0.1, flaktrack: (ai.intel.air ?? 0) >= 1 ? 0.2 : 0.08 };
   const enough = (item: ProductionItem): boolean => {
     const share = SHARE[item as EntityKind];
     return share !== undefined && army.filter((id) => s.c.kind[id] === item).length >= Math.max(1, Math.ceil((army.length + 1) * share));
@@ -741,7 +741,7 @@ function think(s: GameState, p: number): void {
   // --- Scouting: one fast unit rides to the enemy base and back, to see their army.
   // (With waystones to fight over, the first few soldiers have better things to do.)
   if (ai.nextScout >= 0 && s.tick >= ai.nextScout && !ai.scout && foeHome && (!s.frontier || army.length >= 5)) {
-    const pick = [...atHome].sort((a, b) => defOf(s, b).speed - defOf(s, a).speed || a - b).find((id) => !defOf(s, id).heal && s.c.kind[id] !== 'hero' && s.c.kind[id] !== 'siege');
+    const pick = [...atHome].sort((a, b) => defOf(s, b).speed - defOf(s, a).speed || a - b).find((id) => !defOf(s, id).heal && s.c.kind[id] !== 'hero' && !isSiege(s.c.kind[id]));
     const scout = pick ?? (workers.length >= 12 ? workers.find((w) => s.c.worker[w].task === 'gather') : undefined);
     if (scout !== undefined) {
       ai.scout = scout;
@@ -869,7 +869,7 @@ function partyThink(s: GameState, p: number, atHome: EntityId[], home: [number, 
   }
   if (s.tick < ai.nextParty || ai.musterAt >= 0) return;
   ai.nextParty = s.tick + lv.partyGap;
-  const fit = atHome.filter((id) => canClaim(s, id) && s.c.kind[id] !== 'hero' && s.c.kind[id] !== 'siege' && s.c.health[id] > maxHpFor(s, id) * 0.6);
+  const fit = atHome.filter((id) => canClaim(s, id) && s.c.kind[id] !== 'hero' && !isSiege(s.c.kind[id]) && s.c.health[id] > maxHpFor(s, id) * 0.6);
   if (!fit.length) return;
   const cache = f.caches.filter((c) => s.fog[p][idx(s.map, Math.floor(c.x), Math.floor(c.y))] > 0).sort((a, b) => far(a.x, a.y) - far(b.x, b.y) || a.id - b.id)[0];
   // The one in the middle and any the enemy holds are worth a longer walk.

@@ -1,7 +1,7 @@
 import { garrisonOf, type EntityId, type GameState } from '../engine/state';
 import { distToEntity } from '../engine/world';
 import { isStronghold } from '../entities/defences';
-import { eraName } from '../entities/eras';
+import { displayName } from '../entities/factions';
 import { KINDS } from '../entities/types';
 import { garrisonBoost } from '../systems/combat';
 import { canBoard, canShelter } from '../systems/commands';
@@ -80,7 +80,7 @@ export function garrisonTipText(s: GameState, player: number, own: EntityId[], t
   if (!units.length) return null;
   const plan = planGarrison(s, player, units, target);
   if (!plan) return null;
-  const name = eraName(s.c.kind[target], s.players[player].era, KINDS[s.c.kind[target]].name);
+  const name = displayName(s.c.kind[target], s.players[player].era, s.players[player].faction);
   if (!plan.able) return plan.ship ? null : { title: 'Only units on foot can garrison', detail: `Riders and machines stay outside the ${name}`, ok: false };
   if (!plan.go.length) return { title: `${name} is full`, detail: `${plan.cap - plan.free} of ${plan.cap} places taken`, ok: false };
   const n = plan.go.length;

@@ -2,7 +2,7 @@ import { STUDIES, STUDY_LEVELS, studiesAt, studyCost } from '../entities/studies
 import { CARRY_CAP, YARD_BONUS, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
 import { ERAS, eraName } from '../entities/eras';
-import { FACTIONS } from '../entities/factions';
+import { FACTIONS, displayName } from '../entities/factions';
 import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
@@ -37,7 +37,7 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'signature', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
 const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
@@ -177,7 +177,7 @@ function erasTable(): Block {
 function factionBlocks(): Block[] {
   const out: Block[] = [];
   for (const f of FACTIONS) {
-    out.push({ h: f.name }, { p: `“${f.motto}”` }, { list: [...f.bonusText, `Unique unit: ${kindDef('unique', f.id).name}. ${f.uniqueBlurb}`, `Hero: ${f.heroBlurb}`] });
+    out.push({ h: f.name }, { p: `“${f.motto}” ${f.style}` }, { list: [...f.bonusText.filter((b) => !/^(Unique|War engine)/.test(b)), `Unique unit: ${kindDef('unique', f.id).name}. ${f.uniqueBlurb}`, `War engine: ${displayName('signature', KINDS.signature.minEra!, f.id)}. ${f.engineBlurb}`, `Hero: ${f.heroBlurb}`] });
   }
   return out;
 }
@@ -438,7 +438,7 @@ export function manualPages(): Page[] {
       id: 'factions',
       title: 'Factions and heroes',
       blocks: [
-        { p: 'Each people has economic bonuses, a unique unit (barracks, or stables for the Sun Lancers, from the Medieval Era) and a hero (capital, from the Iron Age, one at a time). Heroes are fearless and rally nearby troops.' },
+        { p: 'Each people has economic bonuses, a unique unit (barracks, or stables for riders, from the Medieval Era), a war engine of its own (siege workshop, from the Medieval Era) and a hero (capital, from the Iron Age, one at a time). Soldiers carry the arms of their people: names, weapons and dress part ways from the Bronze Age on. Heroes are fearless and rally nearby troops.' },
         ...factionBlocks(),
       ],
     },

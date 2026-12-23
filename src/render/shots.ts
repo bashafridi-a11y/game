@@ -1,8 +1,20 @@
-import { KINDS, type EntityKind } from '../entities/types';
+import { KINDS, type EntityKind, type Fires } from '../entities/types';
 import type { ShotStyle } from './effects';
 
-/** What a shot looks like, from the shooter's kind and era. Shared by the 3D and pixel renderers. */
-export function shotStyle(kind: EntityKind, era: number): ShotStyle {
+/** A nation's own weapon, as drawn; in the Nuclear Era some turn to light. */
+function ownStyle(fires: Fires, era: number): ShotStyle {
+  switch (fires) {
+    case 'bolt': return era >= 7 ? 'beam' : 'bolt';
+    case 'flame': return era >= 7 ? 'plasma' : 'flame';
+    case 'bullet':
+    case 'organ': return era >= 7 ? 'beam' : 'bullet';
+    default: return fires;
+  }
+}
+
+/** What a shot looks like, from the shooter's kind and era (`fires`: its nation's own weapon). Shared by the 3D and pixel renderers. */
+export function shotStyle(kind: EntityKind, era: number, fires?: Fires): ShotStyle {
+  if (fires) return ownStyle(fires, era);
   switch (kind) {
     case 'healer': return 'heal';
     case 'siege':
@@ -32,7 +44,8 @@ export function shotStyle(kind: EntityKind, era: number): ShotStyle {
 }
 
 /** Ticks a shot is in the air. */
-export function shotTicks(kind: EntityKind, era: number): number {
+export function shotTicks(kind: EntityKind, era: number, fires?: Fires): number {
+  if (fires) return { bolt: era >= 7 ? 3 : 7, flame: 7, sunbeam: 16, greatshot: 13, firepot: 13, bullet: 3, organ: 4, rocket: 14 }[fires];
   if (kind === 'siege' || kind === 'bombard') return 12;
   if (kind === 'firetower' || kind === 'capital') return 6;
   if (kind === 'bomber') return 10;
