@@ -286,7 +286,7 @@ function engine(model: string, len: number): UnitSpec {
 function warEngine(faction: string, era: number): UnitSpec {
   const weapon = WAR_ENGINES[faction] ?? 'bolt';
   const age = era <= 3 ? 'cart' : era === 4 ? 'carriage' : era <= 6 ? 'crawler' : 'nova';
-  return engine(`proc/${weapon}-${age}`, (weapon === 'bombard' ? 1.25 : 1) * [1.35, 1.4, 1.75, 1.8][['cart', 'carriage', 'crawler', 'nova'].indexOf(age)]);
+  return engine(`proc/${weapon}-${age}`, (weapon === 'bombard' ? 1.25 : 1) * [1.35, 1.4, 1.58, 1.62][['cart', 'carriage', 'crawler', 'nova'].indexOf(age)]);
 }
 
 /** Which of the three steel navies an era sails. */
