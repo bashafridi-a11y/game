@@ -18,7 +18,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { eraStyle } from '../entities/eras';
 import type { Team } from './catalog';
-import { realSurface, surfaceSet, type SurfaceSet } from './pbr';
+import { realSurface, surfaceSet } from './pbr';
 
 /** Palette and mesh builder for the procedural walls, towers and castles. */
 export const WOOD = '#7a5232';
@@ -77,19 +77,17 @@ export class Kit {
     const set = surfaceSet(eraStyle(era), team);
     for (const [color, list] of this.parts) {
       const geo = mergeGeometries(list, false)!;
-      const mesh = new Mesh(geo, this.material(color, set, teamColor, glow));
+      let mat: Material;
+      if (color === 'glow') mat = new MeshStandardMaterial({ color: glow ?? teamColor, emissive: new Color(glow ?? teamColor), emissiveIntensity: 2.2 });
+      else if (PLAIN[color]) mat = PLAIN[color]();
+      else if (color === 'cloth') mat = clothMat(teamColor);
+      else mat = realSurface(baseMat(color === 'team' ? teamColor : color), 'masonry', set, teamColor);
+      const mesh = new Mesh(geo, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       g.add(mesh);
     }
     return g;
-  }
-  /** The material behind a part's colour name; TownKit (townKit.ts) adds more names. */
-  protected material(color: string, set: SurfaceSet, teamColor: string, glow?: string): Material {
-    if (color === 'glow') return new MeshStandardMaterial({ color: glow ?? teamColor, emissive: new Color(glow ?? teamColor), emissiveIntensity: 2.2 });
-    if (PLAIN[color]) return PLAIN[color]();
-    if (color === 'cloth') return clothMat(teamColor);
-    return realSurface(baseMat(color === 'team' ? teamColor : color), 'masonry', set, teamColor);
   }
 }
 
@@ -117,6 +115,8 @@ const PLAIN: Record<string, () => MeshStandardMaterial> = {
   olive: () => plain('olive', () => new MeshStandardMaterial({ color: '#5d6248', roughness: 0.6, metalness: 0.3 })),
   fire: () => plain('fire', () => new MeshStandardMaterial({ color: '#6a2c00', emissive: new Color('#ff8000'), emissiveIntensity: 0.9 })),
 };
+/** One of the named plain materials ('iron', 'gold', 'glass'...). */
+export const plainMaterial = (name: string): MeshStandardMaterial | undefined => PLAIN[name]?.();
 function clothMat(teamColor: string): MeshStandardMaterial {
   return plain(`cloth|${teamColor}`, () => new MeshStandardMaterial({ color: teamColor, roughness: 0.85, side: DoubleSide }));
 }
