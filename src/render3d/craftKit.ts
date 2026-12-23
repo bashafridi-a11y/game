@@ -67,6 +67,18 @@ const FINISHES = {
   rope: { color: '#b39c6c', rough: 0.95, metal: 0, kind: CLOTH },
   leather: { color: '#5c3b24', rough: 0.75, metal: 0, kind: CLOTH },
   stone: { color: '#96917f', rough: 0.95, metal: 0, kind: CLOTH },
+  // Ships (shipKit.ts).
+  sail: { color: '#ddd1b0', rough: 0.92, metal: 0, kind: CLOTH },
+  tar: { color: '#33271e', rough: 0.8, metal: 0, kind: WOOD },
+  deckWood: { color: '#b99c74', rough: 0.85, metal: 0, kind: WOOD },
+  skin: { color: '#b98360', rough: 0.7, metal: 0, kind: PLAIN },
+  black: { color: '#25282b', rough: 0.6, metal: 0.2, kind: PANEL },
+  buff: { color: '#c39a5c', rough: 0.6, metal: 0.05, kind: PANEL },
+  cream: { color: '#ddd5bf', rough: 0.6, metal: 0.03, kind: PANEL },
+  antifoul: { color: '#7c3326', rough: 0.75, metal: 0.05, kind: PANEL },
+  deckGrey: { color: '#5d6569', rough: 0.85, metal: 0.05, kind: PANEL },
+  navy: { color: '#8b959c', rough: 0.55, metal: 0.2, kind: PANEL },
+  netOrange: { color: '#b0602e', rough: 0.95, metal: 0, kind: CLOTH },
   dark: { color: '#15171a', rough: 0.7, metal: 0.2, kind: PLAIN },
   tyre: { color: '#232221', rough: 0.95, metal: 0, kind: PLAIN },
   glass: { color: '#1c3440', rough: 0.08, metal: 0.65, kind: PLAIN },
@@ -276,7 +288,7 @@ export class Craft {
   private frame = new Matrix4();
 
   /** `dust` is how high road dust climbs up a ground vehicle, in metres. */
-  constructor(private dust = 0) {}
+  constructor(private dust = 0, _o: { afloat?: boolean } = {}) {}
 
   /** Add a finished shape, set at `at` inside the current frame. Wood grain follows its longest side. */
   add(p: Paint, geo: BufferGeometry, x = 0, y = 0, z = 0, turn?: Matrix4): void {
@@ -461,6 +473,15 @@ export class Craft {
     const g = c.build();
     g.name = `spin-${axis}`;
     g.position.set(x, y, z).applyMatrix4(this.frame);
+    this.subs.push(g);
+  }
+  /** A moving part, named `name`, built around the origin of the current frame. */
+  sub(name: string, make: (c: Craft) => void): void {
+    const c = new Craft();
+    make(c);
+    const g = c.build();
+    g.name = name;
+    g.applyMatrix4(this.frame);
     this.subs.push(g);
   }
   build(owner?: string): Group {

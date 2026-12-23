@@ -299,7 +299,8 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       const d = assets.fitted(spec.deck.model, { length: spec.deck.len });
       if (d) {
         recolour(d, color);
-        d.position.y = spec.deck.y;
+        d.position.set(spec.deck.z, spec.deck.y, 0);
+        d.rotation.y = Math.PI / 2;
         body.add(d);
       }
     }
