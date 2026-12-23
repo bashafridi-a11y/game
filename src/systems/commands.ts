@@ -2,15 +2,16 @@ import type { Command } from '../engine/commands';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
 import { alarmOn, alarmWorkers, allClear, assignShelter, letOut } from './alarm';
-import { defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
+import { SIM_HZ, defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
 import { canAfford, canPlace, pay, takes } from '../engine/world';
-import { KINDS, STRIKE, hasRally, unlocked } from '../entities/types';
+import { KINDS, SCAN, STRIKE, hasRally, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { orderAttack, orderAttackMove, setPassive } from './combat';
 import { canGather, needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 import { proclaim } from './decrees';
+import { startSurvey } from './recon';
 
 /** Push units standing on a new building's footprint out to free tiles. */
 function evictUnits(s: GameState, building: EntityId): void {
@@ -34,6 +35,7 @@ function clearOrders(s: GameState, id: EntityId): void {
   delete s.c.mover[id];
   delete s.c.enter[id];
   delete s.c.recall[id];
+  delete s.c.survey[id];
   const w = s.c.worker[id];
   if (w) setIdle(w);
   const cb = s.c.combat[id];
@@ -72,6 +74,20 @@ export function applyCommand(s: GameState, cmd: Command): void {
       for (const other of s.players) if (other.id !== cmd.player) say(s, -1, other.id, 'WARNING: enemy strike launched! Impact in 3 seconds.');
       break;
     }
+    case 'scan': {
+      const st = owned.find((id) => s.c.kind[id] === 'satstation' && (s.c.production[id]?.ready ?? 0) > 0);
+      if (st === undefined || !inBounds(s.map, Math.floor(cmd.x), Math.floor(cmd.y))) break;
+      s.c.production[st].ready--;
+      s.scans.push({ player: cmd.player, x: cmd.x, y: cmd.y, until: s.tick + SCAN.seconds * SIM_HZ });
+      break;
+    }
+    case 'survey':
+      for (const id of owned) {
+        if (s.c.kind[id] !== 'drone') continue;
+        clearOrders(s, id);
+        startSurvey(s, id);
+      }
+      break;
     case 'attackMove': {
       const army = owned.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
       for (const id of army) clearOrders(s, id);

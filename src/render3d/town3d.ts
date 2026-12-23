@@ -4,7 +4,7 @@ import type { Team } from './catalog';
 import { classicTown } from './townClassic';
 import { earlyTown } from './townEarly';
 import { TownKit } from './townKit';
-import { modernTown } from './townModern';
+import { modernTown, stationDish } from './townModern';
 
 /**
  * The town: houses, stores, barracks, capitals, factories, airfields, silos
@@ -18,6 +18,8 @@ export interface TownModel {
   height: number;
   /** Chimneys and hearths, in building space. */
   smoke: Vector3[];
+  /** A dish that turns on its own (part of `model`). */
+  dish?: Object3D;
 }
 
 export const TEAM_COLOR: Record<Team, string> = { blue: '#3f6fb0', red: '#b0402f' };
@@ -40,12 +42,22 @@ export function makeTown(kind: EntityKind, era: number, size: number, team: Team
     if (!drawTown(k, kind, era, v, team)) t = null;
     else {
       const model = k.build(era, team, TEAM_COLOR[team], GLOW[team]);
+      if (kind === 'satstation') {
+        const d = new TownKit();
+        const at = stationDish(d, era);
+        const head = d.build(era, team, TEAM_COLOR[team], GLOW[team]);
+        head.name = 'dish';
+        head.position.copy(at);
+        model.add(head);
+      }
       const height = new Box3().setFromObject(model).max.y;
       t = { model, scaffold: scaffolding(size, Math.min(height, size * 0.75), era, team), height, smoke: k.smoke };
     }
     cache.set(key, t);
   }
-  return t && { ...t, model: t.model.clone(), scaffold: t.scaffold.clone() };
+  if (!t) return null;
+  const model = t.model.clone();
+  return { ...t, model, scaffold: t.scaffold.clone(), dish: model.getObjectByName('dish') };
 }
 
 /** Poles, planks and ladders round a building site. */

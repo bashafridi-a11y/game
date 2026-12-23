@@ -1,13 +1,13 @@
 import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
-import { garrisonOf, populationOf, type EntityId, type GameState, type Resources } from '../engine/state';
+import { garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, distToEntity } from '../engine/world';
 import { alarmWorkers, calledIn, shelterRoom } from '../systems/alarm';
 import { canShelter } from '../systems/commands';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, describeLevel, isStronghold } from '../entities/defences';
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
-import { KINDS, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { KINDS, SCAN, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
 import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
@@ -53,6 +53,7 @@ const MILITARY: [EntityKind, number, string][] = [
   ['factory', 3, 'builds and upgrades armoured vehicles'],
   ['airfield', 4, 'builds and upgrades aircraft'],
   ['silo', 5, 'charges and launches area strikes'],
+  ['satstation', 6, 'flies recon drones and scans any spot on the map from orbit'],
 ];
 const MILITARY_SLOT = 11;
 /** The Defences page of the worker's build menu. Walls and gates keep their keys on the main page too. */
@@ -165,6 +166,8 @@ export class Hud {
   onMenu: (() => void) | null = null;
   /** Starts strike targeting for the selected silo (wired by main). */
   onStrike: (() => void) | null = null;
+  /** Starts aiming a satellite scan (wired by main). */
+  onScan: (() => void) | null = null;
 
   constructor(
     root: HTMLElement,
@@ -261,7 +264,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.survey[id] ? 1 : 0}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -303,20 +306,23 @@ export class Hud {
       const label =
         item === 'advance' ? (next ? next.name : 'Final era')
         : item === 'strike' ? 'Charge strike'
+        : item === 'scan' ? 'Line up satellite'
         : displayName(item, unitEra(pl, item), pl.faction);
       let blurb = '';
       if (item === 'unique') blurb = ` · ${factionOf(pl.faction).uniqueBlurb}`;
       else if (item === 'hero') blurb = ` · ${factionOf(pl.faction).heroBlurb} One at a time.`;
       else if (item === 'strike') blurb = ' · Charges one strike; launch it at any spot on the map';
+      else if (item === 'scan') blurb = ` · Readies one scan: see everything within ${scanRadius(s, this.player)} tiles of any spot for ${SCAN.seconds}s`;
+      else if (item === 'drone') blurb = ' · Unarmed, fast, sees far. Patrols on its own; only anti-air weapons can hit it';
       else if (item === 'healer') blurb = ' · Heals nearby wounded units';
       return {
         key,
         tag: item,
         label,
         cost,
-        hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' ? label : `Train ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
+        hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' || item === 'scan' ? label : `${KINDS[item].flying ? 'Build' : 'Train'} ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
         enabled: !reason,
-        icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : portrait(item, unitEra(pl, item), pl.faction, pl.color, 30),
+        icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : item === 'scan' ? portrait('satstation', pl.era, pl.faction, pl.color, 30) : portrait(item, unitEra(pl, item), pl.faction, pl.color, 30),
         run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
       };
     };
@@ -362,6 +368,14 @@ export class Hud {
         out.push({
           key: keyOf('strike'), tag: 'strike', label: `Launch strike (${ready})`, hint: 'Pick a target anywhere on the map. Impact after a 3 second warning.', enabled: ready > 0,
           run: () => this.onStrike?.(),
+        });
+      }
+      if (kind === 'satstation') {
+        const ready = own.reduce((n, id) => n + (s.c.production[id]?.ready ?? 0), 0);
+        out.push({
+          key: keyOf('strike'), tag: 'scanNow', label: `Scan (${ready})`, enabled: ready > 0, icon: studyIcon('constellation', 0),
+          hint: ready ? `Click any spot on the map, explored or not, to see everything within ${scanRadius(s, this.player)} tiles for ${SCAN.seconds}s` : 'No scan ready: line up a satellite first',
+          run: () => this.onScan?.(),
         });
       }
       if (lines.length && own.length === 1) {
@@ -463,6 +477,13 @@ export class Hud {
         },
       });
     }
+    const drones = own.filter((id) => s.c.kind[id] === 'drone');
+    if (drones.length)
+      out.push({
+        key: keyOf('survey'), tag: 'survey', label: drones.every((id) => s.c.survey[id]) ? 'Patrol ✓' : 'Patrol', enabled: true, icon: studyIcon('optics', 0),
+        hint: 'Fly over the map on their own: new ground first, then whatever nobody has seen lately, keeping clear of the anti-air guns you know about. Any other order ends it.',
+        run: () => this.cmds.push({ type: 'survey', player: this.player, ids: drones }),
+      });
     if (own.some((id) => KINDS[s.c.kind[id]].speed > 0))
       out.push({ key: keyOf('stop'), tag: 'stop', label: 'Stop', hint: 'Stop current orders', enabled: true, run: () => this.cmds.push({ type: 'stop', player: this.player, ids: own }) });
     return out;
@@ -621,7 +642,7 @@ export class Hud {
       if (arm > 0) bits.push(`Armour ${Math.round(arm * 100)}%`);
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
-      bits.push(`Sight ${def.sight}`);
+      bits.push(`Sight ${sightOf(s, id)}`);
       if (def.popCap) bits.push(`Housing +${def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[s.c.owner[id]], 'homes') : 0)}`);
       if (def.accepts) bits.push(`Takes ${def.accepts.join(' and ')}, +${Math.round((YARD_BONUS - 1) * 100)}% a load`);
       this.status.append(head, sub, bar, el('div', 'status-stats', bits.join('   ·   ')));
@@ -654,15 +675,17 @@ export class Hud {
         this.status.append(el('div', 'status-stats', `Sheltering ${n} / ${cap}${n ? ` · firepower ×${garrisonBoost(s, id).toFixed(1)}` : ''}`));
       }
       const pr = s.c.production[id];
+      if (s.c.survey[id]) this.status.append(el('div', 'status-stats', 'On patrol'));
+      if (kind === 'satstation' && pr) this.status.append(el('div', 'status-stats', `Scans ready: ${pr.ready}`));
       if (kind === 'silo' && pr) this.status.append(el('div', 'status-stats', `Strikes ready: ${pr.ready}`));
       if (pr && pr.queue.length) {
         const item = pr.queue[0];
         const total = frontTime(s, id);
-        const label = item === 'advance' ? `Advancing to ${ERAS[owner.era + 1]?.name}` : item === 'strike' ? 'Charging strike' : item === 'fortify' ? `Raising to level ${DEFENCE_LEVELS[levelOf(s, id)].name}` : `${isResearch(item) ? 'Researching' : 'Training'} ${this.itemName(owner, item)}`;
+        const label = item === 'advance' ? `Advancing to ${ERAS[owner.era + 1]?.name}` : item === 'strike' ? 'Charging strike' : item === 'scan' ? 'Lining up satellite' : item === 'fortify' ? `Raising to level ${DEFENCE_LEVELS[levelOf(s, id)].name}` : `${isResearch(item) ? 'Researching' : 'Training'} ${this.itemName(owner, item)}`;
         const pop = populationOf(s, owner.id);
         const housed = isUnitItem(item) && pop.current >= pop.max;
         this.status.append(this.progress(housed ? `${label} (need more houses)` : label, pr.progress / total));
-        if (pr.queue.length > 1) this.status.append(el('div', 'status-coords', `Queued: ${pr.queue.slice(1).map((q) => (q === 'advance' ? 'Advance' : q === 'strike' ? 'Strike' : q === 'fortify' ? 'Upgrade' : this.itemName(owner, q))).join(', ')}`));
+        if (pr.queue.length > 1) this.status.append(el('div', 'status-coords', `Queued: ${pr.queue.slice(1).map((q) => (q === 'advance' ? 'Advance' : q === 'strike' ? 'Strike' : q === 'scan' ? 'Scan' : q === 'fortify' ? 'Upgrade' : this.itemName(owner, q))).join(', ')}`));
       }
       return;
     }

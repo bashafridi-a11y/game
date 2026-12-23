@@ -169,7 +169,7 @@ const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'ca
   },
 };
 
-export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy';
+export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy' | 'satstation';
 
 const FORT_BOX: Record<number, BoxStyle> = {
   0: { wall: ['#8a6234', '#7a5428', '#5e4020', '#3a2814'], top: '#9a7040', pattern: 'plank', roof: 'none' },
@@ -399,6 +399,37 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
       px(ctx, ox + 3, midY - 20, '#a8a8a8', 1, 16);
       flag(ctx, ox + fw / 2 - 12, midY, color, 18);
     }
+    return { canvas: c, ax: ox, ay: oy };
+  }
+  if (kind === 'satstation') {
+    // Concrete pad, control hut and one big white dish turned to the sky.
+    ground(ctx, ox, oy, size, '#a8a59c');
+    const st: BoxStyle = { wall: ['#d8d4c8', '#c6c2b6', '#9c988e', '#74716a'], top: '#a4a29a', pattern: 'panel', roof: 'flat', windows: '#2a3a52' };
+    isoBox(ctx, ox + 24, front - 20, 20, 10, 18, st);
+    px(ctx, ox + 8, front - 34, color, 32, 3);
+    const [dx, dy] = [ox - 12, midY - 34];
+    for (let i = 0; i < 30; i++) px(ctx, dx - 3 - (i >> 2), dy + 6 + i, i % 4 ? '#7c838a' : '#5c636a', 7 + (i >> 1), 1);
+    // The bowl: a tilted ellipse, lit rim, shaded hollow, feed on its struts.
+    const oval = (rx: number, ry: number, ex: number, ey: number, fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, rx, ry, -0.62, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    oval(30, 23, dx - 2, dy + 3, '#8f979c');
+    oval(30, 22, dx, dy, '#f4f4ee');
+    oval(27, 19, dx, dy, '#c3cace');
+    oval(20, 13, dx + 3, dy + 3, '#dfe4e5');
+    ctx.strokeStyle = '#4a5158';
+    ctx.lineWidth = 1.5;
+    for (const [sx, sy] of [[-20, 12], [22, -12], [10, 14]]) {
+      ctx.beginPath();
+      ctx.moveTo(dx + sx, dy + sy);
+      ctx.lineTo(dx + 14, dy - 22);
+      ctx.stroke();
+    }
+    blob(ctx, dx + 14, dy - 22, 4, 4, () => '#c8312b');
+    flag(ctx, ox + fw / 2 - 16, midY, color, 18);
     return { canvas: c, ax: ox, ay: oy };
   }
   if (kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'academy') {

@@ -6,6 +6,7 @@ import { createGame, type EntityId, type GameState } from './engine/state';
 import { step } from './systems';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
+import { scanMarks } from './render/scans';
 import { Renderer3D } from './render3d/world3d';
 import { groundY } from './render3d/height';
 import { HEIGHT_PX } from './render3d/camera3d';
@@ -152,6 +153,23 @@ hud.onStrike = () => {
     },
   };
   canvas.style.cursor = 'crosshair';
+};
+let scanAim = false;
+hud.onScan = () => {
+  const done = () => {
+    selection.override = null;
+    scanAim = false;
+  };
+  selection.override = {
+    click: (wx, wy) => {
+      commands.push({ type: 'scan', player: LOCAL_PLAYER, ids: selection.ownSelected().filter((id) => state.c.kind[id] === 'satstation'), x: wx, y: wy });
+      done();
+    },
+    cancel: done,
+  };
+  // The plain arrow: the ring on the ground shows what the satellite will see.
+  scanAim = true;
+  canvas.style.cursor = '';
 };
 let announced = false;
 
@@ -345,7 +363,7 @@ startLoop({
       if (renderer instanceof Renderer3D) renderer.hoverId = under;
     } else lastCursor = '?';
     tutorial?.update(performance.now());
-    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
+    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), scans: scanMarks(state, spectate ? -1 : LOCAL_PLAYER, scanAim && input.mouse.inside ? cam.viewToWorld(input.mouse.x, input.mouse.y) : null), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     saves.afterRender();
     minimapTimer += dt;
     if (minimapTimer > 100) {

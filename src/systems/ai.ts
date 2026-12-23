@@ -227,7 +227,7 @@ function gatherIntel(s: GameState, p: number): void {
     const o = s.c.owner[id];
     if (o === p || o === undefined || s.players[o]?.defeated) continue;
     const d = defOf(s, id);
-    if (d.isBuilding || s.c.kind[id] === 'worker' || !d.role || s.c.inside[id] !== undefined) continue;
+    if (d.isBuilding || s.c.kind[id] === 'worker' || s.c.kind[id] === 'drone' || !d.role || s.c.inside[id] !== undefined) continue;
     const pos = s.c.position[id];
     if (!sees(s, p, pos.x, pos.y)) continue;
     now[d.role] = (now[d.role] ?? 0) + 1;
@@ -455,6 +455,7 @@ function think(s: GameState, p: number): void {
     ['factory', 1, 14],
     ['airfield', 1, 16],
     ['silo', 1, 18],
+    ['satstation', lv.research === 'refits' ? 0 : 1, 18],
   ];
   for (const [kind, count, minWorkers] of want) {
     if (!unlocked(kind, pl.era) || workers.length < minWorkers) continue;
@@ -615,6 +616,20 @@ function think(s: GameState, p: number): void {
     } else if (!pr.queue.length && !blockReason(s, silo, 'strike')) issue(s, { type: 'train', player: p, ids: [silo], item: 'strike' });
   }
 
+  // --- Reconnaissance: a pair of drones on patrol, and a look at the enemy's home from orbit before each attack.
+  for (const st of mine(s, p, 'satstation')) {
+    const pr = s.c.production[st];
+    if (s.c.construction[st] !== undefined) continue;
+    const look = enemyHome(s, p);
+    if (pr.ready > 0 && look && s.tick >= ai.nextAttack - 20 * 20 && !sees(s, p, look[0], look[1]) && !s.scans.some((k) => k.player === p)) issue(s, { type: 'scan', player: p, ids: [st], x: look[0], y: look[1] });
+    if (saving || pr.queue.length) continue;
+    if (mine(s, p, 'drone').length < 2) {
+      if (!blockReason(s, st, 'drone')) issue(s, { type: 'train', player: p, ids: [st], item: 'drone' });
+    } else if (pr.ready < 1 && res.gold >= 350 && !blockReason(s, st, 'scan')) issue(s, { type: 'train', player: p, ids: [st], item: 'scan' });
+  }
+  const grounded = mine(s, p, 'drone').filter((id) => !s.c.survey[id]);
+  if (grounded.length) issue(s, { type: 'survey', player: p, ids: grounded });
+
   // --- Navy: a dock, fishing boats and, where the water reaches the enemy, a fleet.
   navyThink(s, p, { home, workers, saving, foeHome: enemyHome(s, p) });
 
@@ -641,8 +656,8 @@ function think(s: GameState, p: number): void {
   const foeHome = enemyHome(s, p);
 
   // --- Defend home.
-  // (Enemy ships are the fleet's business: soldiers can't chase them.)
-  const threats = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].speed > 0 && !KINDS[s.c.kind[id]].naval && s.c.inside[id] === undefined && distToEntity(s, home[0], home[1], id) < 14);
+  // (Enemy ships are the fleet's business: soldiers can't chase them. A recon drone is no threat: the towers see to it.)
+  const threats = s.entities.filter((id) => s.c.owner[id] !== p && KINDS[s.c.kind[id]].speed > 0 && !KINDS[s.c.kind[id]].naval && s.c.kind[id] !== 'drone' && s.c.inside[id] === undefined && distToEntity(s, home[0], home[1], id) < 14);
   // Raid bell: outnumbered at home, workers run for cover in the capital and towers; out again once clear.
   const fighters = threats.filter((id) => s.c.kind[id] !== 'worker');
   const guards = army.filter((id) => distToEntity(s, home[0], home[1], id) < 16);

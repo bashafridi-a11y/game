@@ -157,7 +157,7 @@ export class SfxDirector {
       const era = owner ? (def.isBuilding ? owner.era : unitEra(owner, kind)) : 0;
       const cx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
       const cy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: kind === 'tank' || kind === 'aircraft' || kind === 'siege', visible });
+      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: kind === 'tank' || kind === 'aircraft' || kind === 'siege' || kind === 'drone', visible });
 
       // Weapons: a new lastShot means the unit just attacked.
       const cb = s.c.combat[id];
@@ -209,7 +209,7 @@ export class SfxDirector {
       this.nextEngine.delete(id);
       if (!e.visible || becameField(s, e.kind, e.x, e.y)) continue;
       if (e.building) this.out.emit('collapse', e.x, e.y);
-      else if (e.machine) this.out.emit(e.kind === 'siege' ? 'collapse' : 'expl_large', e.x, e.y);
+      else if (e.machine) this.out.emit(e.kind === 'siege' ? 'collapse' : e.kind === 'drone' ? 'expl_small' : 'expl_large', e.x, e.y);
       else this.out.emit('cry', e.x, e.y);
     }
 

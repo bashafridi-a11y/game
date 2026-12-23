@@ -9,9 +9,10 @@ import type { ResearchItem } from './upgrades';
 export type EntityKind =
   | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'dock'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'tank' | 'aircraft' | 'unique' | 'hero'
-  | 'fisher' | 'warship' | 'siegeship' | 'transport';
-/** What a building can queue: units, era advancement, strikes, raising a tower or castle a level (`fortify`), and research (see upgrades.ts). */
-export type ProductionItem = EntityKind | 'advance' | 'strike' | 'fortify' | ResearchItem;
+  | 'fisher' | 'warship' | 'siegeship' | 'transport'
+  | 'satstation' | 'drone';
+/** What a building can queue: units, era advancement, strikes, satellite scans, raising a tower or castle a level (`fortify`), and research (see upgrades.ts). */
+export type ProductionItem = EntityKind | 'advance' | 'strike' | 'scan' | 'fortify' | ResearchItem;
 
 /** Is this queue item something that walks, rides, sails or flies out of the door? */
 export function isUnitItem(item: ProductionItem): item is EntityKind {
@@ -143,10 +144,16 @@ export const KINDS: Record<EntityKind, KindDef> = {
   siegeship: { name: 'Siege Ship', size: 1, maxHp: 110, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 1.3, cost: { wood: 180, gold: 90 }, buildTime: 34, attack: { damage: 18, range: 7, cooldown: 4.5 }, vsBuildings: 3, naval: true, minEra: 2, role: 'siege' },
   transport: { name: 'Transport', size: 1, maxHp: 140, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2, cost: { wood: 120 }, buildTime: 22, garrison: 8, naval: true, minEra: 1, role: 'naval' },
   aircraft: { name: 'Aircraft', size: 1, maxHp: 100, isBuilding: false, popCap: 0, pop: 2, sight: 9, speed: 2.6, cost: { wood: 120, gold: 200 }, buildTime: 30, attack: { damage: 11, range: 3, cooldown: 1.6 }, flying: true, antiAir: true, minEra: 6, role: 'air' },
+  // Reconnaissance: an unarmed eye in the sky and the ground station that flies it (systems/recon.ts).
+  satstation: { name: 'Satellite Station', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 13, speed: 0, cost: { wood: 200, gold: 250, stone: 150 }, buildTime: 45, trains: ['drone', 'scan'], buildable: true, minEra: 6 },
+  drone: { name: 'Recon Drone', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 10, speed: 3.2, cost: { wood: 60, gold: 60 }, buildTime: 15, flying: true, minEra: 6, role: 'air' },
 };
 
 /** Strike: cost and charge time of one silo launch, and its blast. */
 export const STRIKE = { cost: { food: 200, gold: 400 }, time: 90, radius: 3.5, warnTicks: 60, unitDamage: 500, buildingDamage: 1600 };
+
+/** Satellite scan: cost and charge time (s) of one pass, the circle it uncovers (tiles) and for how long (s). */
+export const SCAN = { cost: { gold: 120 }, time: 40, radius: 8, seconds: 12 };
 
 /** Does this building send out units (so a rally point makes sense)? */
 export function hasRally(kind: EntityKind): boolean {

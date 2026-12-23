@@ -7,7 +7,7 @@ import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
-import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { ADVANCE_TIME, COUNTERS, KINDS, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
 import { MAX_QUEUE } from '../systems/production';
@@ -35,8 +35,8 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'drone', 'fisher', 'warship', 'siegeship', 'transport'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -117,7 +117,7 @@ function buildingsTable(): Block {
         if (d.popCap) does.push(`houses ${d.popCap}`);
         if (d.dropSite) does.push(d.accepts ? `drop-off for ${d.accepts.join(' and ')}, worth ${pct(YARD_BONUS - 1)} more here` : 'drop-off for every resource');
         if (d.trains) {
-          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : !isUnitItem(t) ? '' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
+          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : t === 'scan' ? 'satellite scans' : !isUnitItem(t) ? '' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
           if (items.some(Boolean)) does.push(`makes ${items.filter(Boolean).join(', ')}`);
         }
         const lines = linesAt(k);
@@ -335,7 +335,8 @@ export function manualPages(): Page[] {
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
-            [k('strike'), 'Launch a strike from a charged silo'],
+            [k('strike'), 'Launch a strike from a charged silo, or aim a satellite scan from a satellite station'],
+            [k('survey'), 'Recon drones: patrol the map on their own'],
             ['Shift + place', 'Keep placing the same building'],
             ['Esc', 'Cancel placement or targeting, or clear the selection; closes windows'],
             [k('help'), 'Open or close this manual'],
@@ -399,6 +400,9 @@ export function manualPages(): Page[] {
         { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
         { p: 'Soldiers do not change by themselves: refit their line at the building that trains them to bring them into the new era. See Upgrades.' },
         erasTable(),
+        { h: 'Satellites and drones' },
+        { p: `From the Modern Era a ${KINDS.satstation.name} (Military page) watches a wide circle round itself and builds recon drones: unarmed, fast and far-sighted. A new drone starts to patrol on its own, new ground first, and keeps clear of the anti-air guns you have found; right-click to send it somewhere yourself, ${k('survey')} to set it patrolling again. Only anti-air weapons can hit it.` },
+        { p: `The station also lines up satellite scans (${costText(SCAN.cost)}, ${SCAN.time}s each). Press ${k('strike')} and click any spot, explored or not, to see everything within ${SCAN.radius} tiles for ${SCAN.seconds} seconds. The enemy does not notice. Its own studies make drones see further, scans wider and satellites quicker.` },
         { h: 'Strikes' },
         { p: `In the final era a Strike Silo charges a strike (${costText(STRIKE.cost)}, ${STRIKE.time}s). Launch it anywhere (L): after a 3 second warning it hits everything within ${STRIKE.radius} tiles, friend and foe.` },
       ],

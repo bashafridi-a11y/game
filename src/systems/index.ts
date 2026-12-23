@@ -13,6 +13,7 @@ import { movementSystem } from './movement';
 import { productionSystem } from './production';
 import { victorySystem } from './victory';
 import { missionSystem } from './mission';
+import { reconSystem } from './recon';
 
 /**
  * Systems advance one aspect of the state by exactly one fixed tick, in a
@@ -35,6 +36,7 @@ export const SYSTEMS: System[] = [
   (s) => garrisonSystem(s),
   (s) => movementSystem(s),
   (s) => frontierSystem(s),
+  (s) => reconSystem(s),
   (s) => fogSystem(s),
   (s) => missionSystem(s),
   (s) => victorySystem(s),

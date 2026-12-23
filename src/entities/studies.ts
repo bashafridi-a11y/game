@@ -9,7 +9,8 @@ import type { EntityKind } from './types';
  */
 export type StudyId =
   | 'forestry' | 'timbercarts' | 'stonework' | 'goldwork' | 'orecarts' | 'farming' | 'foodcarts' | 'homes' | 'hardiness' | 'pace' | 'nets'
-  | 'masonry' | 'construction' | 'ballistics' | 'medicine' | 'drill' | 'scholarship' | 'charging';
+  | 'masonry' | 'construction' | 'ballistics' | 'medicine' | 'drill' | 'scholarship' | 'charging'
+  | 'optics' | 'widebeam' | 'constellation';
 export type StudyItem = `study.${StudyId}`;
 
 export interface StudyDef {
@@ -59,6 +60,10 @@ export const STUDIES: StudyDef[] = [
   { id: 'scholarship', building: 'academy', label: 'Scholarship', names: ['Clay Tablets', 'Printed Books', 'Computing'], eras: [1, 4, 6], perLevel: 0.15, cost: { food: 120, gold: 60 }, describe: (t) => `all research goes ${pct(t)} faster` },
   // Strike silo.
   { id: 'charging', building: 'silo', label: 'Fast fuelling', names: ['Fast Fuelling', 'Twin Pumps', 'Hot Standby'], eras: [7, 7, 7], perLevel: 0.15, cost: { gold: 250, stone: 100 }, describe: (t) => `strikes charge ${pct(t)} faster` },
+  // Satellite station.
+  { id: 'optics', building: 'satstation', label: 'Optics', names: ['Zoom Lenses', 'Thermal Cameras', 'Deep Imaging'], eras: [6, 6, 7], perLevel: 1, cost: { food: 120, gold: 120 }, describe: (t) => `drones and the station see ${t} tile${t > 1 ? 's' : ''} further` },
+  { id: 'widebeam', building: 'satstation', label: 'Wide scan', names: ['Swath Radar', 'Twin Pass', 'Full Sweep'], eras: [6, 7, 7], perLevel: 1.5, cost: { wood: 120, gold: 140 }, describe: (t) => `satellite scans uncover ${t} tiles more on every side` },
+  { id: 'constellation', building: 'satstation', label: 'More satellites', names: ['Second Satellite', 'Relay Network', 'Constellation'], eras: [6, 6, 7], perLevel: 0.25, cost: { food: 100, gold: 180 }, describe: (t) => `satellite scans are ready ${pct(t)} sooner` },
 ];
 
 export const STUDY_LEVELS = 3;
