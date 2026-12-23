@@ -52,8 +52,8 @@ interface Photo {
 }
 
 const PHOTO: Record<string, Photo> = {
-  thatch: { tex: 'thatch', scale: 1.5, tint: '#d8b878', gain: 1.75, sat: 0.6, wear: 0.4 },
-  thatchOld: { tex: 'thatch', scale: 1.5, tint: '#a08a62', gain: 1.5, sat: 0.5, wear: 0.6 },
+  thatch: { tex: 'thatch', scale: 1.15, tint: '#dcc088', gain: 2.15, sat: 0.5, wear: 0.55 },
+  thatchOld: { tex: 'thatch', scale: 1.15, tint: '#a08a62', gain: 1.5, sat: 0.5, wear: 0.6 },
   log: { tex: 'bark_oak', scale: 1.7, tint: '#a98560', gain: 1.9, sat: 0.6, wear: 0.3 },
   beam: { tex: 'wood_dark', scale: 1.8, tint: '#7d5a3c', gain: 2.0, sat: 0.6, wear: 0.2 },
   plank: { tex: 'wood_planks', scale: 1.7, tint: '#b98c5c', gain: 1.6, sat: 0.7, wear: 0.4 },
@@ -67,11 +67,11 @@ const PHOTO: Record<string, Photo> = {
   rubble: { tex: 'stone_rubble', scale: 1.6, tint: '#b8ab98', gain: 2.0, sat: 0.4, wear: 0.6 },
   ashlar: { tex: 'stone_block', scale: 1.4, tint: '#c4b69c', gain: 2.3, sat: 0.35, wear: 0.6 },
   slab: { tex: 'plaster', scale: 0.8, tint: '#cfc4ae', gain: 1.15, sat: 0.2, wear: 0.7 },
-  tiles: { tex: 'roof_clay', scale: 2.2, tint: '#d08a62', gain: 1.75, sat: 0.7, wear: 0.4 },
+  tiles: { tex: 'roof_clay', scale: 2.2, tint: '#cf9170', gain: 1.7, sat: 0.5, wear: 0.4 },
   slates: { tex: 'roof_slate', scale: 2.2, tint: '#8b9cb0', gain: 2.0, sat: 0.5, wear: 0.4 },
-  brick: { tex: '@brick', scale: 1.9, tint: '#b8694a', gain: 1.15, sat: 1, wear: 0.6 },
-  brickDark: { tex: '@brick', scale: 1.9, tint: '#8a5444', gain: 1.1, sat: 1, wear: 0.7 },
-  brickPale: { tex: '@brick', scale: 1.9, tint: '#d2ac7e', gain: 1.15, sat: 1, wear: 0.6 },
+  brick: { tex: '@brick', scale: 2.3, tint: '#b0705a', gain: 1.15, sat: 1, wear: 0.6 },
+  brickDark: { tex: '@brick', scale: 2.3, tint: '#8a5444', gain: 1.1, sat: 1, wear: 0.7 },
+  brickPale: { tex: '@brick', scale: 2.3, tint: '#d2ac7e', gain: 1.15, sat: 1, wear: 0.6 },
   copper: { tex: 'metal_painted', scale: 1.4, tint: '#7fb09a', gain: 1.35, sat: 0.1, wear: 0.6, rough: 0.7 },
   sheet: { tex: '@ribbed', scale: 2.2, tint: '#a9adad', gain: 1.0, sat: 1, wear: 0.7, metal: 0.25, rough: 0.6 },
   sheetRust: { tex: '@ribbed', scale: 2.2, tint: '#9a7a62', gain: 1.0, sat: 1, wear: 1, metal: 0.15, rough: 0.75 },

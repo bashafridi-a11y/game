@@ -6,6 +6,7 @@ import type { Assets } from './assets';
 import type { Team } from './catalog';
 import { DARK } from './fortKit';
 import type { SurfaceSet } from './pbr';
+import { GLOW, TEAM_COLOR, scaffolding } from './town3d';
 import { TownKit, thatchRoof } from './townKit';
 
 /**
@@ -348,7 +349,7 @@ function lumberyard(k: WorksKit, era: number, props: Prop[]): number {
       f.bar('straw', [0.44, 1.17, 0.08], [0.44, 0.5, 0.08], 0.007);
       log(f, 0.44, 0.45, 0.08, 0.5, 0.055, 0.3);
     }
-    pennant(f, 0.92, 0.9, era ? 0.95 : 0.8, style);
+    pennant(f, -0.92, 0.92, era ? 0.95 : 0.8, style);
     return era ? 1.1 : 0.95;
   }
   const hall = new Spot(k, -0.18, -0.42);
@@ -397,7 +398,7 @@ function lumberyard(k: WorksKit, era: number, props: Prop[]): number {
     f.bar('iron', [-0.42, 0.74, 0.76], [-0.42, 0.52, 0.76], 0.008);
   }
   boards(f, 0.8, -0.35, 0.26, 0.6, 7);
-  pennant(f, 0.93, 0.93, 1.05, style);
+  pennant(f, -0.92, 0.92, 1.05, style);
   return era === 5 ? 1.35 : 1.0;
 }
 
@@ -429,7 +430,7 @@ function quarry(k: WorksKit, era: number, props: Prop[]): number {
       f.bar(WOOD, [x, 0, 0.24], [x + 0.03, 0.42, 0.1], 0.013);
       f.bar(TRIM, [x - 0.07, 0.36, 0.1], [x + 0.13, 0.43, 0.13], 0.012);
     }
-    pennant(f, 0.9, 0.9, 0.8, 0);
+    pennant(f, -0.92, 0.92, 0.8, 0);
     return 0.9;
   }
   if (era <= 4) {
@@ -465,7 +466,7 @@ function quarry(k: WorksKit, era: number, props: Prop[]): number {
     gableRoof(l, 'roof', 0.42, 0.72, 0.52, 0.28, style ? 0.04 : 0.075, 0.07);
     blocks(f, 0.42, 0.72, 4, 2, era >= 3 ? 3 : 2, 0.15);
     cart(f, 0.72, 0.18, -0.9, 'gold');
-    pennant(f, 0.93, 0.93, 0.95, style);
+    pennant(f, -0.92, 0.92, 0.95, style);
     return 1.35;
   }
   // Headframe over the shaft, with winding wheels.
@@ -527,7 +528,7 @@ function quarry(k: WorksKit, era: number, props: Prop[]): number {
     goldHeap(f, 0.28, 0, 0.78, 0.18);
   } else goldHeap(f, -0.62, 0, 0.75, 0.22);
   blocks(f, 0.66, 0.78, 2, 2, 2, 0.15);
-  pennant(f, 0.94, 0.94, 1.0, style);
+  pennant(f, -0.92, 0.92, 1.0, style);
   return 1.55;
 }
 
@@ -640,7 +641,8 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
   const r = new Spot(k, 1.0, -0.95);
   r.box(skin, 0, 0.88, 0, 0.6, 0.36, 0.6);
   r.box('pane', 0, 1.0, 0, 0.62, 0.15, 0.62);
-  r.box('cloth', 0, 1.24, 0, 0.7, 0.05, 0.7);
+  r.box('cloth', 0, 1.2, 0, 0.64, 0.04, 0.64);
+  r.box('concreteDark', 0, 1.24, 0, 0.7, 0.05, 0.7);
   r.bar('steel', [0.2, 1.25, -0.2], [0.2, 1.75, -0.2], 0.01);
   f.box('tarmac', 0, 0, 0.55, 2.85, 0.018, 1.75);
   if (nuclear) {
@@ -658,7 +660,7 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
     f.box('yellow', 0.86, 0, 0.6, 0.12, 0.3, 0.1);
     f.box('pane', 0.86, 0.19, 0.605, 0.08, 0.06, 0.1);
   }
-  pennant(f, 1.38, 1.38, 1.2, 2);
+  pennant(f, -1.4, 1.4, 1.2, 2);
   return 1.3;
 }
 
@@ -724,7 +726,7 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
     }
     wheel(f, 0.24, 0.17, 0.42, 0.17, Math.PI / 2, -0.12);
     logPile(f, -0.75, 1.2, 0.85, 0.065, 3, 2);
-    pennant(f, 1.38, 1.38, 1.2, style);
+    pennant(f, -1.4, 1.4, 1.2, style);
     return wall + roofH + (era === 4 ? 0.4 : 0.1);
   }
   const nuclear = era >= 7;
@@ -812,7 +814,7 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
       glowRing(f, x, 0.4, 0.8, 0.125, 0.014);
     }
   }
-  pennant(f, 1.38, 1.38, 1.25, 2);
+  pennant(f, -1.4, 1.4, 1.25, 2);
   return era === 5 ? 1.6 : 1.3;
 }
 
@@ -854,7 +856,7 @@ function academy(k: WorksKit, era: number): number {
     t.box(stone ? TRIM : WOOD, 0, h, 0, L + 0.04, 0.1, W + 0.04);
     if (stone) for (let i = 0; i < 16; i++) t.box(i % 2 ? 'cloth' : PLASTER, -L / 2 + 0.08 + (i * (L - 0.16)) / 15, h + 0.015, W / 2 + 0.022, 0.07, 0.07, 0.014);
     gableEnds(t, stone ? TRIM : WOOD, h + 0.1, L - 0.06, W, 0.44);
-    gableRoof(t, 'roof', h + 0.1, L, W, 0.44, stone ? 0.05 : 0.09, 0.09);
+    gableRoof(t, stone ? 'tiles' : 'roof', h + 0.1, L, W, 0.44, stone ? 0.05 : 0.09, 0.09);
     const end = new Spot(k, L / 2, 0, Math.PI / 2, base);
     bookSign(end, 0, h + 0.27, 0.0, 0.24);
     // Doorways glowing behind the columns.
@@ -866,7 +868,7 @@ function academy(k: WorksKit, era: number): number {
     f.cyl(STONE, 1.2, 0, 1.25, 0.12, 0.15, 0.2, 14);
     f.put('bronze', slab([[-0.09, 0], [0.07, 0], [0.07, 0.11]], 0.01), 1.2, 0.2, 1.25);
     for (const x of [-1.2, -1.04]) f.put('hide', new LatheGeometry([[0.03, 0], [0.075, 0.06], [0.07, 0.14], [0.035, 0.19], [0.05, 0.22]].map(([a, b]) => new Vector2(a, b)), 14), x, 0, 1.28);
-    pennant(f, 1.42, 1.42, 1.2, style);
+    pennant(f, -1.4, 1.4, 1.2, style);
     return 1.55;
   }
   if (era <= 4) {
@@ -956,7 +958,7 @@ function academy(k: WorksKit, era: number): number {
     f.cyl('water', 0.72, 0.1, 0.88, 0.165, 0.165, 0.03, 20);
     f.cyl(TRIM, 0.72, 0.1, 0.88, 0.02, 0.04, 0.22, 10);
     f.ball('bronze', 0.72, 0.35, 0.88, 0.05);
-    pennant(f, 1.4, 1.4, 1.25, style);
+    pennant(f, -1.4, 1.4, 1.25, style);
     return era === 3 ? 2.3 : 1.95;
   }
   if (era === 5) {
@@ -997,7 +999,7 @@ function academy(k: WorksKit, era: number): number {
       for (const z of [0.58, 1.18]) f.ball('ivy', x, 0.11, z, 0.12);
     }
     f.box('slab', 0, 0, 1.1, 0.5, 0.014, 0.75);
-    pennant(f, 1.42, 1.42, 1.3, 2);
+    pennant(f, -1.4, 1.4, 1.3, 2);
     return 2.1;
   }
   const nuclear = era >= 7;
@@ -1013,7 +1015,7 @@ function academy(k: WorksKit, era: number): number {
   }
   const roof = new Spot(k, -0.35, -0.6, 0, 1.26);
   flatRoof(roof, 0, 1.66, 1.15, white);
-  roof.box('cloth', 0, 0.07, 0, 1.7, 0.035, 1.19);
+  roof.box('cloth', 0, -0.03, 0, 1.69, 0.045, 1.18);
   roof.box('steel', -0.45, 0.1, -0.25, 0.4, 0.14, 0.3);
   if (nuclear) {
     roof.cyl(white, 0.25, 0, 0, 0.16, 0.3, 0.3, 20);
@@ -1057,36 +1059,46 @@ function academy(k: WorksKit, era: number): number {
   }
   a.box(DARK, 0.1, 0, 0.65, 0.34, 0.32, 0.03);
   a.box('cloth', 0.1, 0.34, 0.76, 0.5, 0.035, 0.28);
-  pennant(f, 1.4, 1.4, 1.2, 2);
+  pennant(f, -1.4, 1.4, 1.2, 2);
   return 1.75;
 }
 
 // ----------------------------------------------------------------
 
 const MAKERS: Record<WorksKind, (k: WorksKit, era: number, props: Prop[]) => number> = { lumberyard, quarry, stable, workshop, academy };
-const cache = new Map<string, { group: Group; props: Prop[]; height: number; smoke: Vector3[] }>();
+interface Design {
+  group: Group;
+  scaffold: Group;
+  props: Prop[];
+  height: number;
+  smoke: Vector3[];
+}
+const cache = new Map<string, Design>();
 
 export interface WorksModel {
   /** Everything that rises while it is built. */
   model: Group;
+  /** Loaded models standing in the yard (part of `model`), named after their file. */
   props: Object3D[];
+  scaffold: Object3D;
   height: number;
   /** Chimney tops, in building space. */
   smoke: Vector3[];
 }
 
 /** The finished building; geometry is shared between copies of the same look. */
-export function makeWorks(assets: Assets, kind: WorksKind, era: number, team: Team, teamColor: string): WorksModel {
+export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: number, team: Team): WorksModel {
   const key = `${kind}|${era}|${team}`;
   let c = cache.get(key);
   if (!c) {
     const k = new WorksKit(era, team);
     const props: Prop[] = [];
     const height = MAKERS[kind](k, era, props);
-    cache.set(key, (c = { group: k.build(era, team, teamColor), props, height, smoke: k.smoke }));
+    const group = k.build(era, team, TEAM_COLOR[team], GLOW[team]);
+    cache.set(key, (c = { group, scaffold: scaffolding(size, Math.min(height, size * 0.75), era, team), props, height, smoke: k.smoke }));
   }
   const model = new Group();
-  model.add(c.group.clone(true));
+  model.add(c.group.clone());
   const props: Object3D[] = [];
   for (const [name, x, y, z, length, yaw] of c.props) {
     const p = assets.fitted(name, { length }, yaw);
@@ -1096,5 +1108,7 @@ export function makeWorks(assets: Assets, kind: WorksKind, era: number, team: Te
     model.add(p);
     props.push(p);
   }
-  return { model, props, height: c.height, smoke: c.smoke };
+  const scaffold = c.scaffold.clone();
+  scaffold.visible = false;
+  return { model, props, scaffold, height: c.height, smoke: c.smoke };
 }

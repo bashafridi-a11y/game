@@ -270,6 +270,8 @@ export function buildingGeometry(kind: EntityKind, style: number, team: string):
     case 'farm': parts = farm(team); break;
     case 'factory': parts = factory(team); break;
     case 'airfield': parts = airfield(team); break;
+    case 'lumberyard': case 'quarry': parts = storehouse(style, team); break;
+    case 'stable': case 'workshop': case 'academy': parts = barracks(style, team); break;
     default: parts = silo(team);
   }
   g = merge(parts);

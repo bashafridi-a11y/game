@@ -8,7 +8,8 @@ import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, describeLevel, isStronghold } from '
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
 import { KINDS, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
-import { STUDY_LEVELS, isStudy, studiesAt, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
+import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
+import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, damageFor, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { studyIcon } from '../render/studyIcons';
@@ -619,7 +620,8 @@ export class Hud {
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
       bits.push(`Sight ${def.sight}`);
-      if (def.popCap) bits.push(`Housing +${def.popCap}`);
+      if (def.popCap) bits.push(`Housing +${def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[s.c.owner[id]], 'homes') : 0)}`);
+      if (def.accepts) bits.push(`Takes ${def.accepts.join(' and ')}, +${Math.round((YARD_BONUS - 1) * 100)}% a load`);
       this.status.append(head, sub, bar, el('div', 'status-stats', bits.join('   ·   ')));
       if (vet && s.c.owner[id] === this.player) {
         const next = RANKS[vet.rank + 1];
