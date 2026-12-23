@@ -57,6 +57,7 @@ import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
+import { drawCrewBadges, type CrewBadge } from '../render/crew';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
@@ -291,6 +292,8 @@ export class Renderer3D {
   groupBadge: (id: EntityId) => number = () => 0;
   /** Unit or building under the cursor (UI state, set by main.ts): it gets a faint ring. */
   hoverId: EntityId | null = null;
+  /** How tall an entity's model stands above the ground (0 before it is built). */
+  heightOf = (id: EntityId): number => this.ents.get(id)?.height ?? 0;
   private heeds = new Map<EntityId, Heed>();
   /** The last order: tints the click marker and flashes the target. */
   private order: { color: string; target: EntityId; at: number } = { color: ORDER_COL.move!, target: 0, at: -1e9 };
@@ -593,6 +596,9 @@ export class Renderer3D {
     const shots3: Parameters<Effects3D['projectiles']>[0] = [];
     const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }> = [];
     const alive = new Set<EntityId>();
+    const crews: CrewBadge[] = [];
+    const inside = new Map<EntityId, number>();
+    for (const b of Object.values(s.c.inside)) inside.set(b, (inside.get(b) ?? 0) + 1);
 
     for (const id of s.entities) {
       if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
@@ -748,6 +754,12 @@ export class Renderer3D {
         if (sel || hpRatio < 1) {
           const tp = project(cx, by + Math.max(0.3, e.height * k), cz);
           bars.push({ x: tp.x, y: tp.y - 8, w: Math.min(60, def.size * 16), hp: hpRatio });
+        }
+        const held = s.c.owner[id] === 0 ? inside.get(id) : undefined;
+        if (held) {
+          // At the foot of the near corner, clear of the health bar and the roofs.
+          const tp = project(pos.x + def.size, by, pos.y + def.size);
+          crews.push({ x: tp.x, y: tp.y + 4, n: held, cap: def.garrison ?? held });
         }
         continue;
       }
@@ -1071,7 +1083,7 @@ export class Renderer3D {
     this.sun.target.updateMatrixWorld();
     this.composer.render(dtMs / 1000);
 
-    this.drawOverlay(s, cam, hover, overlay, vis, bars);
+    this.drawOverlay(s, cam, hover, overlay, vis, bars, crews);
   }
 
   /**
@@ -1153,6 +1165,7 @@ export class Renderer3D {
     overlay: OverlayState,
     vis: Vis,
     bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }>,
+    crews: CrewBadge[],
   ): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = this.ctx;
@@ -1228,6 +1241,7 @@ export class Renderer3D {
       }
     }
 
+    drawCrewBadges(b, crews, left, top, cam.zoom);
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.scans?.length) drawScans(b, overlay.scans, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);

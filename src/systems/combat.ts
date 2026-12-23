@@ -115,12 +115,30 @@ function heightOf(s: GameState, id: EntityId): number {
 /** Firepower each sheltering soldier adds to a building, as a share (KindDef.garrisonFire overrides it). */
 export const GARRISON_FIRE = 0.4;
 
-/** A sheltering garrison shoots from the walls: each soldier adds 40% firepower (15% at a castle), each worker half that. */
-export function garrisonBoost(s: GameState, building: EntityId): number {
+/**
+ * A sheltering garrison shoots from the walls: each soldier adds 40% firepower (15% at a castle), each
+ * worker half that. `joining` counts units as if they were inside already.
+ */
+export function garrisonBoost(s: GameState, building: EntityId, joining: EntityId[] = []): number {
   const each = defOf(s, building).garrisonFire ?? GARRISON_FIRE;
   let k = 1;
-  for (const u of garrisonOf(s, building)) k += s.c.worker[u] ? each / 2 : each;
+  for (const u of [...garrisonOf(s, building), ...joining]) k += s.c.worker[u] ? each / 2 : each;
   return k;
+}
+
+/** Most extra shots a garrison adds to a volley. */
+export const MAX_CREW_SHOTS = 6;
+
+/**
+ * Extra shots loosed by the soldiers inside, one for every two (workers count half). They split the
+ * volley's (boosted) damage into more shots, so it can hit more enemies. Blast weapons fire as before.
+ */
+export function crewShots(s: GameState, building: EntityId): number {
+  const def = KINDS[s.c.kind[building]];
+  if (!def.garrison || def.splash) return 0;
+  let men = 0;
+  for (const u of garrisonOf(s, building)) men += s.c.worker[u] ? 0.5 : 1;
+  return Math.min(MAX_CREW_SHOTS, Math.ceil(men / 2));
 }
 
 /** Add experience; promotes (keeping the health ratio) when a threshold is crossed. */
@@ -174,7 +192,10 @@ export const SPLASH = 0.6;
 function volley(s: GameState, id: EntityId, target: EntityId): void {
   const def = KINDS[s.c.kind[id]];
   const lvl = levelOf(s, id);
-  const shots = def.shots?.[lvl - 1] ?? 1;
+  const own = def.shots?.[lvl - 1] ?? 1;
+  const crew = crewShots(s, id);
+  const shots = own + crew;
+  const share = own / shots;
   const blast = def.splash?.[lvl - 1] ?? 0;
   const targets = [target];
   if (shots > 1) {
@@ -187,13 +208,16 @@ function volley(s: GameState, id: EntityId, target: EntityId): void {
     for (const [o] of others.slice(0, shots - 1)) targets.push(o);
   }
   const cb = s.c.combat[id];
-  if (targets.length > 1) cb.extra = targets.slice(1).flatMap((o) => [s.c.position[o].x, s.c.position[o].y]);
+  const marks = targets.slice(1).flatMap((o) => [s.c.position[o].x, s.c.position[o].y]);
+  // The garrison's spare shots land in a tight ring round the main target.
+  for (let k = targets.length; crew && k < shots; k++) marks.push(cb.shotX + 0.3 * Math.cos(k * 2.4), cb.shotY + 0.3 * Math.sin(k * 2.4));
+  if (marks.length) cb.extra = marks;
   else delete cb.extra;
   for (let k = 0; k < shots; k++) {
     const t = targets[k % targets.length];
     if (!alive(s, t)) continue;
     const near = blast ? besides(s, id, t, blast) : [];
-    damage(s, id, t, hitDamage(s, id, t));
+    damage(s, id, t, hitDamage(s, id, t) * share);
     for (const o of near) if (alive(s, o)) damage(s, id, o, hitDamage(s, id, o) * SPLASH);
   }
 }

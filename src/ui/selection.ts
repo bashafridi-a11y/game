@@ -1,5 +1,6 @@
 import type { CommandQueue } from '../engine/commands';
 import { TILE_H, worldToScreen } from '../engine/iso';
+import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import { flightAlt, hasRally, KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
@@ -132,8 +133,37 @@ export class SelectionController {
         bestD = d;
       }
     }
-    return unit ?? building;
+    return unit ?? building ?? this.pickWalls(wx, wy);
   }
+
+  /** A castle, tower or capital whose walls (not its footprint) are under the point: they stand well above the ground they are on. */
+  private pickWalls(wx: number, wy: number): EntityId | null {
+    const s = this.s;
+    const tx = Math.floor(wx);
+    const ty = Math.floor(wy);
+    if (inBounds(s.map, tx, ty) && s.map.resource[idx(s.map, tx, ty)] !== ResourceKind.None) return null;
+    let best: EntityId | null = null;
+    let bestDepth = -Infinity;
+    for (const id of s.entities) {
+      const def = KINDS[s.c.kind[id]];
+      if (!def.isBuilding || !def.garrison || s.c.construction[id] !== undefined || !this.isVisible(id)) continue;
+      const p = s.c.position[id];
+      // A point h above the ground is drawn over the ground h * HEIGHT_PX further up the screen.
+      const up = (this.heightOf(id) * HEIGHT_PX) / TILE_H;
+      const inset = def.size * 0.12;
+      const from = Math.max(p.x + inset - wx, p.y + inset - wy, 0);
+      const to = Math.min(p.x + def.size - inset - wx, p.y + def.size - inset - wy, up);
+      const depth = p.x + p.y + def.size;
+      if (from <= to && depth > bestDepth) {
+        best = id;
+        bestDepth = depth;
+      }
+    }
+    return best;
+  }
+
+  /** How tall an entity's model stands, in world units (0 until the 3D renderer says). */
+  heightOf: (id: EntityId) => number = () => 0;
 
   /** Hook for fog of war; everything is visible until it exists. */
   isVisible: (id: EntityId) => boolean = () => true;

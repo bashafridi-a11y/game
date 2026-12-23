@@ -1,9 +1,10 @@
 import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
-import { canAfford, distToEntity } from '../engine/world';
+import { canAfford } from '../engine/world';
 import { alarmWorkers, calledIn, shelterRoom } from '../systems/alarm';
 import { canShelter } from '../systems/commands';
+import { spreadGarrison } from './garrison';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, describeLevel, isStronghold } from '../entities/defences';
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
@@ -454,14 +455,11 @@ export class Hud {
       out.push({
         key: keyOf('shelter'),
         tag: 'shelter',
-        label: 'Shelter',
-        hint: 'Go inside the nearest tower, castle or capital with room (right-click one to pick). Sheltering units mend and add firepower.',
+        label: 'Garrison',
+        hint: 'Go inside the nearest towers, castles or capital with room (or right-click one to pick it). Units inside mend and add firepower.',
         enabled: spots.length > 0,
         run: () => {
-          const p0 = s.c.position[shelterers[0]];
-          const free = spots.filter((b) => garrisonOf(s, b).length < (KINDS[s.c.kind[b]].garrison ?? 0));
-          const b = free.sort((a, c) => distToEntity(s, p0.x, p0.y, a) - distToEntity(s, p0.x, p0.y, c))[0];
-          if (b !== undefined) this.cmds.push({ type: 'garrison', player: this.player, ids: shelterers, target: b });
+          for (const [b, ids] of spreadGarrison(s, this.player, shelterers, spots)) this.cmds.push({ type: 'garrison', player: this.player, ids, target: b });
         },
       });
     }
@@ -673,7 +671,7 @@ export class Hud {
       const cap = def.garrison ?? 0;
       if (cap && s.c.construction[id] === undefined) {
         const n = garrisonOf(s, id).length;
-        this.status.append(el('div', 'status-stats', `Sheltering ${n} / ${cap}${n ? ` · firepower ×${garrisonBoost(s, id).toFixed(1)}` : ''}`));
+        this.status.append(el('div', 'status-stats', `${def.isBuilding ? 'Garrison' : 'Aboard'} ${n} / ${cap}${n && def.isBuilding ? ` · firepower ×${garrisonBoost(s, id).toFixed(1)}` : ''}`));
       }
       const pr = s.c.production[id];
       if (s.c.survey[id]) this.status.append(el('div', 'status-stats', 'On patrol'));
