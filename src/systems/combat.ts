@@ -1,15 +1,17 @@
 import { studyMul } from '../entities/studies';
 import { SIM_DT, alive, defOf, garrisonOf, removeEntity, say, type EntityId, type GameState } from '../engine/state';
-import { isPassable, isSailable, levelAt } from '../engine/map';
+import { idx, isPassable, isSailable, levelAt } from '../engine/map';
+import { hiddenFrom, underwater } from '../engine/depth';
 import { distToEntity, distToRect, canReach, moveKey, within } from '../engine/world';
 import { nearestFreeTiles } from '../engine/pathfinding';
-import { COUNTERS, KINDS, STRIKE, flightAlt } from '../entities/types';
+import { COUNTERS, KINDS, STRIKE, flightAlt, kindDef, type EntityKind } from '../entities/types';
 import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, keepHealthRatio, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { orderPath, passFor } from './movement';
 import { ahead } from './flight';
+import { launch, salvo } from './missiles';
 import { moraleOnDeath, shake } from './morale';
 import { MORALE } from '../entities/upgrades';
 
@@ -69,6 +71,10 @@ export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
   const da = defOf(s, a);
   if (da.heal) return false;
   if (KINDS[s.c.kind[b]].flying ? !da.antiAir : da.airOnly) return false;
+  const db = KINDS[s.c.kind[b]];
+  if (da.seaOnly && !db.naval && !db.coastal) return false;
+  // Under water: only depth charges and torpedoes, and only once someone has found it.
+  if (underwater(s, b) && (!da.depth || hiddenFrom(s, b, s.c.owner[a]))) return false;
   // Swords and spears can't reach a ship; bows, guns, towers and other ships can.
   if (KINDS[s.c.kind[b]].naval && !da.naval && !da.isBuilding && !da.flying && (da.attack?.range ?? 0) < 2) return false;
   return true;
@@ -94,12 +100,20 @@ export function inStrikingDistance(s: GameState, a: EntityId, b: EntityId, reach
 export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
   const da = defOf(s, a);
   const db = defOf(s, b);
-  let dmg = damageFor(s, a);
-  if (db.isBuilding) dmg *= da.vsBuildings ?? (da.role === 'archer' ? 0.5 : 1);
-  else if (db.role) dmg *= (da.role ? COUNTERS[da.role]?.[db.role] ?? 1 : 1) * (da.bonus?.[db.role] ?? 1);
+  let dmg = powerAgainst(s, damageFor(s, a), s.c.kind[a], s.c.owner[a], b);
   if (da.isBuilding && da.garrison) dmg *= garrisonBoost(s, a);
   if (!da.flying && !db.flying && heightOf(s, a) > heightOf(s, b)) dmg *= HIGH_GROUND;
-  return dmg * (1 - armourFor(s, b));
+  return dmg;
+}
+
+/** What a blow of strength `power` from a kind of unit does to `b`: counters, bonuses and armour. */
+export function powerAgainst(s: GameState, power: number, kind: EntityKind, player: number, b: EntityId): number {
+  const da = kindDef(kind, s.players[player].faction);
+  const db = defOf(s, b);
+  if (db.isBuilding) power *= da.vsBuildings ?? (da.role === 'archer' ? 0.5 : 1);
+  else if (db.role) power *= (da.role ? COUNTERS[da.role]?.[db.role] ?? 1 : 1) * (da.bonus?.[db.role] ?? 1);
+  if (db.dives) power *= da.depth ?? 1;
+  return power * (1 - armourFor(s, b));
 }
 
 /** Damage multiplier for shooting down from higher ground. */
@@ -154,7 +168,7 @@ export function useMove(s: GameState, id: EntityId, ab: AbilityId): void {
 }
 
 /** Enemies (other than `target`) within `radius` of the target, nearest first. */
-function besides(s: GameState, attacker: EntityId, target: EntityId, radius: number): EntityId[] {
+export function besides(s: GameState, attacker: EntityId, target: EntityId, radius: number): EntityId[] {
   const tp = s.c.position[target];
   return s.entities
     .filter((o) => o !== target && isEnemy(s, attacker, o) && !KINDS[s.c.kind[o]].isBuilding && canHit(s, attacker, o))
@@ -205,7 +219,9 @@ function blastOf(s: GameState, id: EntityId): number {
 
 /** One attack from `id` on `target`, including offensive battle moves. */
 function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
-  if (KINDS[s.c.kind[id]].isBuilding) return volley(s, id, target);
+  const kd = KINDS[s.c.kind[id]];
+  if (kd.salvo) return salvo(s, id, target);
+  if (kd.isBuilding) return kd.missile ? launch(s, id, target) : volley(s, id, target);
   let dmg = hitDamage(s, id, target);
   if (moveReady(s, id, 'charge')) {
     useMove(s, id, 'charge');
@@ -216,6 +232,11 @@ function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
   const extra = moveReady(s, id, 'volley') ? besides(s, id, target, 1.5).slice(0, 2) : moveReady(s, id, 'bombard') ? besides(s, id, target, 1.2) : [];
   if (extra.length) useMove(s, id, abilityOf(s, id)!);
   const splash = abilityOf(s, id) === 'bombard' ? 0.6 : 1;
+  if (KINDS[s.c.kind[id]].missile) {
+    launch(s, id, target);
+    for (const o of extra) launch(s, id, o, splash);
+    return;
+  }
   damage(s, id, target, dmg);
   for (const o of near) if (alive(s, o)) damage(s, id, o, hitDamage(s, id, o) * SPLASH);
   for (const o of extra) if (alive(s, o) && alive(s, id)) damage(s, id, o, hitDamage(s, id, o) * splash);
@@ -231,17 +252,27 @@ function worth(s: GameState, id: EntityId): number {
 /** How far (tiles) idle soldiers come to defend a building of their own. */
 const DEFEND_RADIUS = 10;
 
+/** Does this side see the ground under an entity right now? */
+function spotted(s: GameState, player: number, id: EntityId): boolean {
+  const p = s.c.position[id];
+  const half = KINDS[s.c.kind[id]].isBuilding ? KINDS[s.c.kind[id]].size / 2 : 0;
+  return s.fog[player]?.[idx(s.map, Math.floor(p.x + half), Math.floor(p.y + half))] === 2;
+}
+
 function scan(s: GameState, id: EntityId, radius: number): EntityId {
   let best = 0;
   let bestScore = Infinity;
   const naval = !!KINDS[s.c.kind[id]].naval;
   const near = KINDS[s.c.kind[id]].minRange ?? 0;
+  const eyes = defOf(s, id).sight;
   // Fighters and flak vehicles go for aircraft first.
   const hunter = (defOf(s, id).bonus?.air ?? 0) >= 2;
   for (const other of s.entities) {
     if (!isEnemy(s, id, other) || !canHit(s, id, other)) continue;
     const d = gap(s, id, other);
     if (d > radius || d < near) continue;
+    // Beyond its own sight a long-range weapon needs someone of its side to see the target.
+    if (d > eyes && KINDS[s.c.kind[id]].missile && !spotted(s, s.c.owner[id], other)) continue;
     // Across the water's edge: only if this unit can get within range.
     if ((naval || KINDS[s.c.kind[other]].naval) && d > rangeFor(s, id) && !inStrikingDistance(s, id, other, rangeFor(s, id))) continue;
     const def = KINDS[s.c.kind[other]];
@@ -261,14 +292,15 @@ function chase(s: GameState, id: EntityId, target: EntityId): boolean {
   const td = KINDS[s.c.kind[target]];
   const p = s.c.position[id];
   const da = KINDS[s.c.kind[id]];
-  if ((da.naval || td.naval) && !da.flying) {
+  if ((da.naval || td.naval || da.missile) && !da.flying) {
     // Across the water's edge: head for the nearest tile of our own element within range
     // (ships close in by water, soldiers shoot at ships from the shore).
     const half = td.isBuilding ? td.size / 2 : 0;
     const cx = tp.x + half;
     const cy = tp.y + half;
     const r = Math.max(1, Math.floor(rangeFor(s, id) + half));
-    const spot = nearestFreeTiles(s.map, cx, cy, 1, passFor(s, id), r)[0];
+    const pass = passFor(s, id);
+    const spot = nearestFreeTiles(s.map, cx, cy, 1, da.missile ? (x, y) => pass(x, y) && canReach(s, moveKey(s, id), p.x, p.y, x, y, x + 1, y + 1) : pass, r)[0];
     if (!spot || !canReach(s, moveKey(s, id), p.x, p.y, spot[0], spot[1], spot[0] + 1, spot[1] + 1)) return false;
     orderPath(s, id, { x0: spot[0], y0: spot[1], x1: spot[0] + 1, y1: spot[1] + 1, adjacent: false });
     return true;
@@ -381,13 +413,15 @@ export function combatSystem(s: GameState): void {
       cb.target = 0;
       cb.forced = false;
     }
+    // A missile site only keeps firing at what its side still sees.
+    if (cb.target && !mobile && def.missile && !spotted(s, s.c.owner[id], cb.target)) cb.target = 0;
     const w = s.c.worker[id];
     const busyWorker = w && w.task !== 'idle';
     // Look for trouble.
     if (!cb.target && !cb.passive && !busyWorker && (s.tick + id) % SCAN_EVERY === 0) {
       const idleOrAm = !s.c.mover[id] || cb.amX >= 0;
       if (!mobile) cb.target = scan(s, id, reach);
-      else if (idleOrAm && !w) cb.target = scan(s, id, def.sight);
+      else if (idleOrAm && !w) cb.target = scan(s, id, def.missile ? Math.max(def.sight, reach) : def.sight);
       else if (w && !s.c.mover[id]) cb.target = scan(s, id, 1.2); // workers only defend themselves up close
     }
     if (!cb.target) {
@@ -423,8 +457,8 @@ export function combatSystem(s: GameState): void {
       }
       continue;
     }
-    // Out of reach.
-    if (!mobile) {
+    // Out of reach (or too close for a missile: leave it to the escorts).
+    if (!mobile || (def.minRange && d < def.minRange)) {
       cb.target = 0;
       continue;
     }

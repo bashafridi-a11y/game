@@ -100,7 +100,7 @@ export function rankForXp(xp: number): number {
 
 /** Kinds that gain experience: every fighting unit except workers. */
 export function earnsXp(kind: EntityKind): boolean {
-  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && kind !== 'drone' && !['dock', 'satstation', 'capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'academy', 'farm', 'factory', 'airfield', 'silo', 'wall', 'gate', 'tower', 'repeater', 'bombard', 'firetower', 'flak', 'rocketpost', 'rockettower', 'missilesite', 'castle'].includes(kind);
+  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && kind !== 'drone' && kind !== 'carrier' && !['dock', 'satstation', 'capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'academy', 'farm', 'factory', 'airfield', 'silo', 'wall', 'gate', 'tower', 'repeater', 'bombard', 'firetower', 'flak', 'rocketpost', 'rockettower', 'missilesite', 'castle'].includes(kind);
 }
 
 // ---------------------------------------------------------------- Morale
@@ -138,7 +138,7 @@ export const MORALE = {
 
 /** Kinds that never rout (heroes are fearless; vehicle and aircraft crews are sealed in). */
 export function fearless(kind: EntityKind): boolean {
-  return kind === 'hero' || kind === 'tank' || kind === 'aircraft' || kind === 'fighter' || kind === 'bomber' || kind === 'flaktrack' || kind === 'salvotruck' || kind === 'missiletruck' || kind === 'warship' || kind === 'siegeship';
+  return kind === 'hero' || kind === 'tank' || kind === 'aircraft' || kind === 'fighter' || kind === 'bomber' || kind === 'flaktrack' || ['salvotruck', 'missiletruck', 'warship', 'siegeship', 'submarine', 'destroyer', 'missileship'].includes(kind);
 }
 
 export function moraleState(morale: number, routing: boolean): 'Steady' | 'Wavering' | 'Routing' {
@@ -175,7 +175,7 @@ export const LINES: LineDef[] = [
   { id: 'siege', name: 'Siege', kinds: ['siege'], building: 'workshop', minEra: 2, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.3 },
   { id: 'vehicle', name: 'Vehicle', kinds: ['tank', 'flaktrack', 'salvotruck', 'missiletruck'], building: 'factory', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.6 },
   { id: 'air', name: 'Air', kinds: ['aircraft', 'fighter', 'bomber'], building: 'airfield', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.8 },
-  { id: 'naval', name: 'Naval', kinds: ['warship', 'siegeship'], building: 'dock', minEra: 1, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.4 },
+  { id: 'naval', name: 'Naval', kinds: ['warship', 'siegeship', 'submarine', 'destroyer', 'carrier', 'missileship'], building: 'dock', minEra: 1, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.4 },
 ];
 
 export interface StatDef {

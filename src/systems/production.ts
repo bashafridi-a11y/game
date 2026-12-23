@@ -232,7 +232,9 @@ export function productionSystem(s: GameState): void {
       ? nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size / 2, 1, pass, size + 4)[0]
       : nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size + 0.5, 1, pass)[0];
     if (!spot) continue;
-    const unit = spawn(s, item, owner, spot[0] + 0.5, spot[1] + 0.5);
+    // From a carrier an aeroplane takes off along the deck.
+    const deck = !!KINDS[s.c.kind[id]].deck;
+    const unit = spawn(s, item, owner, deck ? bp.x : spot[0] + 0.5, deck ? bp.y : spot[1] + 0.5);
     if (pr.rallyX >= 0) {
       // Workers rallied onto a resource go straight to work.
       const rx = Math.floor(pr.rallyX);
@@ -240,5 +242,6 @@ export function productionSystem(s: GameState): void {
       if (s.c.worker[unit] && inBounds(s.map, rx, ry) && canGather(s, unit, s.map.resource[idx(s.map, rx, ry)])) orderGather(s, unit, rx, ry);
       else groupMove(s, [unit], pr.rallyX, pr.rallyY);
     } else if (item === 'drone') startSurvey(s, unit);
+    else if (KINDS[s.c.kind[id]].deck && KINDS[item].winged) s.c.base[unit] = id;
   }
 }

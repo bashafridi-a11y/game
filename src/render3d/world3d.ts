@@ -72,6 +72,7 @@ import { allModels, teamOf } from './catalog';
 import { makePier, registerNavy } from './navy3d';
 import { registerAir } from './air3d';
 import { registerArms } from './arms3d';
+import { registerLaunchers } from './launchers3d';
 import { registerVehicles } from './vehicles3d';
 import { registerRecon } from './recon3d';
 import { isSailable, type TileMap } from '../engine/map';
@@ -399,6 +400,7 @@ export class Renderer3D {
     registerNavy(this.assets);
     registerAir(this.assets);
     registerArms(this.assets);
+    registerLaunchers(this.assets);
     registerVehicles(this.assets);
     registerRecon(this.assets);
     void this.assets.load(allModels());

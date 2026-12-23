@@ -10,7 +10,7 @@ import { CONCRETE, DARK, type Kit } from './fortKit';
  * (registered as `proc/*` models), and the rocket post, rocket tower and missile
  * site with the launchers that turn on them. Built with `Craft` (metres, front
  * toward +Z) and, for the masonry, `Kit` (tiles). Parts named `turret` swing
- * toward the target; `load` is what is gone until the launcher has reloaded.
+ * toward the target; `missile` is gone until the launcher has reloaded (action.ts).
  */
 
 const TAU = Math.PI * 2;
@@ -105,7 +105,7 @@ function salvoTruck(): Group {
   c.turn('oliveDark', 0.35, 2.33, 1.2, [[0, 0.3], [0.06, 0.28], [0.08, 0]], 'y', 18);
   c.rod('heat', [-0.85, 1.68, 0.3], [-0.85, 1.68, -0.7], 0.09, 0.09, 12);
   for (let i = 0; i < 5; i++) c.box('dark', 0.35, 1.63, 0.35 - i * 0.12, 0.7, 0.02, 0.05);
-  c.sub('turret', 0, 1.62, -1.35, (t) => trackingHead(t, 3, 3, false, 0.5));
+  c.within(0, 1.62, -1.35, {}, () => c.sub('turret', (t) => trackingHead(t, 3, 3, false, 0.5)));
   return c.build();
 }
 
@@ -121,7 +121,7 @@ function swarmCrawler(): Group {
     c.rod('glow', [s * 1.06, 1.42, 2.2], [s * 1.06, 1.42, -2.8], 0.018, 0.018, 5);
     c.box('greyDark', s * 0.7, 1.66, -2.6, 0.6, 0.34, 0.8);
   }
-  c.sub('turret', 0, 1.48, -0.95, (t) => trackingHead(t, 4, 3, true, 0.5));
+  c.within(0, 1.48, -0.95, {}, () => c.sub('turret', (t) => trackingHead(t, 4, 3, true, 0.5)));
   return c.build();
 }
 
@@ -142,7 +142,7 @@ function erector(c: Craft, len: number, r: number, pitch: number, late: boolean)
       }
     }
     c.box(frame, 0, 0.02, -0.42, r * 2.6, 0.34, 0.12);
-    c.sub('load', 0, r + 0.14, 0, (m) => longMissile(m, len, r, late));
+    c.within(0, r + 0.14, 0, {}, () => c.sub('missile', (m) => longMissile(m, len, r, late)));
   });
 }
 

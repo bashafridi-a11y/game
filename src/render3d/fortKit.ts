@@ -63,6 +63,10 @@ export class Kit {
   cone(color: string, x: number, y: number, z: number, r: number, h: number, seg = 18, yaw = 0): void {
     this.add(new ConeGeometry(r, h, seg), color, new Vector3(x, y + h / 2, z), new Euler(0, yaw, 0));
   }
+  /** A sandbag lying round (x, y, z), its long side across `yaw`. */
+  sack(color: string, x: number, y: number, z: number, yaw: number): void {
+    this.add(new SphereGeometry(1, 8, 6), color, new Vector3(x, y, z), new Euler(0, yaw, 0), new Vector3(0.075, 0.055, 0.14));
+  }
   ball(color: string, x: number, y: number, z: number, r: number): void {
     this.add(new SphereGeometry(r, 14, 10), color, new Vector3(x, y, z));
   }

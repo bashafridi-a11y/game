@@ -195,6 +195,10 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
       return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
     case 'flaktrack':
       return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', era <= 5 ? 1.35 : 1.4);
+    case 'salvotruck':
+      return era >= 7 ? engine('proc/swarmcrawler', 1.4) : engine('proc/salvotruck', 1.4);
+    case 'missiletruck':
+      return era >= 7 ? engine('proc/starfallcarrier', 1.75) : engine('proc/missiletruck', 1.95);
     case 'drone':
       return flyer(kind, era >= 7 ? 'proc/drone-disc' : 'proc/drone', 0.92);
     // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
@@ -250,7 +254,7 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'salvotruck', 'missiletruck', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {

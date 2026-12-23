@@ -1,5 +1,6 @@
 import type { Group } from 'three';
 import type { Assets } from './assets';
+import { missileGun, salvoGun } from './launchers3d';
 import { Craft, type Paint, type V } from './craftKit';
 
 /**
@@ -669,7 +670,7 @@ function railCrawler(): Group {
 // --- Tower weapons ---------------------------------------------------------------------------------
 
 /** What `towerGun` can put on a tower. */
-export type TowerGun = 'flak' | 'bombard' | 'castle';
+export type TowerGun = 'flak' | 'bombard' | 'castle' | 'salvo' | 'missile';
 
 /**
  * The weapon that turns on top of a tower, in tile units and facing +X like every turret.
@@ -678,7 +679,9 @@ export type TowerGun = 'flak' | 'bombard' | 'castle';
 export function towerGun(kind: TowerGun, era: number, level: number, owner: string): Group {
   const c = new Craft();
   let scale = 0.36;
-  if (kind === 'flak' && era <= 5) flakMount(c, level);
+  if (kind === 'salvo') scale = salvoGun(c, era, level);
+  else if (kind === 'missile') scale = missileGun(c, era, level);
+  else if (kind === 'flak' && era <= 5) flakMount(c, level);
   else if (kind === 'flak' && era === 6) samLauncher(c, level);
   else if (kind === 'flak') {
     // Pulse lance: turntable, yoke, longer coils with every level.
