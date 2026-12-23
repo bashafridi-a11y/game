@@ -52,7 +52,9 @@ import type { Command } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, flightAlt, type EntityKind } from '../entities/types';
-import { maxHpFor, levelOf, unitEra, unitLook } from '../engine/stats';
+import { dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
+import { DIG, gunsWhenDug } from '../entities/digin';
+import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
@@ -118,6 +120,8 @@ interface Ent {
   ring: Mesh;
   /** Land units: their shape where trees or buildings hide them. */
   xray?: Xray;
+  /** The cover a dug-in soldier stands behind (kept once built). */
+  cover?: Cover;
   /** What it is. */
   kind: EntityKind;
   /** Art style of its era (buildings only): what it leaves behind when it falls. */
@@ -477,7 +481,10 @@ export class Renderer3D {
     this.scatter?.dispose();
     this.scatter = null;
     this.wildlife = null;
-    for (const e of this.ents.values()) this.scene.remove(e.obj);
+    for (const e of this.ents.values()) {
+      this.scene.remove(e.obj);
+      if (e.cover) this.scene.remove(e.cover.root);
+    }
     this.ents.clear();
     if (this.ghost) this.scene.remove(this.ghost.obj);
     this.ghost = null;
@@ -618,7 +625,8 @@ export class Renderer3D {
       const sel = selected.has(id);
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
-      if (cb && (def.attack!.range >= 2 || def.heal || def.winged)) {
+      const gun = !def.isBuilding && dugGun(s, id);
+      if (cb && (def.attack!.range >= 2 || def.heal || def.winged || gun)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
@@ -627,7 +635,7 @@ export class Renderer3D {
           const style = shotStyle(kind, era);
           const g0 = gy(sx, sy);
           const g1 = gy(cb.shotX, cb.shotY);
-          const h0 = def.naval ? 0.35 : g0 + (def.flying ? flightAlt(kind) + 0.12 : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'flaktrack' ? 0.6 : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
+          const h0 = def.naval ? 0.35 : g0 + (def.flying ? flightAlt(kind) + 0.12 : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'flaktrack' ? 0.6 : kind === 'tank' || kind === 'siege' ? 0.4 : gun ? 0.27 : 0.45);
           // Shots at aircraft end up in the sky.
           const h1 = cb.shotAlt ? g1 + cb.shotAlt + 0.15 : g1 + 0.3;
           const arc = cb.shotAlt ? 0 : style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
@@ -640,7 +648,9 @@ export class Renderer3D {
           const key = `${id}:${cb.lastShot}`;
           if (age < 1 && (style === 'bullet' || style === 'flak' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
             this.impacts.add(key + 'm');
-            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * 0.08, h0, sy + (cb.shotY - sy) * 0.08, 1, style === 'bullet' ? 0.6 : 1.3);
+            // A machine gun flashes at its muzzle, out over the cover.
+            const out = gun ? 0.58 / Math.max(0.6, Math.hypot(cb.shotX - sx, cb.shotY - sy)) : 0.08;
+            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * out, h0, sy + (cb.shotY - sy) * out, 1, style === 'bullet' ? 0.6 : 1.3);
             if (style !== 'bullet') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
           }
           if (age >= dur - 1 && !this.impacts.has(key)) {
@@ -773,6 +783,7 @@ export class Renderer3D {
       if (!e || e.key !== key) {
         const mo = e?.mo ?? makeMotion(pos.x, pos.y, hash2(id, 1, 9) * Math.PI * 2);
         const ringAt = e?.ringAt ?? -1e9;
+        const cover = e?.cover;
         if (e) this.scene.remove(e.obj);
         const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
@@ -792,6 +803,7 @@ export class Renderer3D {
         // Flyers wear their ring in the air, where the pointer meets them.
         if (def.flying) e.ring.position.y = flightAlt(kind) - 0.06;
         e.ringAt = ringAt;
+        e.cover = cover;
         this.ents.set(id, e);
       }
       if (e.hidden) {
@@ -919,6 +931,7 @@ export class Renderer3D {
         // Each unit gets its own phase so a crowd does not move in lockstep.
         e.rig!.update(anim, t + hash2(id, 2, 3) * 3, tool, dtMs);
       }
+      this.showCover(s, e, id, owner.color, era, dt, uy);
       this.showRing(s, e, id, sel);
       const carry = w && w.carry > 0 && w.carryKind ? w.carryKind : undefined;
       const group = this.groupBadge(id);
@@ -935,10 +948,15 @@ export class Renderer3D {
       if (s.c.kind[id] !== undefined) {
         // Still alive, just out of sight (fog, sheltering): keep the figure for its return.
         e.obj.visible = false;
+        if (e.cover) e.cover.root.visible = false;
         e.hidden = true;
         continue;
       }
       this.ents.delete(id);
+      if (e.cover) {
+        this.scene.remove(e.cover.root);
+        e.obj.children[0].position.y = 0;
+      }
       if (e.hidden || (e.building && becameField(s, e.kind, e.x, e.z))) {
         this.scene.remove(e.obj); // fell unseen, or a farm that is a field of crops now
         continue;
@@ -1112,6 +1130,7 @@ export class Renderer3D {
             return o;
           });
         }
+        this.warming.push(() => makeCover('', era, p.color, era >= DIG.gunEra, 0).root);
         for (const kind of Object.keys(KINDS) as EntityKind[]) {
           if (!KINDS[kind].isBuilding && (KINDS[kind].minEra ?? 0) <= era) 
             this.warming.push(() => {
@@ -1136,6 +1155,43 @@ export class Renderer3D {
       for (const m of Array.isArray(mat) ? mat : mat ? [mat] : [])
         for (const v of Object.values(m)) if (v instanceof Texture && v.image) this.gl.initTexture(v);
     });
+  }
+
+  /** Cover goes up as the soldier digs in and drops as it leaves; behind it the soldier crouches in the pit. */
+  private showCover(s: GameState, e: Ent, id: EntityId, team: string, era: number, dt: number, y: number): void {
+    const at = s.c.dug[id];
+    const digging = at !== undefined && at >= 0;
+    if (!digging && !e.cover) return;
+    const armed = gunsWhenDug(s.c.kind[id], era);
+    const key = `${era}|${team}|${armed}`;
+    if (digging && e.cover?.key !== key) {
+      if (e.cover) this.scene.remove(e.cover.root);
+      const up = e.cover?.up ?? 0;
+      e.cover = makeCover(key, era, team, armed, hash2(id, 8, 1) * Math.PI * 2);
+      e.cover.up = up;
+      this.scene.add(e.cover.root);
+    }
+    const c = e.cover!;
+    // The cover stays on its spot while the soldier walks away from it.
+    if (digging) {
+      c.root.position.set(e.x, y, e.z);
+      const d = 0.4;
+      const g = (ax: number, az: number) => groundY(s.map, e.x + ax, e.z + az);
+      const [w, o, n, m] = [g(-d, 0), g(d, 0), g(0, -d), g(0, d)];
+      layCover(c, (o - w) / (2 * d), (m - n) / (2 * d), Math.max(0, g(0, 0) - (w + o + n + m) / 4));
+    }
+    const up = digging ? Math.max(Math.min(1, (s.tick - at) / DIG.ticks), Math.min(c.up, 1)) : Math.max(0, c.up - dt * 3);
+    if (digging && up < 1 && e.obj.visible && Math.random() < dt * 14) {
+      const a = Math.random() * Math.PI * 2;
+      this.fx3.emit('dust', e.x + Math.cos(a) * 0.36, y, e.z + Math.sin(a) * 0.36, 1, 0.35);
+    }
+    raiseCover(c, up, e.mo.yaw);
+    if (!e.obj.visible) c.root.visible = false;
+    e.obj.children[0].position.y = digging ? -PIT * up : 0;
+    if (up <= 0) {
+      this.scene.remove(c.root);
+      e.cover = undefined;
+    }
   }
 
   /** Selection ring (with a quick pop when it appears), hover ring, and the flash on an order's target. */

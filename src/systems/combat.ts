@@ -10,6 +10,7 @@ import { eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { orderPath, passFor } from './movement';
 import { ahead } from './flight';
+import { throughCover } from './digin';
 import { moraleOnDeath, shake } from './morale';
 import { MORALE } from '../entities/upgrades';
 
@@ -89,7 +90,7 @@ export function inStrikingDistance(s: GameState, a: EntityId, b: EntityId, reach
 
 /**
  * Damage `a` deals to `b` per hit: era scaling, upgrades and rank of the
- * attacker, counters, building bonuses, then the target's armour.
+ * attacker, counters, building bonuses, then the target's cover and armour.
  */
 export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
   const da = defOf(s, a);
@@ -99,7 +100,7 @@ export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
   else if (db.role) dmg *= (da.role ? COUNTERS[da.role]?.[db.role] ?? 1 : 1) * (da.bonus?.[db.role] ?? 1);
   if (da.isBuilding && da.garrison) dmg *= garrisonBoost(s, a);
   if (!da.flying && !db.flying && heightOf(s, a) > heightOf(s, b)) dmg *= HIGH_GROUND;
-  return dmg * (1 - armourFor(s, b));
+  return dmg * throughCover(s, a, b) * (1 - armourFor(s, b));
 }
 
 /** Damage multiplier for shooting down from higher ground. */
@@ -396,7 +397,8 @@ export function combatSystem(s: GameState): void {
       continue;
     }
     const reach = rangeFor(s, id);
-    const mobile = def.speed > 0;
+    // Behind cover a soldier fights whoever comes in reach and chases nobody.
+    const mobile = def.speed > 0 && !(s.c.dug[id] >= 0);
     if (cb.cooldown > 0) cb.cooldown--;
     if (s.c.construction[id] !== undefined) continue;
     if (cb.passive && !s.c.mover[id]) cb.passive = false;
@@ -450,6 +452,7 @@ export function combatSystem(s: GameState): void {
     // Out of reach.
     if (!mobile) {
       cb.target = 0;
+      cb.forced = false;
       continue;
     }
     const leash = cb.forced ? 1e9 : def.sight * 2;

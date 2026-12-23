@@ -11,6 +11,7 @@ import { blockReason, costOf, itemCost } from './production';
 import { isLineItem, isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
 import { isStudy, studiesAt } from '../entities/studies';
 import { applyCommand } from './commands';
+import { canDigIn } from './digin';
 import { difficulty } from '../entities/difficulty';
 import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor } from '../engine/stats';
 import { navyThink } from './aiNavy';
@@ -712,7 +713,12 @@ function think(s: GameState, p: number): void {
       ai.wave = [];
       ai.waveX = -1;
     }
-    if (responders.length) issue(s, { type: 'attackMove', player: p, ids: responders, x: tx, y: ty });
+    // Hard and up: gunners and bowmen with the enemy nearly in reach meet them from behind cover.
+    const holds = (id: EntityId) => fighters.some((f) => distToEntity(s, s.c.position[f].x, s.c.position[f].y, id) <= rangeFor(s, id) + 2.5);
+    const diggers = lv.micro ? responders.filter((id) => canDigIn(s, id) && s.c.kind[id] !== 'hero' && (defOf(s, id).attack?.range ?? 0) >= 2 && holds(id)) : [];
+    if (diggers.length) issue(s, { type: 'dig', player: p, ids: diggers, on: true });
+    const go = responders.filter((id) => !diggers.includes(id));
+    if (go.length) issue(s, { type: 'attackMove', player: p, ids: go, x: tx, y: ty });
     if (ai.musterAt >= 0) ai.musterAt = -1;
     if (fighters.length) return;
   }

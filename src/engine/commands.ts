@@ -24,6 +24,8 @@ export type Command =
   | { type: 'survey'; player: number; ids: EntityId[] }
   /** Lay a line of wall (or other 1-tile fortification) sites from (x0, y0) to (x1, y1). */
   | { type: 'buildLine'; player: number; ids: EntityId[]; kind: EntityKind; x0: number; y0: number; x1: number; y1: number }
+  /** Soldiers on foot dig in where they stand (`on`), or pack up again. */
+  | { type: 'dig'; player: number; ids: EntityId[]; on: boolean }
   /** Units walk into a friendly building and shelter there. */
   | { type: 'garrison'; player: number; ids: EntityId[]; target: EntityId }
   /** Buildings let out everyone sheltering inside. */

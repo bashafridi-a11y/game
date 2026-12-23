@@ -2,7 +2,7 @@ import { ResourceKind } from '../engine/map';
 import { becameField } from '../engine/world';
 import type { EntityId, GameState } from '../engine/state';
 import { defOf } from '../engine/state';
-import { unitEra } from '../engine/stats';
+import { dugGun, unitEra } from '../engine/stats';
 import type { EntityKind } from '../entities/types';
 
 /**
@@ -73,8 +73,9 @@ export function sfxPath(id: SfxId): string {
 }
 
 /** The weapon sound of a unit or building firing, from its kind and era (same buckets as the 3D shots). */
-export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean): SfxId | null {
+export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean, gun = false): SfxId | null {
   if (heal) return null;
+  if (gun) return era >= 7 ? 'railgun' : 'mg';
   if (kind === 'siege' || kind === 'siegeship' || kind === 'bombard') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'castle') return era <= 3 ? 'bow' : era >= 7 ? 'railgun' : era === 6 ? 'rocket' : 'cannon';
   if (kind === 'repeater' && era >= 4 && era < 7) return 'mg';
@@ -168,7 +169,7 @@ export class SfxDirector {
         this.lastShot.set(id, cb.lastShot);
         if (!first && prev !== undefined && cb.lastShot !== prev && cb.lastShot >= s.tick - 2 && visible) {
           if (kind === 'bomber' && tileVisible(Math.floor(cb.shotX), Math.floor(cb.shotY))) this.pending.push({ tick: cb.lastShot + 10, id: 'expl_large', x: cb.shotX, y: cb.shotY });
-          const shot = shotSound(kind, era, def.attack.range, !!def.heal);
+          const shot = shotSound(kind, era, def.attack.range, !!def.heal, dugGun(s, id));
           if (shot) {
             this.out.emit(shot, cx, cy);
             const hit = impactSound(shot, kind);

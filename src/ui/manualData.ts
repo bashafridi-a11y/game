@@ -7,6 +7,7 @@ import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
 import { MEND_RANGE } from '../systems/flight';
+import { COVER, COVER_BY_ERA, DIG } from '../entities/digin';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
 import { ADVANCE_TIME, COUNTERS, KINDS, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
@@ -333,6 +334,7 @@ export function manualPages(): Page[] {
             [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
             [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
             [k('shelter'), 'Garrison: send units into the nearest towers, castles or capital with room, or let everyone out'],
+            [k('dig'), 'Dig in: selected foot soldiers and bowmen raise cover where they stand; press again to pack up'],
             [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
             [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airfield or dock (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
@@ -473,6 +475,16 @@ export function manualPages(): Page[] {
             `Below ${MORALE.rout}% it routs: it runs for your capital under a white flag and ignores orders for ${MORALE.routTicks / SIM_HZ} seconds, then rallies.`,
             `Veterans lose ${pct(MORALE.rankResist)} less morale per rank. Near your hero (within ${MORALE.heroRadius} tiles) losses halve and recovery doubles.`,
             'Heroes, tanks and aircraft never rout.',
+          ],
+        },
+        { h: 'Digging in' },
+        { p: `Select foot soldiers or bowmen and press ${k('dig')} (Dig in). Each takes a tile, spends ${DIG.ticks / SIM_HZ} seconds raising cover and then holds that spot until you move it or press the key again.` },
+        {
+          list: [
+            `Behind cover, arrows and bullets do ${pct(1 - COVER.shot)} less damage and blows ${pct(1 - COVER.hand)} less. Siege engines, bombs and fire get through nearly all of it: use them against dug-in troops.`,
+            `Bowmen and gunners shoot ${DIG.missile.range} tile further and hit ${pct(DIG.missile.damage - 1)} harder. Foot soldiers strike out over the cover, and from the ${ERAS[DIG.gunEra].name} they set up a machine gun that reaches ${DIG.gun.range} tiles.`,
+            'Dug-in soldiers keep their nerve better, but they chase nobody: guard their sides or have them face a gate, a ford or a Waystone.',
+            `The cover changes with the ages: ${[...new Set(COVER_BY_ERA.map((c) => c.name))].join(', ')}.`,
           ],
         },
       ],
