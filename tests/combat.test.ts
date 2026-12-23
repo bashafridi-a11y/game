@@ -34,6 +34,21 @@ describe('combat', () => {
     expect(s.c.kind[a] === undefined || s.c.kind[b] === undefined).toBe(true);
   });
 
+  it('idle soldiers come to defend a building under attack beyond their sight', () => {
+    const s = arena();
+    const tower = spawn(s, 'house', 0, 30, 30);
+    const guard = spawn(s, 'melee', 0, 31, 40);
+    const foe = spawn(s, 'melee', 1, 31, 29.4);
+    step(s, [{ type: 'attack', player: 1, ids: [foe], target: tower }]);
+    run(s, 20 * 3);
+    expect(s.c.combat[guard].target).toBe(foe);
+    // A soldier under orders to march keeps marching.
+    const marcher = spawn(s, 'melee', 0, 38, 36);
+    step(s, [{ type: 'move', player: 0, ids: [marcher], x: 55, y: 50 }]);
+    run(s, 20 * 2);
+    expect(s.c.combat[marcher].target).toBe(0);
+  });
+
   it('a capital shoots enemies in range', () => {
     const s = arena();
     const cap = s.entities.find((id) => s.c.owner[id] === 0 && s.c.kind[id] === 'capital')!;

@@ -253,6 +253,8 @@ export class Hud {
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
       this.renderStatus(s, sel, hover);
+      // Nothing selected: no big empty box over the map, just the line of text.
+      this.status.parentElement!.classList.toggle('bare', !sel.length);
     }
   }
 

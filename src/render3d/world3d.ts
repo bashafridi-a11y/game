@@ -41,6 +41,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { treeMaterials } from './trees';
+import { masonryRubble } from './rubble';
 import { Xray, behindCover } from './xray';
 import { HALF_W, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
@@ -107,6 +108,8 @@ interface Ent {
   xray?: Xray;
   /** What it is (kept up to date for buildings only). */
   kind: EntityKind;
+  /** Art style of its era (buildings only): what it leaves behind when it falls. */
+  style: number;
   /** When its ring appeared, for the pop on selection. */
   ringAt: number;
   x: number;
@@ -499,7 +502,7 @@ export class Renderer3D {
       obj.add(disc);
     }
     this.scene.add(obj);
-    return { key, obj, building, size: 1, height: 1, mo: makeMotion(0, 0, 0), ring, ringAt: -1e9, x: 0, z: 0, hidden: false, kind: 'house' };
+    return { key, obj, building, size: 1, height: 1, mo: makeMotion(0, 0, 0), ring, ringAt: -1e9, x: 0, z: 0, hidden: false, kind: 'house', style: 0 };
   }
 
   render(
@@ -639,6 +642,7 @@ export class Renderer3D {
           }
           e.size = def.size;
           e.kind = kind;
+          e.style = style;
           this.ents.set(id, e);
         }
         if (e.hidden) {
@@ -849,7 +853,7 @@ export class Renderer3D {
         this.fx3.emit('dust', e.x, ey, e.z, 14 + 8 * e.size, 0.6 + e.size * 0.45);
         this.fx3.emit('debris', e.x, ey + 0.4, e.z, 12 + 6 * e.size, 0.5 + e.size * 0.2);
         this.fx3.emit('blacksmoke', e.x, ey + 0.5, e.z, 6, 0.6 + e.size * 0.25);
-        const rb = models ? makeRubble(this.assets, e.size) : null;
+        const rb = models ? (e.style === 2 || (e.style === 1 && isFort(e.kind)) ? masonryRubble(e.size, e.style === 2, id) : makeRubble(this.assets, e.size)) : null;
         if (rb) {
           rb.position.set(e.x, ey, e.z);
           const g = new Group();
