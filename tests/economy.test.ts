@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ResourceKind, idx } from '../src/engine/map';
+import { ResourceKind, Terrain, idx } from '../src/engine/map';
 import { createGame, populationOf, serialize, type GameState } from '../src/engine/state';
 import { canPlace, nearestResource } from '../src/engine/world';
 import { step } from '../src/systems';
@@ -41,6 +41,68 @@ describe('gathering', () => {
     expect(s.map.resource[idx(s.map, tx, ty)]).toBe(ResourceKind.None);
     expect(s.c.worker[w].task).toBe('gather');
     expect(s.c.worker[w].resX !== tx || s.c.worker[w].resY !== ty).toBe(true);
+  });
+
+  /** A game whose map holds only the given resource tiles, placed relative to the capital. */
+  const bare = (tiles: [ResourceKind, number, number, number][], ai = false) => {
+    const s = createGame(1337, 64, { ai: [ai, false] });
+    s.map.resource.fill(ResourceKind.None);
+    s.map.amount.fill(0);
+    const cap = s.c.position[capitalOf(s, 0)];
+    const at = tiles.map(([kind, dx, dy, amount]) => {
+      const i = idx(s.map, cap.x + dx, cap.y + dy);
+      s.map.terrain[i] = Terrain.Grass;
+      s.map.resource[i] = kind;
+      s.map.amount[i] = amount;
+      s.fog[0][i] = Math.max(s.fog[0][i], 1);
+      return [cap.x + dx, cap.y + dy] as [number, number];
+    });
+    return { s, at, w: workersOf(s, 0)[0] };
+  };
+  const gather = (s: GameState, w: number, [x, y]: [number, number]) => step(s, [{ type: 'gather', player: 0, ids: [w], x, y }]);
+
+  it('switches to another resource when its own kind runs out, without losing the load', () => {
+    const { s, at, w } = bare([[ResourceKind.Gold, 5, 1, 4], [ResourceKind.Tree, 1, 5, 500]]);
+    const { gold, wood } = s.players[0].resources;
+    gather(s, w, at[0]);
+    run(s, 20 * 60);
+    expect(s.players[0].resources.gold).toBe(gold + 4);
+    expect(s.c.worker[w]).toMatchObject({ task: 'gather', resKind: ResourceKind.Tree });
+    expect(s.players[0].resources.wood).toBeGreaterThan(wood);
+  });
+
+  it('prefers more of the same resource, even a longer walk away', () => {
+    const { s, at, w } = bare([[ResourceKind.Berries, 5, 1, 4], [ResourceKind.Tree, 5, 3, 500], [ResourceKind.Crop, -6, 1, 100]]);
+    gather(s, w, at[0]);
+    run(s, 20 * 30);
+    expect(s.c.worker[w]).toMatchObject({ task: 'gather', resKind: ResourceKind.Crop });
+  });
+
+  it('otherwise picks what the player is shortest of', () => {
+    const { s, at, w } = bare([[ResourceKind.Gold, 5, 1, 4], [ResourceKind.Tree, 5, 3, 500], [ResourceKind.Stone, -5, 1, 500]]);
+    Object.assign(s.players[0].resources, { wood: 900, stone: 10 });
+    gather(s, w, at[0]);
+    run(s, 20 * 30);
+    expect(s.c.worker[w].resKind).toBe(ResourceKind.Stone);
+  });
+
+  it('goes idle when nothing the player has seen is left', () => {
+    const { s, at, w } = bare([[ResourceKind.Gold, 5, 1, 4], [ResourceKind.Tree, 14, 1, 500]]);
+    const hidden = idx(s.map, at[1][0], at[1][1]);
+    s.fog[0][hidden] = 0;
+    gather(s, w, at[0]);
+    run(s, 20 * 30);
+    expect(s.fog[0][hidden]).toBe(0);
+    expect(s.c.worker[w].task).toBe('idle');
+  });
+
+  it('gives up on a source it cannot get to and takes another', () => {
+    const { s, at, w } = bare([[ResourceKind.Gold, 8, 1, 500], [ResourceKind.Tree, 1, 5, 500]]);
+    const [gx, gy] = at[0];
+    for (let y = gy - 1; y <= gy + 1; y++) for (let x = gx - 1; x <= gx + 1; x++) if (x !== gx || y !== gy) s.map.terrain[idx(s.map, x, y)] = Terrain.Cliff;
+    gather(s, w, at[0]);
+    run(s, 20 * 20);
+    expect(s.c.worker[w]).toMatchObject({ task: 'gather', resKind: ResourceKind.Tree });
   });
 });
 
