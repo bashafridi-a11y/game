@@ -176,9 +176,14 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `pbr.ts`: `realSurface()` re-skins flat-coloured pack models with triplanar photo materials
   (roof, wood, plaster, stone, metal from `textures/pbr`), classifying each pixel by its pack colour.
 - `trees.ts`: procedural broadleaf and pine trees (tube trunks with bark textures, leaf cards from
-  ambientCG atlases, wind sway in the vertex shader), grass clumps and wheat.
-- `scatter.ts`: trees, mines, berries, crops, dense grass and ground clutter (Poly Haven rocks,
-  shrubs, ferns) as InstancedMeshes.
+  ambientCG atlases, wind sway in the vertex shader), berry bushes and grass clumps.
+- `fields.ts`: farms. Each crop tile is ploughed earth (`soilTile`, ragged on its open sides) with half rows of
+  wheat; `standing(amount)` says how many are uncut, the rest show as stubble and sheaves. `youngField` is the
+  farm under construction and under the cursor. The wheat is a painted card, solid at the foot, so it never thins to specks.
+- `minerals.ts`: gold (dark rock, veins drawn in the shader, nuggets) and stone (pale crags, squared blocks),
+  textured by `rockTextured` in `pbr.ts`; they shrink in thirds as they are mined (`levelOf` in `scatter.ts`).
+- `scatter.ts`: places trees, mines, berries, fields, dense grass and ground clutter (Poly Haven rocks,
+  shrubs, ferns) as InstancedMeshes, in chunks.
 - `gear.ts`: procedural war gear. `dressHorse` adds tack per `UnitSpec.tack` (blanket, saddle, barded with caparison/chanfron/crinet/peytral, shabraque) on the `mount_*` bones.
   Rank and upgrade looks: the unit model key includes `unitLook(s, id)` rank and gear; `adornRank` dresses sculpted rigs per rank (epaulettes, sash and plume, cape and crest), `steelMaterial(src, grade)` gilds plate with gear and rank, `ownerMaterial(src, color, ornate)` sets cloth embroidery, dressed villager soldiers gain pauldrons and heavier armour, and `upArmour` fits machines with skirts, reactive tiles, sandbags, mantlets, pennants and team bands.
 - `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
