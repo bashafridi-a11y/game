@@ -126,7 +126,7 @@ export const NATIONS: FactionDef[] = [
     patches: {
       // The Falcons ride: they train at the stables.
       barracks: { trains: ['melee', 'ranged'] },
-      stable: { trains: ['cavalry', 'unique'] },
+      stable: { trains: ['cavalry', 'tank', 'unique'] },
       melee: { maxHp: 43, attack: { damage: 6.8 } },
       cavalry: { speed: 2.58, maxHp: 92 },
       unique: { name: 'Desert Falcon', maxHp: 68, speed: 2.3, cost: { food: 60, wood: 20, gold: 45 }, attack: { damage: 7, range: 4, cooldown: 1.9 }, antiAir: true, role: 'cavalry', bonus: { archer: 0.8 } },

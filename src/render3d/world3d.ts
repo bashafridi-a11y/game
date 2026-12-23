@@ -53,7 +53,7 @@ import type { Command } from '../engine/commands';
 import { defOf, type EntityId, type GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
 import { KINDS, STRIKE, flightAlt, isSiege, isVehicle, type EntityKind } from '../entities/types';
-import { dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
+import { baseReach, dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { DIG, gunsWhenDug } from '../entities/digin';
 import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
@@ -651,7 +651,7 @@ export class Renderer3D {
       const def = defOf(s, id);
       const pos = s.c.position[id];
       const owner = s.players[s.c.owner[id]];
-      // Soldiers wear the gear of their line's refit era.
+      // Soldiers wear the gear of their owner's era.
       const era = def.isBuilding ? owner.era : unitEra(owner, kind);
       const cb = s.c.combat[id];
       const hpRatio = s.c.health[id] / maxHpFor(s, id);
@@ -663,7 +663,7 @@ export class Renderer3D {
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
       const gun = !def.isBuilding && dugGun(s, id);
-      if (cb && !def.missile && !def.salvo && (def.attack!.range >= 2 || def.heal || def.winged || gun)) {
+      if (cb && !def.missile && !def.salvo && (baseReach(s, id) >= 2 || def.heal || def.winged || gun)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era, def.fires);
         if (age >= 0 && age < dur) {

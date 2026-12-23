@@ -12,7 +12,7 @@ import { defOf, type EntityId, type GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { DIG, coverOf, type CoverStyle } from '../entities/digin';
 import { KINDS, STRIKE, isSiege, type EntityKind } from '../entities/types';
-import { dugGun, maxHpFor, unitEra } from '../engine/stats';
+import { baseReach, dugGun, maxHpFor, unitEra } from '../engine/stats';
 import { buildingSprite, finishBuilding, footprintSprite, type BuildingArt } from './buildings';
 import { bakeGround, drawWaterGlints, type Ground } from './ground';
 import { SoftFog } from './fog';
@@ -230,7 +230,7 @@ export class Renderer {
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
       const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
-      if (cb && !KINDS[kind].missile && !defOf(s, id).salvo && (defOf(s, id).attack!.range >= 2 || KINDS[kind].heal || KINDS[kind].winged || dugGun(s, id))) {
+      if (cb && !KINDS[kind].missile && !defOf(s, id).salvo && (baseReach(s, id) >= 2 || KINDS[kind].heal || KINDS[kind].winged || dugGun(s, id))) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era, defOf(s, id).fires);
         if (age >= 0 && age < dur) {

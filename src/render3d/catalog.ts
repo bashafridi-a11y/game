@@ -202,11 +202,11 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
     case 'cavalry':
       // Sculpted, rigged rider-and-horse models (one skin, their own idle/move/fight/die clips).
       // Stone and Bronze: the sculpted warrior on a bay horse (tools/assets/recipes/rider-warrior.json).
-      if (era <= 5) {
-        const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
+      if (era <= 4) {
+        const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon'] as const)[era];
         return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : engine('proc/scoutcar', 1.25);
+      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : era === 6 ? engine('proc/scoutcar', 1.25) : engine('proc/armouredcar', 1.25);
     case 'siege':
       return pick<UnitSpec>([
         engine('proc/catapult', 1.2),

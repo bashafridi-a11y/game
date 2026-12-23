@@ -85,7 +85,7 @@ function wingAndFlak(s: GameState, p: number, ctx: AirContext): Partial<Resource
 
   // --- Flak: one battery on the enemy's side of town, more when their aircraft have been seen.
   const flak = own('flak');
-  const flakWant = lv.research === 'refits' ? (seen >= 1 ? 1 : 0) : Math.min(3, (seen > 0 || pl.era >= 6 ? 1 : 0) + Math.floor(seen / 3));
+  const flakWant = lv.research === 'none' ? (seen >= 1 ? 1 : 0) : Math.min(3, (seen > 0 || pl.era >= 6 ? 1 : 0) + Math.floor(seen / 3));
   if (flak.length < flakWant && !flak.some((id) => s.c.construction[id] !== undefined) && (!saving || seen >= 1) && canAfford(pl.resources, costOf('flak', pl.faction))) {
     const turn = [0, 2.2, -2.2][flak.length];
     const dx = toFoe[0] * Math.cos(turn) - toFoe[1] * Math.sin(turn);

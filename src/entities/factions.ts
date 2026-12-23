@@ -125,7 +125,7 @@ export const ORIGINALS: FactionDef[] = [
     patches: {
       // The Lancers ride: they train at the stables.
       barracks: { trains: ['melee', 'ranged'] },
-      stable: { trains: ['cavalry', 'unique'] },
+      stable: { trains: ['cavalry', 'tank', 'unique'] },
       unique: { name: 'Sun Lancer', maxHp: 90, speed: 2.1, attack: { damage: 9, range: 0.8, cooldown: 1.7 }, role: 'cavalry' },
       signature: { fires: 'sunbeam', maxHp: 55, attack: { damage: 5, range: 6.5, cooldown: 1 }, vsBuildings: 1.2, bonus: { naval: 1.3 } },
       hero: { name: 'Empress Saffira', maxHp: 300, speed: 2.2, attack: { damage: 17, range: 0.9, cooldown: 1.3 }, regen: 1.5, role: 'cavalry' },

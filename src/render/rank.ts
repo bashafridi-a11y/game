@@ -54,7 +54,7 @@ export function drawRankBadge(ctx: CanvasRenderingContext2D, x: number, y: numbe
 }
 
 /** Square icon for a research button: the stat's symbol plus level pips. */
-export function techIcon(stat: TechStat | 'refit', level: number, size = 30): HTMLCanvasElement {
+export function techIcon(stat: TechStat | 'upgrades', level: number, size = 30): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;
@@ -117,7 +117,7 @@ export function techIcon(stat: TechStat | 'refit', level: number, size = 30): HT
       g.lineTo(27, 15);
     });
   } else {
-    // Refit: an upward arrow over an anvil.
+    // Upgrades: an upward arrow over an anvil.
     g.fillStyle = '#5a5048';
     g.fillRect(7, 19, 16, 4);
     g.fillRect(11, 23, 8, 3);
@@ -129,7 +129,7 @@ export function techIcon(stat: TechStat | 'refit', level: number, size = 30): HT
       g.lineTo(20, 10);
     });
   }
-  for (let i = 0; i < level && stat !== 'refit'; i++) {
+  for (let i = 0; i < level && stat !== 'upgrades'; i++) {
     g.fillStyle = dark;
     g.fillRect(2 + i * 4, 25, 3, 3);
     g.fillStyle = '#ffd84a';

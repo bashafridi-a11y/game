@@ -4,7 +4,6 @@ import { createGame, spawn, type GameState } from '../../src/engine/state';
 import { step } from '../../src/systems';
 import { FLEET_KINDS, KINDS, unlocked, type EntityKind } from '../../src/entities/types';
 import { ERAS } from '../../src/entities/eras';
-import { LINES } from '../../src/entities/upgrades';
 
 /**
  * The steel navies. `duels`: equal-cost sea fights between ship kinds (share of the winner's value left, + = row wins).
@@ -16,7 +15,6 @@ const value = (k: EntityKind) => Object.values(KINDS[k].cost).reduce((a, b) => a
 function modernise(s: GameState, era: number): void {
   for (const pl of s.players) {
     pl.era = era;
-    for (const l of LINES) pl.lineEra[l.id] = era;
   }
 }
 

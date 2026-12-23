@@ -4,7 +4,6 @@ import { createGame, deserialize, serialize, spawn, type EntityId, type GameStat
 import { maxHpFor, rangeFor } from '../src/engine/stats';
 import { ERAS, eraName } from '../src/entities/eras';
 import { KINDS, type EntityKind } from '../src/entities/types';
-import { LINES } from '../src/entities/upgrades';
 import { step } from '../src/systems';
 
 const FIXED: EntityKind[] = ['rocketpost', 'rockettower', 'missilesite'];
@@ -18,7 +17,6 @@ function field(era = 6): GameState {
   s.map.elev.fill(0);
   for (const p of s.players) {
     p.era = era;
-    for (const l of LINES) p.lineEra[l.id] = era;
   }
   return s;
 }

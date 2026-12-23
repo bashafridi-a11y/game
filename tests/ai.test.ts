@@ -5,7 +5,6 @@ import { step } from '../src/systems';
 import { counterScore, keepsPaths, unitPower } from '../src/systems/ai';
 import { DIFFICULTIES } from '../src/entities/difficulty';
 import { KINDS, type EntityKind } from '../src/entities/types';
-import { LINES } from '../src/entities/upgrades';
 
 const run = (s: GameState, ticks: number) => {
   for (let i = 0; i < ticks; i++) step(s, []);
@@ -18,7 +17,6 @@ function arena(era = 0): GameState {
   s.map.elev.fill(0);
   for (const pl of s.players) {
     pl.era = era;
-    for (const l of LINES) pl.lineEra[l.id] = era;
   }
   return s;
 }

@@ -15,7 +15,7 @@ import { ERAS } from '../entities/eras';
 import { KINDS, SCAN, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
 import { YARD_BONUS } from '../engine/resources';
-import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseTech, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { diveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
@@ -294,7 +294,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.base[id]}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.base[id]}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -347,6 +347,7 @@ export class Hud {
       else if (item === 'drone') blurb = ' · Unarmed, fast, sees far. Patrols on its own; only anti-air weapons can hit it';
       else if (SHIP_BLURB[item as EntityKind]) blurb = ` · ${SHIP_BLURB[item as EntityKind]}`;
       else if (item === 'healer') blurb = ' · Heals nearby wounded units';
+      else if (item === 'advance' && next) blurb = ` · Every unit and building you own moves into the new era at no extra cost${KINDS.cavalry.becomes!.era === pl.era + 1 ? '; your riders become tanks and your stables a Motor Pool' : ''}`;
       return {
         key,
         tag: item,
@@ -369,10 +370,10 @@ export class Hud {
     }
     if (this.armory >= lines.length) this.armory = -1;
     if (this.armory >= 0 && own.length === 1) {
-      // Armory page: stat upgrades and the refit for one unit line.
+      // Armory page: stat upgrades for one unit line.
       const line = lines[this.armory];
       this.actionsTitle.textContent = `Upgrades · ${line.name} line`;
-      const items: ResearchItem[] = [...line.stats.map((st) => `${line.id}.${st}` as ResearchItem), `refit.${line.id}`];
+      const items: ResearchItem[] = line.stats.map((st): ResearchItem => `${line.id}.${st}`);
       items.forEach((it, i) => out.push(train(first, it, slotKey(i))));
       const nextLine = lines[this.armory + 1];
       out.push({
@@ -412,14 +413,13 @@ export class Hud {
         });
       }
       if (lines.length && own.length === 1) {
-        const refits = lines.filter((l) => unitEra(pl, l.kinds[0]) < pl.era);
         out.push({
           key: keyOf('upgrades'),
           tag: 'upgrades',
-          label: refits.length ? 'Upgrades ★' : 'Upgrades',
-          hint: `Research attack, armour, vitality and range for ${lines.map((l) => l.name).join(', ')} units, or refit a line to the ${ERAS[pl.era].name}${refits.length ? ` (refit ready: ${refits.map((l) => l.name).join(', ')})` : ''}`,
+          label: 'Upgrades',
+          hint: `Research attack, armour, vitality and range for ${lines.map((l) => l.name).join(', ')} units`,
           enabled: true,
-          icon: techIcon('refit', 0),
+          icon: techIcon('upgrades', 0),
           run: () => {
             this.armory = 0;
             this.lastActionKey = '';
@@ -562,7 +562,7 @@ export class Hud {
     const kind = s.c.kind[id];
     const next = levelOf(s, id) + 1;
     const key = keyOf('upgrades');
-    const icon = techIcon('refit', 0);
+    const icon = techIcon('upgrades', 0);
     if (next > MAX_DEFENCE_LEVEL) return { key, tag: 'fortify', label: 'Top level', hint: `${displayName(kind, pl.era, pl.faction)}: fully upgraded (${describeLevel(kind, MAX_DEFENCE_LEVEL)})`, enabled: false, icon, run: () => {} };
     const cost = itemCost(s, id, 'fortify')!;
     const reason = blockReason(s, id, 'fortify');
@@ -579,27 +579,17 @@ export class Hud {
     };
   }
 
-  /** A research button: a stat upgrade level or a line refit. */
+  /** A research button: a stat upgrade level. */
   private research(s: GameState, b: EntityId, item: ResearchItem, key: string): Action {
     const pl = s.players[this.player];
     if (isStudy(item)) return this.study(s, b, item, key);
-    const r = parseResearch(item);
+    const r = parseTech(item);
     const cost = itemCost(s, b, item) ?? {};
     const reason = blockReason(s, b, item);
     const run = () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item });
     const time = Math.round(itemTime(item, pl.faction, researchLevel(pl, item)));
-    if (r.refit) {
-      const kind = r.line.kinds[0];
-      const from = displayName(kind, unitEra(pl, kind), pl.faction);
-      const to = displayName(kind, pl.era, pl.faction);
-      const up = from !== to ? `${from} → ${to}` : `${r.line.name} line to the ${ERAS[pl.era].name}`;
-      return {
-        key, label: unitEra(pl, kind) >= pl.era ? `${to} ✓` : `Refit ${to}`, cost, enabled: !reason, icon: techIcon('refit', 0), run,
-        hint: `Refit ${r.line.name} line: ${up}. Existing and new units get this era's gear and stats. ${costText(cost)} · ${time}s${reason ? ` (${reason})` : ''}`,
-      };
-    }
-    const st = STATS[r.stat!];
-    const have = techLevel(pl, r.line.id, r.stat!);
+    const st = STATS[r.stat];
+    const have = techLevel(pl, r.line.id, r.stat);
     const lvl = Math.min(TECH_LEVELS, have + 1);
     const done = have >= TECH_LEVELS;
     return {
@@ -607,7 +597,7 @@ export class Hud {
       label: done ? `${st.label} max` : `${st.label} ${ROMAN[lvl]}`,
       cost: done ? undefined : cost,
       enabled: !reason,
-      icon: techIcon(r.stat!, have),
+      icon: techIcon(r.stat, have),
       run,
       hint: done
         ? `${r.line.name} ${st.label.toLowerCase()} fully upgraded (${st.describe(have * st.perLevel)})`
@@ -838,10 +828,9 @@ export class Hud {
   private itemName(pl: GameState['players'][number], item: ProductionItem): string {
     if (!isResearch(item)) return displayName(item as EntityKind, unitEra(pl, item as EntityKind), pl.faction);
     if (isStudy(item)) return studyOf(item).names[Math.min(STUDY_LEVELS - 1, studyLevel(pl, studyOf(item).id))];
-    const r = parseResearch(item);
-    if (r.refit) return `${r.line.name} refit`;
-    const lvl = Math.min(TECH_LEVELS, techLevel(pl, r.line.id, r.stat!) + 1);
-    return `${r.line.name} ${STATS[r.stat!].label} ${ROMAN[lvl]}`;
+    const r = parseTech(item);
+    const lvl = Math.min(TECH_LEVELS, techLevel(pl, r.line.id, r.stat) + 1);
+    return `${r.line.name} ${STATS[r.stat].label} ${ROMAN[lvl]}`;
   }
 
   private progress(label: string, frac: number): HTMLElement {

@@ -4,7 +4,6 @@ import { createGame, deserialize, serialize, spawn, type EntityId, type GameStat
 import { damageFor, levelOf, maxHpFor, rangeFor } from '../src/engine/stats';
 import { DEFENCE_LEVELS, TOWER_KINDS, defenceEra, isTower } from '../src/entities/defences';
 import { KINDS, damageOf, hasRally, type EntityKind } from '../src/entities/types';
-import { LINES } from '../src/entities/upgrades';
 import { normalizeState } from '../src/save/format';
 import { step } from '../src/systems';
 import { SPLASH, garrisonBoost, hitDamage } from '../src/systems/combat';
@@ -24,7 +23,6 @@ function arena(era = 3): GameState {
     pl.era = era;
     pl.faction = 'ashen';
     pl.resources = { food: 9999, wood: 9999, gold: 9999, stone: 9999 };
-    for (const l of LINES) pl.lineEra[l.id] = era;
   }
   return s;
 }

@@ -149,7 +149,7 @@ describe('who can hit what', () => {
   it('flak vehicles and fighters pick aircraft over nearer soldiers', () => {
     const s = field();
     const truck = spawn(s, 'flaktrack', 0, 30, 30);
-    spawn(s, 'melee', 1, 33, 30);
+    spawn(s, 'melee', 1, 34, 30); // just out of its own rifle's reach
     const plane = spawn(s, 'aircraft', 1, 35, 30);
     run(s, 8);
     expect(s.c.combat[truck].target).toBe(plane);

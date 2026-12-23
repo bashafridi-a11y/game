@@ -3,7 +3,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { defOf, type EntityId, type GameState } from '../engine/state';
 import { dugIn, routing } from '../engine/stats';
 import { COVER } from '../entities/digin';
-import { KINDS, kindDef, type EntityKind } from '../entities/types';
+import { KINDS, kindDef, reachOf, type EntityKind } from '../entities/types';
 import { setPassive } from './combat';
 import { orderPath } from './movement';
 
@@ -82,5 +82,5 @@ export function throughCover(s: GameState, kind: EntityKind, player: number, b: 
   if (!dugIn(s, b)) return 1;
   const def = kindDef(kind, s.players[player].faction);
   if (def.isBuilding) return COVER.building[kind] ?? COVER.shot;
-  return (def.role && COVER.role[def.role]) ?? ((def.attack?.range ?? 0) < 2 && !gun ? COVER.hand : COVER.shot);
+  return (def.role && COVER.role[def.role]) ?? (reachOf(def, s.players[player].era) < 2 && !gun ? COVER.hand : COVER.shot);
 }

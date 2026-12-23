@@ -1,7 +1,8 @@
 import { createGame, deserialize, serialize, type GameState } from '../engine/state';
 import { ERAS } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
-import { KINDS } from '../entities/types';
+import { KINDS, eraScale } from '../entities/types';
+import { LINES, lineOf } from '../entities/upgrades';
 
 /**
  * Save file format. Pure data and functions (no DOM, no storage) so it can be
@@ -11,7 +12,7 @@ import { KINDS } from '../entities/types';
  */
 
 /** Bump when the save layout changes; add a step to `MIGRATIONS` for the old one. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_MAGIC = 'epochs-save';
 
 export type SaveKind = 'manual' | 'quick' | 'auto';
@@ -81,9 +82,36 @@ export function makeSave(s: GameState, info: SaveInfo, extras: Record<string, un
 export class SaveError extends Error {}
 
 type Raw = Record<string, unknown>;
+
+/** Version 2: soldier lines no longer wait for a paid refit. Troops move up to their owner's era, keeping their share of health. */
+function withoutRefits(json: string): string {
+  let s: GameState;
+  try {
+    s = deserialize(json);
+  } catch {
+    return json; // parseSave reports it
+  }
+  const old = (s.players ?? []) as Array<GameState['players'][number] & { lineEra?: Record<string, number> }>;
+  for (const id of s.entities ?? []) {
+    const line = lineOf(s.c.kind[id]);
+    const pl = old[s.c.owner[id]];
+    if (line && pl?.lineEra) {
+      const was = Math.min(pl.era, Math.max(line.minEra, pl.lineEra[line.id] ?? 0));
+      s.c.health[id] = Math.round((s.c.health[id] * eraScale(pl.era)) / eraScale(was));
+    }
+    const pr = s.c.production?.[id];
+    if (!pr) continue;
+    const refits = (LINES.map((l) => `refit.${l.id}`) as string[]);
+    if (refits.includes(pr.queue[0])) pr.progress = 0;
+    pr.queue = pr.queue.filter((q) => !refits.includes(q));
+  }
+  for (const pl of old) delete pl.lineEra;
+  return serialize(s);
+}
+
 /** Upgrade steps: MIGRATIONS[v] turns a version-v save file into version v+1. */
 const MIGRATIONS: Record<number, (f: Raw) => Raw> = {
-  // 1: (f) => ({ ...f, version: 2, ... }),
+  1: (f) => ({ ...f, version: 2, state: withoutRefits(f.state as string) }),
 };
 
 /**

@@ -207,6 +207,47 @@ function coilTank(): Group {
   return c.build();
 }
 
+/** Industrial Era: a riveted armoured car on spoked wheels, its machine gun in a round tower. */
+function armouredCar(): Group {
+  const c = new Craft(1.1, { stout: 1.2 });
+  for (const s of [1, -1]) {
+    for (const z of [1.7, -1.45]) {
+      c.wheel(s * 0.88, 0.52, z, 0.52, 0.26, s, 'oliveDark');
+      // Long curved mudguards.
+      c.box('oliveDark', s * 0.9, 1.1, z, 0.4, 0.05, 0.85);
+      for (const q of [1, -1]) c.box('oliveDark', s * 0.9, 0.96, z + q * 0.56, 0.4, 0.05, 0.45, q * 0.75);
+    }
+    c.box('oliveDark', s * 0.9, 0.55, 0.12, 0.38, 0.06, 1.9);
+    headlamp(c, s * 0.5, 1.12, 2.62, 0.15);
+    // Side door between rows of rivets, vision slits, the owner's broad mark.
+    c.box('owner', s * 0.8, 1.2, -0.1, 0.04, 0.5, 1.15);
+    c.box('white', s * 0.81, 1.2, -0.1, 0.04, 0.1, 1.15);
+    c.box('dark', s * 0.78, 1.66, 0.55, 0.05, 0.07, 0.34);
+    for (let i = 0; i < 9; i++) c.box('gunmetal', s * 0.79, 1.5, -1.7 + i * 0.3, 0.03, 0.035, 0.035);
+    c.box('wood', s * 0.92, 0.72, 0.1, 0.24, 0.22, 0.8);
+  }
+  c.beam('gunmetal', [-0.8, 0.52, 1.7], [0.8, 0.52, 1.7], 0.1);
+  c.beam('gunmetal', [-0.8, 0.52, -1.45], [0.8, 0.52, -1.45], 0.1);
+  // Narrow armoured bonnet with a louvred nose, tall square cab, sloped stern.
+  c.slab('olive', [[2.5, 0.62], [2.5, 1.22], [0.95, 1.42], [0.95, 0.62]], 1.0, 0, { y: 1.15, by: 0.08 });
+  for (let i = 0; i < 6; i++) c.box('dark', 0, 0.76 + i * 0.075, 2.51, 0.66, 0.035, 0.03);
+  c.slab('olive', [[1.1, 0.62], [1.1, 1.42], [0.8, 1.9], [-1.5, 1.9], [-2.2, 1.4], [-2.2, 0.62]], 1.54, 0, { y: 1.45, by: 0.12 });
+  c.box('dark', 0, 1.7, 0.96, 0.9, 0.08, 0.05, -0.55);
+  c.box('oliveDark', 0, 1.82, 0.93, 1.0, 0.05, 0.16, -0.3);
+  c.within(0, 1.05, -2.34, { yaw: Math.PI / 2 }, () => c.wheel(0, 0, 0, 0.44, 0.22, 1, 'oliveDark'));
+  c.rod('canvasDark', [-0.6, 1.98, -1.25], [0.6, 1.98, -1.25], 0.11, 0.11, 12);
+  turretAt(c, 1.9, -0.25, (t) => {
+    t.within(0, 1.9, -0.25, {}, () => {
+      t.turn('olive', 0, 0, 0, [[0, 0.66], [0.5, 0.62], [0.58, 0.54], [0.62, 0]], 'y', 26);
+      t.turn('owner', 0, 0.16, 0, [[0, 0.668], [0.17, 0.655]], 'y', 26);
+      hatch(t, 'oliveDark', 0, 0.6, -0.15, 0.24);
+      t.box('greyDark', 0, 0.3, 0.6, 0.34, 0.3, 0.12);
+      t.within(0, 0.3, 0.6, { scale: [1.9, 1.9, 1.15] }, () => t.sub('recoil-short', (b) => machineGun(b, 0, -0.06, 0, 1.0)));
+    });
+  });
+  return c.build();
+}
+
 /** Modern Era: a four-wheeled armoured scout car with a ring-mounted machine gun. */
 function scoutCar(): Group {
   const c = new Craft(1.1, { stout: 1.2 });
@@ -295,6 +336,7 @@ export function registerVehicles(assets: Assets): void {
   assets.register('proc/mediumtank', mediumTank());
   assets.register('proc/battletank', battleTank());
   assets.register('proc/coiltank', coilTank());
+  assets.register('proc/armouredcar', armouredCar());
   assets.register('proc/scoutcar', scoutCar());
   assets.register('proc/skimmer', skimmer());
 }

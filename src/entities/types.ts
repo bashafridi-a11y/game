@@ -86,6 +86,10 @@ export interface KindDef {
   heal?: number;
   /** Only one may exist per player at a time (heroes). */
   maxOne?: boolean;
+  /** Carries a gun from this era on: shoots this far, every `cooldown` seconds, instead of striking by hand. */
+  firearm?: { era: number; range: number; cooldown: number };
+  /** When its owner reaches this era, units of this kind already on the field turn into another. */
+  becomes?: { era: number; kind: EntityKind };
   /** Counter class used by the bonus-damage table. */
   role?: UnitRole;
   /** Shots per attack at each level (see defences.ts), spread over different enemies in reach. */
@@ -153,7 +157,7 @@ export const KINDS: Record<EntityKind, KindDef> = {
   lumberyard: { name: 'Lumber Yard', size: 2, maxHp: 700, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 60 }, buildTime: 20, trains: [], dropSite: true, accepts: ['wood'], buildable: true },
   quarry: { name: 'Quarry', size: 2, maxHp: 800, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 60 }, buildTime: 20, trains: [], dropSite: true, accepts: ['stone', 'gold'], buildable: true },
   barracks: { name: 'Barracks', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 35, trains: ['melee', 'ranged', 'unique'], buildable: true },
-  stable: { name: 'Stables', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 140 }, buildTime: 32, trains: ['cavalry'], buildable: true, minEra: 1 },
+  stable: { name: 'Stables', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 140 }, buildTime: 32, trains: ['cavalry', 'tank'], buildable: true, minEra: 1 },
   workshop: { name: 'Siege Workshop', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 160, stone: 40 }, buildTime: 35, trains: ['siege', 'signature'], buildable: true, minEra: 2 },
   academy: { name: 'Academy', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 180, stone: 60 }, buildTime: 40, trains: [], buildable: true, minEra: 1 },
   factory: { name: 'Factory', size: 3, maxHp: 1600, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 250, stone: 150 }, buildTime: 45, trains: ['tank', 'flaktrack', 'salvotruck', 'missiletruck'], buildable: true, minEra: 5 },
@@ -179,10 +183,10 @@ export const KINDS: Record<EntityKind, KindDef> = {
   // Placeholders: per-faction stats for these live in factions.ts.
   unique: { name: 'Unique Unit', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 1.4, cost: { food: 60, gold: 40 }, buildTime: 18, attack: { damage: 8, range: 0.7, cooldown: 1.5 }, minEra: 3, role: 'infantry' },
   hero: { name: 'Hero', size: 1, maxHp: 260, isBuilding: false, popCap: 0, pop: 1, sight: 8, speed: 1.6, cost: { food: 300, gold: 300 }, buildTime: 40, attack: { damage: 16, range: 0.8, cooldown: 1.4 }, minEra: 2, regen: 1.5, maxOne: true, antiAir: true, role: 'infantry' },
-  cavalry: { name: 'Cavalry', size: 1, maxHp: 95, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2.3, cost: { food: 60, gold: 50 }, buildTime: 20, attack: { damage: 9, range: 0.7, cooldown: 1.6 }, minEra: 1, role: 'cavalry' },
+  cavalry: { name: 'Cavalry', size: 1, maxHp: 95, isBuilding: false, popCap: 0, pop: 1, sight: 6, speed: 2.3, cost: { food: 60, gold: 50 }, buildTime: 20, attack: { damage: 9, range: 0.7, cooldown: 1.6 }, minEra: 1, role: 'cavalry', becomes: { era: 5, kind: 'tank' } },
   healer: { name: 'Healer', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.3, cost: { food: 40, gold: 60 }, buildTime: 18, heal: 2, attack: { damage: 0, range: 4, cooldown: 1 }, minEra: 1, role: 'support' },
   worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.6, cost: { food: 50 }, buildTime: 12, attack: { damage: 3, range: 0.6, cooldown: 1.5 }, role: 'civilian' },
-  melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 }, role: 'infantry' },
+  melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 }, firearm: { era: 5, range: 3, cooldown: 2.1 }, role: 'infantry' },
   ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 5, range: 5, cooldown: 2 }, antiAir: true, role: 'archer' },
   siege: { name: 'Siege Engine', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 0.9, cost: { wood: 120, gold: 60 }, buildTime: 25, attack: { damage: 16, range: 6, cooldown: 4 }, vsBuildings: 3, minEra: 2, role: 'siege' },
   // A nation's own war engine: its weapon and stats live in factions.ts, its names in arsenal.ts.
@@ -238,6 +242,11 @@ export function isSiege(kind: EntityKind): boolean {
   return kind === 'siege' || kind === 'signature';
 }
 
+/** Does this kind run on an engine in this era? Riders swap their horses for cars when the tanks arrive. */
+export function motorised(kind: EntityKind, era: number): boolean {
+  return isVehicle(kind) || (kind === 'cavalry' && era >= KINDS.cavalry.becomes!.era);
+}
+
 export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'signature', 'tank', 'aircraft', 'flaktrack', 'salvotruck', 'missiletruck'];
 /** Aeroplanes (the AI runs them as a separate wing, see systems/aiAir.ts). */
 export const WING_KINDS: EntityKind[] = ['fighter', 'bomber'];
@@ -278,6 +287,11 @@ export function kindDef(kind: EntityKind, faction = ''): KindDef {
     merged.set(key, d);
   }
   return d;
+}
+
+/** How far a kind reaches in an era, before upgrades: soldiers with a `firearm` stop striking by hand once they carry it. */
+export function reachOf(def: KindDef, era: number): number {
+  return def.firearm && era >= def.firearm.era ? def.firearm.range : def.attack?.range ?? 0;
 }
 
 export function maxHpOf(kind: EntityKind, era: number, faction = ''): number {

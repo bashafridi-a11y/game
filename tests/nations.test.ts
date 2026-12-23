@@ -22,7 +22,6 @@ function field(faction: string, era = 3): GameState {
   s.map.elev.fill(0);
   for (const p of s.players) {
     p.era = era;
-    for (const l of Object.keys(p.lineEra)) p.lineEra[l as keyof typeof p.lineEra] = era;
   }
   return s;
 }

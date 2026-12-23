@@ -10,7 +10,7 @@ import { MEND_RANGE } from '../systems/flight';
 import { COVER, COVER_BY_ERA, DIG } from '../entities/digin';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
 import { ADVANCE_TIME, COUNTERS, KINDS, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
-import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
+import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, STATS, TECH_LEVELS, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
 import { MAX_QUEUE } from '../systems/production';
 import { SCHEMES, keyLabel, keyOf, type KeyAction } from './settings';
@@ -274,7 +274,7 @@ export function manualPages(): Page[] {
               `up to ${d.workers.max}`,
               `about ${Math.round(d.firstAttack / SIM_HZ / 60 * 2) / 2} min`,
               `${Math.round(d.waveGap / SIM_HZ)} s`,
-              d.research === 'refits' ? 'refits only' : d.research === 'eager' ? 'eager' : 'when rich',
+              d.research === 'none' ? 'none' : d.research === 'eager' ? 'eager' : 'when rich',
               tactics(d),
             ]),
           },
@@ -408,8 +408,9 @@ export function manualPages(): Page[] {
       id: 'eras',
       title: 'Eras',
       blocks: [
-        { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
-        { p: 'Soldiers do not change by themselves: refit their line at the building that trains them to bring them into the new era. See Upgrades.' },
+        { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; everything you own gets tougher (units scale by ×${num(eraScale(1))} per era step).` },
+        { p: `Your troops change with the era, on the field and at no cost: swordsmen become men-at-arms, then pikemen, then riflemen who shoot from ${num(KINDS.melee.firearm!.range)} tiles away. When the ${ERAS[KINDS.cavalry.becomes!.era].name} comes every rider becomes a tank. They keep their rank, their orders and their control group. A tank fills two places in your population, so build houses before you advance.` },
+        { p: `Buildings are converted too, each to its trade in the new era: the stables turn into a Motor Pool that builds tanks and armoured cars, the siege workshop into a foundry and later a rocket works.` },
         { p: `The tech tree (${k('techTree')}, or the button at the top) shows all of this in pictures: every building, and what it unlocks in each era.` },
         erasTable(),
         { h: 'Satellites and drones' },
@@ -446,7 +447,7 @@ export function manualPages(): Page[] {
       id: 'units',
       title: 'Units and counters',
       blocks: [
-        { p: 'Base stats in the first era they appear. Each era step adds 30% HP and damage once the line is refitted.' },
+        { p: 'Base stats in the first era they appear. Each era step adds 30% HP and damage of its owner.' },
         unitsTable(),
         { h: 'Counters' },
         { p: 'Mix your army: every class beats another. Missile units deal half damage to buildings; siege engines wreck them. Only units marked anti-air (missile units, heroes, gunships, fighters, flak vehicles, towers, flak batteries and capitals) can hit aircraft.' },
@@ -510,7 +511,7 @@ export function manualPages(): Page[] {
     },
     {
       id: 'upgrades',
-      title: 'Upgrades and refits',
+      title: 'Upgrades',
       blocks: [
         { p: 'Select the building that trains a unit and press B (Upgrades): barracks for foot and missile soldiers, stables for cavalry, siege workshop for engines, then factory, airfield and dock. Press B again to switch line. Each line has its own upgrades, three levels each, unlocked by era.' },
         linesTable(),
@@ -519,8 +520,6 @@ export function manualPages(): Page[] {
         { h: 'Studies' },
         { p: 'Every other building improves its own work: axes at the lumber yard, picks at the quarry, farming at the storehouse, bigger homes at a house. The academy teaches sciences that help everything you own. Select the building and press the study; each has three levels and one building studies one thing at a time.' },
         studiesTable(),
-        { h: 'Refits' },
-        { p: `After you advance, the Upgrades button shows a ★. Refit a line (${REFIT_TIME}s) and every unit in it, plus all new ones, becomes the current era's version with its gear and stats. For example, a Foot refit into the Bronze Age costs ${costText(refitCost(LINES[0], 1))}.` },
       ],
     },
     {
@@ -532,7 +531,7 @@ export function manualPages(): Page[] {
             'Never stop training workers early on; idle capitals lose games.',
             'Send your first soldier to a Waystone right away, and pick up caches on the way.',
             'Build houses ahead of time, two at once when your army grows.',
-            'Refit your soldier lines right after each advance: unrefitted troops fight with last era’s gear.',
+            'Keep your riders alive until the Industrial Era: each one turns into a tank.',
             'Keep your hero near the front line: nearby troops hold their nerve much longer.',
             'Pull badly hurt veterans back to a healer. A Storied unit is worth several recruits.',
             'Use attack-move (F) for armies so they fight on the way instead of walking past enemies.',

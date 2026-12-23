@@ -3,7 +3,6 @@ import { CommandQueue } from '../src/engine/commands';
 import { ResourceKind, Terrain } from '../src/engine/map';
 import { createGame, garrisonOf, spawn, type EntityId, type GameState } from '../src/engine/state';
 import type { EntityKind } from '../src/entities/types';
-import { LINES } from '../src/entities/upgrades';
 import { step } from '../src/systems';
 import { crewShots, garrisonBoost } from '../src/systems/combat';
 import { Camera } from '../src/render/camera';
@@ -20,7 +19,6 @@ function arena(era = 3): GameState {
   for (const pl of s.players) {
     pl.era = era;
     pl.faction = 'ashen';
-    for (const l of LINES) pl.lineEra[l.id] = era;
   }
   return s;
 }

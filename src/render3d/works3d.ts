@@ -526,6 +526,18 @@ function quarry(k: WorksKit, era: number, props: Prop[]): number {
 
 // ---------------------------------------------------------------- stables
 
+/** The first motor pool: armoured cars drawn up where the paddock was, a fuel pump, drums and spare tyres. */
+function motorYard(f: Spot, props: Prop[]): void {
+  f.box('tarmac', 0.42, 0, 0.62, 1.95, 0.018, 1.55);
+  for (const x of [0.02, 0.72]) f.box(PLASTER, x, 0.018, 0.75, 0.02, 0.006, 0.8);
+  props.push(['proc/armouredcar', -0.24, 0.02, 0.72, 0.9, 0], ['proc/armouredcar', 0.38, 0.02, 0.72, 0.9, 0]);
+  f.box('iron', 1.12, 0, 0.25, 0.16, 0.42, 0.13);
+  f.box('yellow', 1.12, 0.42, 0.25, 0.18, 0.05, 0.15);
+  f.cyl('bronze', 1.12, 0.47, 0.25, 0.05, 0.05, 0.08, 14);
+  for (const [x, z] of [[1.08, 1.18], [1.26, 1.12], [1.2, 0.95]]) f.cyl('iron', x, 0, z, 0.085, 0.085, 0.23, 16);
+  for (let i = 0; i < 3; i++) f.put(DARK, new TorusGeometry(0.085, 0.036, 8, 20), 1.22, 0.04 + i * 0.07, 0.62, Math.PI / 2);
+}
+
 function stable(k: WorksKit, era: number, props: Prop[]): number {
   const f = new Spot(k);
   const style = eraStyle(era);
@@ -550,6 +562,11 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
         archway(main, TRIM, x, 0.0, z, w + 0.06, 0.66, 0.05);
         archway(main, DARK, x, 0, z + 0.02, w - 0.02, 0.61, 0.04);
       } else main.box(DARK, x, 0.05, z - 0.02, w, wall - 0.13, 0.05);
+      if (era === 5) {
+        // The stalls have become garages: shutters down on some, cars out of the others.
+        if (i % 2 === 0) rollerDoor(main, x, z + 0.045, w - 0.08, 0.5);
+        continue;
+      }
       // Stable half-doors, with cross braces.
       main.box(WOOD, x, 0.02, z + 0.06, w - 0.02, 0.27, 0.03);
       main.bar(WOOD_DARK, [x - w / 2 + 0.03, 0.05, z + 0.08], [x + w / 2 - 0.03, 0.27, z + 0.08], 0.013);
@@ -560,10 +577,12 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
     main.box(era === 5 ? TRIM : WOOD_DARK, 0, wall - 0.055, z + 0.06, L + 0.04, 0.06, 0.08);
     const end = new Spot(k, L / 2, -0.88, Math.PI / 2);
     if (era >= 3 && era <= 4) framing(end, 0, 0.1, W - 0.1, wall - 0.1, 3);
-    // Hayloft door in the gable, a load of hay going up.
-    end.box(DARK, 0, wall + 0.06, 0.0, 0.22, 0.24, 0.03);
-    end.box('straw', 0, wall + 0.06, 0.012, 0.18, 0.11, 0.05);
-    end.bar(WOOD_DARK, [0, wall + roofH * 0.8, -0.05], [0, wall + roofH * 0.8, 0.26], 0.022);
+    if (era < 5) {
+      // Hayloft door in the gable, a load of hay going up.
+      end.box(DARK, 0, wall + 0.06, 0.0, 0.22, 0.24, 0.03);
+      end.box('straw', 0, wall + 0.06, 0.012, 0.18, 0.11, 0.05);
+      end.bar(WOOD_DARK, [0, wall + roofH * 0.8, -0.05], [0, wall + roofH * 0.8, 0.26], 0.022);
+    }
     if (era >= 3) {
       // Dormers, and a clock turret on the depot.
       for (const x of era === 5 ? [-0.85, 0.85] : [-0.8, 0, 0.8]) {
@@ -593,6 +612,11 @@ function stable(k: WorksKit, era: number, props: Prop[]): number {
     plankDoor(front, 0.1, 0, 0.005, 0.2, 0.4);
     if (era >= 2) window(front, -0.2, 0.2, 0.005, 0.12, 0.15);
     if (era >= 3 && era <= 4) framing(new Spot(k, -0.645, 0.3, Math.PI / 2), 0, 0.1, 0.94, wall - 0.2, 4);
+    if (era === 5) {
+      motorYard(f, props);
+      pennant(f, -0.55, 1.36, 1.15, style);
+      return wall + roofH + 0.35;
+    }
     // Horseshoe over the yard side.
     const shoe = new TorusGeometry(0.1, 0.022, 8, 20, Math.PI * 1.5).rotateZ(-Math.PI / 4);
     main.put(era >= 2 ? 'iron' : 'bronze', shoe, 1.1, wall + 0.08, z + 0.09);

@@ -6,7 +6,7 @@ import { distToEntity, distToRect, canReach, moveKey, within } from '../engine/w
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { COUNTERS, KINDS, STRIKE, flightAlt, kindDef, type EntityKind } from '../entities/types';
 import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
-import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, keepHealthRatio, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
+import { abilityOf, armourFor, baseReach, cooldownTicks, damageFor, dugGun, keepHealthRatio, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { displayName, factionOf } from '../entities/factions';
 import { orderPath, passFor } from './movement';
 import { ahead } from './flight';
@@ -77,7 +77,7 @@ export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
   // Under water: only depth charges and torpedoes, and only once someone has found it.
   if (underwater(s, b) && (!da.depth || hiddenFrom(s, b, s.c.owner[a]))) return false;
   // Swords and spears can't reach a ship; bows, guns, towers and other ships can.
-  if (KINDS[s.c.kind[b]].naval && !da.naval && !da.isBuilding && !da.flying && (da.attack?.range ?? 0) < 2) return false;
+  if (KINDS[s.c.kind[b]].naval && !da.naval && !da.isBuilding && !da.flying && baseReach(s, a) < 2) return false;
   return true;
 }
 

@@ -48,8 +48,6 @@ export interface Player {
   faction: string;
   /** Researched upgrade levels by TechId (e.g. 'foot.attack': 2). */
   tech: Record<string, number>;
-  /** Era each unit line has been refitted to, by LineId. */
-  lineEra: Record<string, number>;
   /** Decrees proclaimed so far, one per era reached (entities/decrees.ts). */
   decrees: string[];
 }
@@ -511,8 +509,8 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     rng: createRng(seed),
     map: generateMap(size, size, seed, starts, opts.mapType, opts.homelands),
     players: [
-      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, lineEra: {}, decrees: [] },
-      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, lineEra: {}, decrees: [] },
+      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, decrees: [] },
+      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, decrees: [] },
     ],
     nextId: 1,
     entities: [],
