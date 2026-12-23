@@ -1,5 +1,6 @@
 import type { Group, Object3D } from 'three';
-import { Craft, type Paint, type V } from './craftKit';
+import { Craft, repaint, type Paint, type V } from './craftKit';
+import type { Livery } from './nations3d';
 
 /**
  * What upgrades and promotions add to each machine of air3d.ts, arms3d.ts and
@@ -149,6 +150,31 @@ const TRIMS: Record<string, Trim> = {
   },
 };
 
+/** The nations' war engines share a chassis in each age (engines3d.ts), so they share its fittings too. */
+const ENGINE_TRIMS: Record<string, Trim> = {
+  cart: {
+    paint: 'woodDark', mast: [-0.62, 0.9, -1.5],
+    first: [[0.7, 1.05, 0.55, 0.05, 0.5, 1.5]], second: [[0.73, 1.24, 0.55, 0.05, 0.07, 1.54], [0.73, 0.88, 0.55, 0.05, 0.07, 1.54]], stores: [],
+  },
+  carriage: {
+    paint: 'woodDark', mast: [-0.5, 0.8, -1.7],
+    first: [[0.62, 1.12, 0.75, 0.05, 0.55, 1.0]], second: [[0.65, 1.32, 0.75, 0.05, 0.07, 1.04], [0.65, 0.94, 0.75, 0.05, 0.07, 1.04]], stores: [],
+  },
+  crawler: {
+    paint: 'oliveDark', mast: [-0.9, 1.6, -2.3],
+    first: [[1.12, 1.36, 0.2, 0.06, 0.34, 3.0]], second: [[0.45, 1.82, 1.7, 0.75, 0.07, 0.7, -0.1], [1.4, 1.2, -1.8, 0.4, 0.34, 0.9]],
+    stores: [[0.5, 1.72, 2.2], [-0.5, 1.72, 2.2], [0, 1.72, 2.25]],
+  },
+  nova: {
+    paint: 'ceramic', mast: [-0.9, 1.6, -2.3],
+    first: [[1.12, 1.36, 0.2, 0.06, 0.34, 3.0]], second: [[0.45, 1.82, 1.7, 0.75, 0.07, 0.7, -0.1], [1.4, 1.2, -1.8, 0.4, 0.34, 0.9]],
+    stores: [[0.5, 1.72, 2.2], [-0.5, 1.72, 2.2]],
+  },
+};
+for (const w of ['bolt', 'harpoon', 'rockets', 'siphon', 'mirror', 'sundisc', 'bombard', 'firepot', 'organ']) {
+  for (const age of Object.keys(ENGINE_TRIMS)) TRIMS[`proc/${w}-${age}`] = ENGINE_TRIMS[age];
+}
+
 export const hasTrim = (model: string): boolean => model in TRIMS;
 
 function pennant(c: Craft, [x, y, z]: V, rank: number, tall: number): void {
@@ -221,12 +247,13 @@ export function makeTrim(model: string, part: Part, gear: number, rank: number, 
 }
 
 /** Bolt the right extras onto a machine: hull parts on `root`, the rest on its turret and barrel. */
-export function fitTrim(root: Object3D, model: string, gear: number, rank: number, owner: string): void {
+export function fitTrim(root: Object3D, model: string, gear: number, rank: number, owner: string, livery?: Livery): void {
   const hull = makeTrim(model, 'hull', gear, rank, owner);
   const turret = root.getObjectByName('turret');
   const barrel = root.getObjectByName('recoil') ?? root.getObjectByName('recoil-short');
   const top = turret && makeTrim(model, 'turret', gear, rank, owner);
   const rings = barrel && makeTrim(model, 'recoil', gear, rank, owner);
+  if (livery) for (const g of [hull, top, rings]) if (g) repaint(g, owner, livery);
   if (hull) {
     // The machine itself may have been widened (`stout`).
     root.traverse((o) => {

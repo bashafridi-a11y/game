@@ -1,6 +1,6 @@
 import {
   AdditiveBlending,
-  BoxGeometry,
+  BoxGeometry, CylinderGeometry,
   CanvasTexture,
   Color,
   DynamicDrawUsage,
@@ -177,6 +177,7 @@ export class Effects3D {
   private balls: InstancedMesh;
   private tracers: InstancedMesh;
   private beams: InstancedMesh;
+  private rays: InstancedMesh;
 
   constructor() {
     this.root.add(this.alpha.mesh, this.glow.mesh);
@@ -190,7 +191,9 @@ export class Effects3D {
     this.balls = new InstancedMesh(new SphereGeometry(0.05, 8, 6), new MeshStandardMaterial({ color: '#3a3a3a', roughness: 0.6, metalness: 0.4 }), 200);
     this.tracers = new InstancedMesh(new BoxGeometry(0.5, 0.012, 0.012), new MeshBasicMaterial({ color: '#ffd890', blending: AdditiveBlending, transparent: true, depthWrite: false }), 400);
     this.beams = new InstancedMesh(new BoxGeometry(1, 0.025, 0.025), new MeshBasicMaterial({ color: '#8fe6ff', blending: AdditiveBlending, transparent: true, depthWrite: false }), 100);
-    for (const m of [this.arrows, this.balls, this.tracers, this.beams]) {
+    // Gathered sunlight: a broad golden shaft.
+    this.rays = new InstancedMesh(new CylinderGeometry(0.035, 0.07, 1, 8, 1, true).rotateZ(Math.PI / 2), new MeshBasicMaterial({ color: '#ffd46a', blending: AdditiveBlending, transparent: true, opacity: 0.85, depthWrite: false }), 60);
+    for (const m of [this.arrows, this.balls, this.tracers, this.beams, this.rays]) {
       m.instanceMatrix.setUsage(DynamicDrawUsage);
       m.count = 0;
       m.frustumCulled = false;
@@ -285,20 +288,29 @@ export class Effects3D {
 
   /** Draw this frame's projectiles. Each is (from, to, progress 0..1, arc height, style). */
   projectiles(list: Array<{ x0: number; y0: number; h0: number; x1: number; y1: number; h1: number; t: number; arc: number; style: string }>): void {
-    let na = 0, nb = 0, nt = 0, nbeam = 0;
+    let na = 0, nb = 0, nt = 0, nbeam = 0, nray = 0;
     const pos = (s: (typeof list)[0], t: number, out: Vector3) =>
       out.set(s.x0 + (s.x1 - s.x0) * t, s.h0 + (s.h1 - s.h0) * t + Math.sin(t * Math.PI) * s.arc, s.y0 + (s.y1 - s.y0) * t);
     const p0 = new Vector3();
     const p1 = new Vector3();
     for (const s of list) {
-      if (s.style === 'beam') {
-        if (nbeam >= 100) continue;
+      if (s.style === 'beam' || s.style === 'sunbeam') {
+        const ray = s.style === 'sunbeam';
+        if (ray ? nray >= 60 : nbeam >= 100) continue;
         p0.set(s.x0, s.h0, s.y0);
         p1.set(s.x1, s.h1, s.y1);
         const len = p0.distanceTo(p1);
         this.dir.subVectors(p1, p0).normalize();
         this.q.setFromUnitVectors(this.X, this.dir);
         this.v.addVectors(p0, p1).multiplyScalar(0.5);
+        if (ray) {
+          // It swells, holds and dies away; sparks dance where it burns.
+          const k = Math.min(1, s.t * 6) * Math.min(1, (1 - s.t) * 3);
+          this.sc.set(len, k, k);
+          this.rays.setMatrixAt(nray++, this.m.compose(this.v, this.q, this.sc));
+          if (Math.random() < 0.4) this.emit('spark', p1.x, p1.y, p1.z, 1, 0.35);
+          continue;
+        }
         this.sc.set(len, 1 - s.t, 1 - s.t);
         this.beams.setMatrixAt(nbeam++, this.m.compose(this.v, this.q, this.sc));
         continue;
@@ -312,7 +324,11 @@ export class Effects3D {
       this.dir.normalize();
       this.q.setFromUnitVectors(this.X, this.dir);
       this.sc.set(1, 1, 1);
-      if (s.style === 'arrow') {
+      if (s.style === 'bolt') {
+        // A spear-sized bolt.
+        this.sc.set(1.9, 3.4, 3.4);
+        if (na < 400) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
+      } else if (s.style === 'arrow') {
         if (na < 400) this.arrows.setMatrixAt(na++, this.m.compose(p0, this.q, this.sc));
       } else if (s.style === 'bullet' || s.style === 'flak') {
         if (nt < 400) this.tracers.setMatrixAt(nt++, this.m.compose(p0, this.q, this.sc));
@@ -325,10 +341,12 @@ export class Effects3D {
           this.emit(kind, p1.x, p1.y, p1.z, 2, 0.8 + t * 1.6);
         }
       } else if (s.style !== 'heal') {
-        const k = s.style === 'stone' ? 1.3 : s.style === 'bomb' ? 1.1 : s.style === 'rocket' ? 0.8 : 1;
+        const k = s.style === 'stone' ? 1.3 : s.style === 'bomb' ? 1.1 : s.style === 'greatshot' ? 2.1 : s.style === 'firepot' ? 1.5 : s.style === 'rocket' ? 0.8 : 1;
         this.sc.set(k * (s.style === 'rocket' ? 2.5 : 1), k, k);
         if (nb < 200) this.balls.setMatrixAt(nb++, this.m.compose(p0, this.q, this.sc));
         // Trails behind shells and rockets.
+        if (s.style === 'greatshot' && Math.random() < 0.6) this.emit('smoke', p0.x, p0.y, p0.z, 1, 0.4);
+        if (s.style === 'firepot') this.emit('fire', p0.x, p0.y, p0.z, 2, 0.9);
         if (s.style === 'rocket' && Math.random() < 0.8) this.emit('smoke', p0.x, p0.y, p0.z, 1, 0.35);
         if (s.style === 'rocket' && Math.random() < 0.8) this.emit('fire', p0.x, p0.y, p0.z, 1, 0.4);
       }
@@ -337,7 +355,8 @@ export class Effects3D {
     this.balls.count = nb;
     this.tracers.count = nt;
     this.beams.count = nbeam;
-    for (const m of [this.arrows, this.balls, this.tracers, this.beams]) m.instanceMatrix.needsUpdate = true;
+    this.rays.count = nray;
+    for (const m of [this.arrows, this.balls, this.tracers, this.beams, this.rays]) m.instanceMatrix.needsUpdate = true;
   }
 }
 

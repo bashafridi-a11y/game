@@ -1,11 +1,11 @@
 import { ResourceKind } from '../engine/map';
 import { becameField } from '../engine/world';
 import type { EntityId, GameState, Missile } from '../engine/state';
-import { missileKey } from '../systems/missiles';
+import { isSalvo, missileKey } from '../systems/missiles';
 import { defOf } from '../engine/state';
 import { dugGun, unitEra } from '../engine/stats';
 import { hiddenFrom } from '../engine/depth';
-import { KINDS, isVehicle, type EntityKind } from '../entities/types';
+import { KINDS, isSiege, isVehicle, type EntityKind, type Fires } from '../entities/types';
 
 /**
  * Battle and world sound effects, derived from sim state each frame (like the
@@ -79,9 +79,20 @@ export function sfxPath(id: SfxId): string {
 }
 
 /** The weapon sound of a unit or building firing, from its kind and era (same buckets as the 3D shots). */
-export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean, gun = false): SfxId | null {
+export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean, gun = false, fires?: Fires): SfxId | null {
   if (heal || KINDS[kind].missile || KINDS[kind].salvo) return null; // missiles are heard on their own
   if (gun) return era >= 7 ? 'railgun' : 'mg';
+  // A nation's own weapon.
+  switch (fires) {
+    case 'rocket': return null;
+    case 'bolt': return era >= 7 ? 'railgun' : era >= 6 ? 'rocket' : 'bow';
+    case 'flame': return era >= 7 ? 'railgun' : 'fire';
+    case 'sunbeam': return 'fire';
+    case 'greatshot': return 'cannon';
+    case 'firepot': return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
+    case 'bullet': return era >= 7 ? 'railgun' : era >= 5 ? 'rifle' : 'musket';
+    case 'organ': return era >= 7 ? 'railgun' : era >= 5 ? 'mg' : 'musket';
+  }
   if (kind === 'siege' || kind === 'siegeship' || kind === 'bombard') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'castle') return era <= 3 ? 'bow' : era >= 7 ? 'railgun' : era === 6 ? 'rocket' : 'cannon';
   if (kind === 'repeater' && era >= 4 && era < 7) return 'mg';
@@ -104,8 +115,8 @@ export function shotSound(kind: EntityKind, era: number, range: number, heal: bo
 export function impactSound(shot: SfxId, kind: EntityKind): { id: SfxId; delay: number } | null {
   switch (shot) {
     case 'catapult': return { id: 'boulder', delay: 12 };
-    case 'cannon': return { id: kind === 'siege' || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: kind === 'castle' ? 8 : 12 };
-    case 'rocket': return { id: kind === 'siege' || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: kind === 'siege' || kind === 'bombard' ? 12 : kind === 'castle' ? 8 : 4 };
+    case 'cannon': return { id: isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: kind === 'castle' ? 8 : 12 };
+    case 'rocket': return { id: isSiege(kind) || kind === 'bombard' ? 'expl_large' : 'expl_small', delay: isSiege(kind) || kind === 'bombard' ? 12 : kind === 'castle' ? 8 : 4 };
     case 'tank_fire': return { id: 'expl_small', delay: 3 };
     case 'bow': return { id: 'arrow_hit', delay: 6 };
     case 'sword_clash': return { id: 'melee_hit', delay: 2 };
@@ -159,13 +170,13 @@ export class SfxDirector {
       const key = missileKey(m);
       now.add(key);
       // Of a salvo every third rocket is heard, or it would be one long roar.
-      if (!this.flying.has(key) && !first && !(KINDS[m.kind].salvo && m.start % 3) && tileVisible(Math.floor(m.x0), Math.floor(m.y0))) this.out.emit(KINDS[m.kind].missile?.under ? 'torpedo' : 'rocket', m.x0, m.y0);
+      if (!this.flying.has(key) && !first && !(isSalvo(m) && m.start % 3) && tileVisible(Math.floor(m.x0), Math.floor(m.y0))) this.out.emit(KINDS[m.kind].missile?.under ? 'torpedo' : 'rocket', m.x0, m.y0);
       this.flying.set(key, { ...m });
     }
     for (const [key, m] of this.flying) {
       if (now.has(key)) continue;
       this.flying.delete(key);
-      const small = !!KINDS[m.kind].salvo;
+      const small = isSalvo(m);
       if (small && m.start % 3) continue;
       if (tileVisible(Math.floor(m.x), Math.floor(m.y))) this.out.emit(KINDS[m.kind].missile?.under ? 'waterblast' : small ? 'expl_small' : 'expl_large', m.x, m.y);
     }
@@ -197,7 +208,7 @@ export class SfxDirector {
         this.lastShot.set(id, cb.lastShot);
         if (!first && prev !== undefined && cb.lastShot !== prev && cb.lastShot >= s.tick - 2 && visible) {
           if (kind === 'bomber' && tileVisible(Math.floor(cb.shotX), Math.floor(cb.shotY))) this.pending.push({ tick: cb.lastShot + 10, id: 'expl_large', x: cb.shotX, y: cb.shotY });
-          const shot = shotSound(kind, era, def.attack.range, !!def.heal, dugGun(s, id));
+          const shot = shotSound(kind, era, def.attack.range, !!def.heal, dugGun(s, id), def.fires);
           if (shot) {
             this.out.emit(shot, cx, cy);
             const hit = impactSound(shot, kind);
@@ -222,10 +233,10 @@ export class SfxDirector {
 
       // Engines and hooves while moving.
       const moving = !!s.c.mover[id] || !!def.winged; // aeroplanes never stop
-      if (moving && ((isVehicle(kind) && kind !== 'siege') || kind === 'cavalry' || def.flying)) {
+      if (moving && ((isVehicle(kind) && !isSiege(kind)) || kind === 'cavalry' || def.flying)) {
         const due = this.nextEngine.get(id) ?? s.tick;
         if (s.tick >= due) {
-          const id2: SfxId = isVehicle(kind) && kind !== 'siege' ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
+          const id2: SfxId = isVehicle(kind) && !isSiege(kind) ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
           this.out.emit(id2, cx, cy);
           this.nextEngine.set(id, s.tick + (def.flying ? 80 : 50) + Math.floor(this.rand() * 30));
         }
@@ -241,7 +252,7 @@ export class SfxDirector {
       this.nextEngine.delete(id);
       if (!e.visible || becameField(s, e.kind, e.x, e.y)) continue;
       if (e.building) this.out.emit('collapse', e.x, e.y);
-      else if (e.machine) this.out.emit(e.kind === 'siege' ? 'collapse' : e.kind === 'drone' ? 'expl_small' : 'expl_large', e.x, e.y);
+      else if (e.machine) this.out.emit(isSiege(e.kind) ? 'collapse' : e.kind === 'drone' ? 'expl_small' : 'expl_large', e.x, e.y);
       else this.out.emit('cry', e.x, e.y);
     }
 

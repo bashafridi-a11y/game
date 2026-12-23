@@ -1,6 +1,7 @@
 import type { Command } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
 import { defOf } from '../engine/state';
+import { isSiege } from '../entities/types';
 import { unitEra } from '../engine/stats';
 import { eraStyle } from '../entities/eras';
 import { LINES, bandDir, type VoiceEvent, type VoiceGroup } from './lines';
@@ -26,12 +27,15 @@ export function speakerOf(s: GameState, id: EntityId): Speaker | null {
   if (!owner) return null;
   if (kind === 'hero') {
     const group = `hero-${owner.faction}` as VoiceGroup;
-    return LINES[group] ? { id, group, band: 0 } : null;
+    if (LINES[group]) return { id, group, band: 0 };
+    // Leaders without lines of their own answer in the voice of their arm.
+    const arm: VoiceGroup = def.role === 'cavalry' ? 'cavalry' : def.role === 'archer' ? 'archer' : 'infantry';
+    return { id, group: arm, band: eraStyle(unitEra(owner, kind)) };
   }
   const band = eraStyle(unitEra(owner, kind));
   if (s.c.worker[id] || kind === 'worker') return { id, group: 'worker', band };
   if (kind === 'healer' || def.heal) return { id, group: 'healer', band };
-  if (kind === 'siege' || kind === 'tank' || def.role === 'air') return { id, group: 'crew', band };
+  if (isSiege(kind) || kind === 'tank' || def.role === 'air') return { id, group: 'crew', band };
   switch (def.role) {
     case 'cavalry': return { id, group: 'cavalry', band };
     case 'archer': return { id, group: 'archer', band };

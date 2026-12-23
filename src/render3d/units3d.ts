@@ -1,5 +1,5 @@
 import { Group, Mesh, type BufferGeometry } from 'three';
-import type { EntityKind } from '../entities/types';
+import { isSiege, kindDef, type EntityKind } from '../entities/types';
 import { MAT, MAT_GLOW, MAT_SHINY, ball, box, cone, cyl, merge, part, rock, shade, sphere } from './kit';
 
 /**
@@ -496,9 +496,9 @@ function aircraft(look: Look3): Rig {
 
 export function makeRig(look: Look3): Rig {
   const { kind, faction } = look;
-  if (kind === 'cavalry' || (kind === 'unique' && faction === 'sun')) return horse(look);
+  if (kindDef(kind, faction).role === 'cavalry') return horse(look);
   if (kind === 'tank') return tank(look);
-  if (kind === 'siege') return siege(look);
+  if (isSiege(kind)) return siege(look);
   if (kind === 'aircraft' || kind === 'drone') return aircraft(look);
   return humanoid(look);
 }

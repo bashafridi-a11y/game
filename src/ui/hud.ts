@@ -21,7 +21,7 @@ import { diveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } from '../systems/production';
-import { portrait } from './portrait';
+import { portrait, showUnit } from './portrait';
 import { ICONS } from './icons';
 import { idleWorkers, workerJob } from './workers';
 import { guardLine } from './guard';
@@ -106,6 +106,8 @@ interface Action {
   /** Works from its key only: no button (walls and gates on the main build page). */
   hidden?: boolean;
   icon?: HTMLCanvasElement;
+  /** A unit whose still replaces the drawn icon once it is taken. */
+  unit?: { kind: EntityKind; era: number; faction: string; color: string };
   /** Something is switched on: draw the button highlighted. */
   lit?: boolean;
   run: () => void;
@@ -338,6 +340,7 @@ export class Hud {
         : displayName(item, unitEra(pl, item), pl.faction);
       let blurb = '';
       if (item === 'unique') blurb = ` · ${factionOf(pl.faction).uniqueBlurb}`;
+      else if (item === 'signature') blurb = ` · ${factionOf(pl.faction).engineBlurb}`;
       else if (item === 'hero') blurb = ` · ${factionOf(pl.faction).heroBlurb} One at a time.`;
       else if (item === 'strike') blurb = ' · Charges one strike; launch it at any spot on the map';
       else if (item === 'scan') blurb = ` · Readies one scan: see everything within ${scanRadius(s, this.player)} tiles of any spot for ${SCAN.seconds}s`;
@@ -352,6 +355,7 @@ export class Hud {
         hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' || item === 'scan' ? label : `${KINDS[item].flying || KINDS[item].naval ? 'Build' : 'Train'} ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
         enabled: !reason,
         icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : item === 'scan' ? portrait('satstation', pl.era, pl.faction, pl.color, 30) : portrait(item, unitEra(pl, item), pl.faction, pl.color, 30),
+        unit: item === 'advance' || item === 'strike' || item === 'scan' ? undefined : { kind: item, era: unitEra(pl, item), faction: pl.faction, color: pl.color },
         run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
       };
     };
@@ -641,7 +645,8 @@ export class Hud {
       if (a) {
         if (a.icon) {
           const img = el('img', 'cmd-icon');
-          img.src = a.icon.toDataURL();
+          if (a.unit) showUnit(img, a.unit.kind, a.unit.era, a.unit.faction, a.unit.color, 30);
+          else img.src = a.icon.toDataURL();
           img.alt = '';
           b.append(img);
           b.classList.add('has-icon');
@@ -673,10 +678,9 @@ export class Hud {
       const max = maxHpFor(s, id);
       const uEra = unitEra(owner, kind);
       const name = displayName(kind, uEra, owner.faction);
-      const pic = portrait(kind, uEra, owner.faction, owner.color, 72);
       const frame = el('div', 'portrait');
       const img = el('img');
-      img.src = pic.toDataURL();
+      showUnit(img, kind, uEra, owner.faction, owner.color, 72);
       frame.append(img);
       this.status.append(frame);
       const vet = s.c.vet[id];

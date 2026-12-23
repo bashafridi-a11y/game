@@ -18,7 +18,7 @@ export interface Remains {
   sprite: Sprite;
 }
 
-export type ShotStyle = 'arrow' | 'stone' | 'bullet' | 'shell' | 'rocket' | 'heal' | 'beam' | 'flame' | 'plasma' | 'bomb' | 'flak';
+export type ShotStyle = 'arrow' | 'stone' | 'bullet' | 'shell' | 'rocket' | 'heal' | 'beam' | 'flame' | 'plasma' | 'bomb' | 'flak' | 'bolt' | 'sunbeam' | 'greatshot' | 'firepot';
 
 export interface Shot {
   x0: number;
@@ -118,15 +118,16 @@ export function drawShots(b: Ctx, shots: Shot[], left: number, top: number): voi
     const a = worldToScreen(s.x0, s.y0);
     const c = worldToScreen(s.x1, s.y1);
     const t = s.t;
-    const lift = s.style === 'bullet' || s.style === 'beam' || s.style === 'flak' || s.style === 'bomb' ? 0 : s.style === 'shell' || s.style === 'stone' ? 34 : s.style === 'rocket' ? 10 : 18;
+    const lift = s.style === 'bullet' || s.style === 'beam' || s.style === 'flak' || s.style === 'bomb' ? 0 : s.style === 'sunbeam' || s.style === 'bolt' ? 0 : s.style === 'shell' || s.style === 'stone' || s.style === 'greatshot' || s.style === 'firepot' ? 34 : s.style === 'rocket' ? 10 : 18;
     const x = a.x + (c.x - a.x) * t - left;
     const y = a.y + (c.y - a.y) * t - top - 14 - Math.sin(t * Math.PI) * lift - s.alt * (1 - (s.style === 'bomb' ? t * t : t)) - (s.alt1 ?? 0) * t;
     switch (s.style) {
+      case 'bolt':
       case 'arrow': {
         const dx = (c.x - a.x) * 0.06;
         const dy = (c.y - a.y) * 0.06 - Math.cos(t * Math.PI) * 3;
         b.strokeStyle = '#f4ecd0';
-        b.lineWidth = 1;
+        b.lineWidth = s.style === 'bolt' ? 2 : 1;
         b.beginPath();
         b.moveTo(Math.round(x - dx) + 0.5, Math.round(y - dy) + 0.5);
         b.lineTo(Math.round(x) + 0.5, Math.round(y) + 0.5);
@@ -144,9 +145,10 @@ export function drawShots(b: Ctx, shots: Shot[], left: number, top: number): voi
         b.fillRect(Math.round(x) - 1, Math.round(y), 3, 1);
         if (t > 0.85) puff(b, c.x - left, c.y - top - 10, 2, 0.6, '255,220,140');
         break;
+      case 'sunbeam':
       case 'beam':
-        b.strokeStyle = `rgba(140,230,255,${(1 - t).toFixed(2)})`;
-        b.lineWidth = 1;
+        b.strokeStyle = `rgba(${s.style === 'sunbeam' ? '255,215,110' : '140,230,255'},${(1 - t).toFixed(2)})`;
+        b.lineWidth = s.style === 'sunbeam' ? 2 : 1;
         b.beginPath();
         b.moveTo(a.x - left + 0.5, a.y - top - 14 - s.alt + 0.5);
         b.lineTo(c.x - left + 0.5, c.y - top - 10 - (s.alt1 ?? 0) + 0.5);
@@ -162,6 +164,7 @@ export function drawShots(b: Ctx, shots: Shot[], left: number, top: number): voi
         b.fillRect(Math.round(x) - 1, Math.round(y) - 2, 3, 4);
         if (t > 0.85) puff(b, c.x - left, c.y - top - 6, 12, 0.8, '255,150,50');
         break;
+      case 'greatshot':
       case 'shell':
       case 'rocket':
         b.fillStyle = s.style === 'rocket' ? '#e8e0d0' : '#2a2a2a';
@@ -177,9 +180,10 @@ export function drawShots(b: Ctx, shots: Shot[], left: number, top: number): voi
           puff(b, c.x - left, c.y - top - 6, 3 + e * 8, 0.8 * (1 - e), '255,170,60');
         }
         break;
+      case 'firepot':
       case 'flame':
       case 'plasma': {
-        const rgb = s.style === 'flame' ? ['255,220,120', '255,140,40', '200,60,20'] : ['210,255,250', '110,220,255', '60,110,230'];
+        const rgb = s.style !== 'plasma' ? ['255,220,120', '255,140,40', '200,60,20'] : ['210,255,250', '110,220,255', '60,110,230'];
         for (let k = 0; k < 5; k++) {
           const tt = Math.max(0, t - k * 0.09);
           puff(b, a.x + (c.x - a.x) * tt - left, a.y + (c.y - a.y) * tt - top - 14 - Math.sin(tt * Math.PI) * lift, 2 + tt * 5, 0.75 - k * 0.12, rgb[Math.min(2, k >> 1)]);
