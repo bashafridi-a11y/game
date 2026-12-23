@@ -3,12 +3,13 @@ import { SIM_DT, alive, defOf, garrisonOf, removeEntity, say, type EntityId, typ
 import { isPassable, isSailable, levelAt } from '../engine/map';
 import { distToEntity, distToRect, canReach, moveKey, within } from '../engine/world';
 import { nearestFreeTiles } from '../engine/pathfinding';
-import { COUNTERS, KINDS, STRIKE } from '../entities/types';
+import { COUNTERS, KINDS, STRIKE, flightAlt } from '../entities/types';
 import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, keepHealthRatio, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { orderPath, passFor } from './movement';
+import { ahead } from './flight';
 import { moraleOnDeath, shake } from './morale';
 import { MORALE } from '../entities/upgrades';
 
@@ -67,7 +68,7 @@ export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
   if (s.c.inside[b] !== undefined) return false; // sheltering: hit the building instead
   const da = defOf(s, a);
   if (da.heal) return false;
-  if (KINDS[s.c.kind[b]].flying && !da.antiAir) return false;
+  if (KINDS[s.c.kind[b]].flying ? !da.antiAir : da.airOnly) return false;
   // Swords and spears can't reach a ship; bows, guns, towers and other ships can.
   if (KINDS[s.c.kind[b]].naval && !da.naval && !da.isBuilding && !da.flying && (da.attack?.range ?? 0) < 2) return false;
   return true;
@@ -197,6 +198,11 @@ function volley(s: GameState, id: EntityId, target: EntityId): void {
   }
 }
 
+/** Blast radius of a unit that drops bombs (0 = none). */
+function blastOf(s: GameState, id: EntityId): number {
+  return KINDS[s.c.kind[id]].splash?.[0] ?? 0;
+}
+
 /** One attack from `id` on `target`, including offensive battle moves. */
 function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
   if (KINDS[s.c.kind[id]].isBuilding) return volley(s, id, target);
@@ -205,10 +211,13 @@ function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
     useMove(s, id, 'charge');
     dmg *= 2;
   }
+  // Bombs catch whoever stands round the target.
+  const near = blastOf(s, id) ? besides(s, id, target, blastOf(s, id)) : [];
   const extra = moveReady(s, id, 'volley') ? besides(s, id, target, 1.5).slice(0, 2) : moveReady(s, id, 'bombard') ? besides(s, id, target, 1.2) : [];
   if (extra.length) useMove(s, id, abilityOf(s, id)!);
   const splash = abilityOf(s, id) === 'bombard' ? 0.6 : 1;
   damage(s, id, target, dmg);
+  for (const o of near) if (alive(s, o)) damage(s, id, o, hitDamage(s, id, o) * SPLASH);
   for (const o of extra) if (alive(s, o) && alive(s, id)) damage(s, id, o, hitDamage(s, id, o) * splash);
 }
 
@@ -224,6 +233,8 @@ function scan(s: GameState, id: EntityId, radius: number): EntityId {
   let bestScore = Infinity;
   const naval = !!KINDS[s.c.kind[id]].naval;
   const near = KINDS[s.c.kind[id]].minRange ?? 0;
+  // Fighters and flak vehicles go for aircraft first.
+  const hunter = (defOf(s, id).bonus?.air ?? 0) >= 2;
   for (const other of s.entities) {
     if (!isEnemy(s, id, other) || !canHit(s, id, other)) continue;
     const d = gap(s, id, other);
@@ -232,7 +243,7 @@ function scan(s: GameState, id: EntityId, radius: number): EntityId {
     if ((naval || KINDS[s.c.kind[other]].naval) && d > rangeFor(s, id) && !inStrikingDistance(s, id, other, rangeFor(s, id))) continue;
     const def = KINDS[s.c.kind[other]];
     // Prefer fighters, then workers, then buildings.
-    const score = d + (def.fortification ? 40 : def.isBuilding ? 30 : def.attack && s.c.kind[other] !== 'worker' ? 0 : 6);
+    const score = d + (def.fortification ? 40 : def.isBuilding ? 30 : def.attack && s.c.kind[other] !== 'worker' ? 0 : 6) - (hunter && def.flying ? 12 : 0);
     if (score < bestScore) {
       bestScore = score;
       best = other;
@@ -313,7 +324,7 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
   // Retaliate if idle (and not a worker busy with a job).
   const cb = s.c.combat[target];
   const w = s.c.worker[target];
-  if (cb && !cb.target && !cb.passive && (!w || w.task === 'idle') && KINDS[s.c.kind[target]].speed > 0) {
+  if (cb && !cb.target && !cb.passive && canHit(s, target, attacker) && (!w || w.task === 'idle') && KINDS[s.c.kind[target]].speed > 0) {
     cb.target = attacker;
     cb.forced = false;
   }
@@ -324,7 +335,7 @@ export function damage(s: GameState, attacker: EntityId, target: EntityId, amoun
       const ac = s.c.combat[ally];
       if (!ac || ac.target || ac.passive || s.c.inside[ally] !== undefined || s.c.owner[ally] !== s.c.owner[target] || s.c.worker[ally] || KINDS[s.c.kind[ally]].speed <= 0) continue;
       const ap = s.c.position[ally];
-      if (Math.hypot(ap.x - tp.x, ap.y - tp.y) <= KINDS[s.c.kind[ally]].sight) ac.target = attacker;
+      if (Math.hypot(ap.x - tp.x, ap.y - tp.y) <= KINDS[s.c.kind[ally]].sight && canHit(s, ally, attacker)) ac.target = attacker;
     }
   }
 }
@@ -388,14 +399,17 @@ export function combatSystem(s: GameState): void {
     // Once blows are being traded a jostle does not break contact.
     const hold = mobile && cb.lastShot > 0 && s.tick - cb.lastShot <= GRIP_TICKS ? GRIP : 0;
     if (d <= reach + hold && d >= (def.minRange ?? 0)) {
-      if (mobile) delete s.c.mover[id];
-      if (cb.cooldown <= 0) {
+      if (mobile && !def.winged) delete s.c.mover[id];
+      const tp = s.c.position[target];
+      const td = KINDS[s.c.kind[target]];
+      // An aeroplane's guns point forward; bombs fall wherever it is over.
+      if (cb.cooldown <= 0 && (!def.winged || def.attack!.range < 2 || ahead(s, id, tp.x + (td.isBuilding ? td.size / 2 : 0), tp.y + (td.isBuilding ? td.size / 2 : 0)))) {
         cb.cooldown = cooldownTicks(s, id);
-        const tp = s.c.position[target];
-        const td = KINDS[s.c.kind[target]];
         cb.lastShot = s.tick;
         cb.shotX = tp.x + (td.isBuilding ? td.size / 2 : 0);
         cb.shotY = tp.y + (td.isBuilding ? td.size / 2 : 0);
+        if (td.flying) cb.shotAlt = flightAlt(s.c.kind[target]);
+        else delete cb.shotAlt;
         attackOnce(s, id, target);
         if (!alive(s, target)) cb.target = 0;
       }
@@ -409,6 +423,11 @@ export function combatSystem(s: GameState): void {
     const leash = cb.forced ? 1e9 : def.sight * 2;
     if (d > leash) {
       cb.target = 0;
+      delete s.c.mover[id];
+      continue;
+    }
+    if (def.winged) {
+      // It steers at its target itself (flight.ts).
       delete s.c.mover[id];
       continue;
     }

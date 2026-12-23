@@ -351,6 +351,43 @@ function industrial(k: TownKit, kind: string, v: number): boolean {
       }
       return true;
     }
+    case 'airfield': {
+      // Aerodrome: a mown field with a cinder runway, timber hangars, a watch hut and a windsock.
+      k.box('earth', 0, 0, 0, 2.9, 0.012, 2.9);
+      k.box('gravel', 0, 0.006, 0.82, 2.9, 0.012, 0.92);
+      for (const z of [0.34, 1.3]) for (let i = 0; i < 9; i++) k.box('white', -1.32 + i * 0.33, 0.012, z, 0.12, 0.012, 0.05);
+      for (const [i, x] of [-0.86, 0.12].entries()) k.within(x, 0, -0.72, PI / 2, () => {
+        const [l, w, h] = [1.16, 0.88, 0.5];
+        k.box(i ? 'plank' : 'sheetGreen', 0.02, 0, 0, l - 0.04, h, w);
+        vault(k, 'sheet', 0, h - 0.04, 0, l + 0.06, w + 0.08, 0.3);
+        for (let r = 0; r <= 4; r++) vault(k, 'steelwork', -l / 2 + (r / 4) * l, h - 0.03, 0, 0.025, w + 0.1, 0.31);
+        vaultEnd(k, i ? 'plank' : 'sheetGreen', -l / 2 + 0.02, h - 0.04, 0, w, 0.28, 0.03);
+        // The mouth of the hangar, doors folded back.
+        const o = new Face(k, -l / 2 + 0.01, 0, PI);
+        o.box('black', 0.005, 0, 0, 0.02, h - 0.02, w - 0.2);
+        for (const e of [-1, 1]) for (let d = 0; d < 2; d++) o.box('plankGrey', 0.02 + d * 0.02, 0, e * (0.3 + d * 0.09), 0.018, h - 0.03, 0.12);
+        o.box('cloth', 0.03, h - 0.01, 0, 0.02, 0.08, w - 0.06);
+      });
+      // Watch hut on stilts.
+      k.within(1.02, 0, -0.78, 0, () => {
+        k.box('brick', 0, 0, 0, 0.6, 0.4, 0.66);
+        for (const f of [new Face(k, 0, 0.33, FRONT), new Face(k, 0.3, 0, 0)]) for (const a of [-0.16, 0.16]) casement(f, 0.14, a, 0.12, 0.16);
+        for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('beam', a * 0.19, 0.4, b * 0.19, 0.04, 0.42, 0.04);
+        k.box('plank', 0, 0.8, 0, 0.56, 0.03, 0.56);
+        k.box('plank', 0, 0.83, 0, 0.42, 0.12, 0.42);
+        k.box('pane', 0, 0.95, 0, 0.41, 0.14, 0.41);
+        for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('white', a * 0.2, 0.95, b * 0.2, 0.03, 0.14, 0.03);
+        k.cone('sheetRust', 0, 1.09, 0, 0.36, 0.16, 4, PI / 4);
+        flag(k, 0, 1.24, 0, 0.4, 0.3);
+      });
+      // Windsock, fuel drums and crates by the hangars.
+      k.cyl('white', 1.34, 0, 0.14, 0.01, 0.014, 0.6, 6);
+      k.tube('cloth', 1.34, 0.57, 0.14, 0.26, 0.045, 0.02, -0.12, -0.4);
+      for (let i = 0; i < 5; i++) k.cyl(i % 2 ? 'boxRed' : 'olive', -0.36 + (i % 3) * 0.1, 0.01, 0.06 + (i > 2 ? 0.1 : 0), 0.045, 0.045, 0.13, 12);
+      crate(k, 0.72, 0.08, 0.17, 0.3);
+      crate(k, 0.92, 0.12, 0.14, -0.2);
+      return true;
+    }
     case 'factory': {
       // Motor works: north-light sheds, engine house, twin stacks and a boiler.
       k.box('concreteDark', 0, 0, 0, 2.86, 0.035, 2.86);

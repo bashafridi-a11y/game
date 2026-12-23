@@ -150,8 +150,21 @@ export interface Combat {
   shotY: number;
   /** Where the last volley's other shots landed (castles, level III towers): flat [x, y, ...]. */
   extra?: number[];
+  /** The last shot went at something flying this high (tiles; absent = on the ground). */
+  shotAlt?: number;
   /** Ticks until the chase path is refreshed. */
   repath: number;
+}
+
+/** Where an aeroplane is heading (flown by systems/flight.ts). */
+export interface Flight {
+  /** Heading in radians: 0 flies along +x, PI / 2 along +y. */
+  h: number;
+  /** The point it circles when it has nothing to do. */
+  ax: number;
+  ay: number;
+  /** Flying on past the target before it turns back. */
+  out: boolean;
 }
 
 /** Battle experience of a fighting unit (veterancy). */
@@ -214,6 +227,10 @@ export interface AiState {
   /** Soldiers sent to claim a waystone or fetch a cache, and when the next party may go. */
   party: EntityId[];
   nextParty: number;
+  /** Aeroplanes out on a bombing raid, the building they are after (0 = none), and when the next raid may go. */
+  airRaid: EntityId[];
+  airTarget: EntityId;
+  nextAirRaid: number;
 }
 
 export interface Components {
@@ -236,6 +253,8 @@ export interface Components {
   enter: Record<EntityId, EntityId>;
   /** Worker called in by the alarm -> the job it left (see systems/alarm.ts). */
   recall: Record<EntityId, WorkerJob>;
+  /** Aeroplane -> its heading and the point it circles (see systems/flight.ts). */
+  flight: Record<EntityId, Flight>;
 }
 
 export interface GameState {
@@ -432,7 +451,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {}, flight: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
@@ -444,7 +463,8 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
     if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9,
       intel: {}, foePower: 0, scout: 0, nextScout: difficulty(level).scoutEvery ? 90 * SIM_HZ : -1, wave: [], wavePower: 0, musterAt: -1, raiders: [], nextRaid: difficulty(level).raidEvery ? difficulty(level).firstAttack : -1, homeThreat: 0,
-      nextFleet: difficulty(level).firstAttack, party: [], nextParty: difficulty(level).firstParty };
+      nextFleet: difficulty(level).firstAttack, party: [], nextParty: difficulty(level).firstParty,
+      airRaid: [], airTarget: 0, nextAirRaid: 0 };
   });
   if (opts.scenario === 'training') {
     s.players[0].resources = { wood: 500, food: 700, gold: 150, stone: 200 };

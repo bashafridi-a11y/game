@@ -2,7 +2,7 @@ import { Terrain, idx, inBounds } from './map';
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
 import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
 import { decreeMul } from '../entities/decrees';
-import { studyMul } from '../entities/studies';
+import { studyAdd, studyMul } from '../entities/studies';
 import { DEFENCE_LEVELS } from '../entities/defences';
 import type { EntityId, GameState, Player } from './state';
 
@@ -57,13 +57,14 @@ export function damageFor(s: GameState, id: EntityId): number {
   const pl = owner(s, id);
   if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].damage * decreeMul(pl.decrees, 'attack', 'building') * studyMul(pl, 'ballistics');
   const shaken = (s.c.vet[id]?.morale ?? 100) < MORALE.waver ? MORALE.waverDamage : 1;
-  return damageOf(kind, unitEra(pl, kind), pl.faction) * decreeMul(pl.decrees, 'attack', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
+  return damageOf(kind, unitEra(pl, kind), pl.faction) * (kind === 'bomber' ? studyMul(pl, 'payload') : 1) * decreeMul(pl.decrees, 'attack', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
 }
 
 /** Attack reach in tiles (ranged lines can research more; melee never changes). */
 export function rangeFor(s: GameState, id: EntityId): number {
   const pl = owner(s, id);
-  const base = kindDef(s.c.kind[id], pl.faction).attack?.range ?? 0;
+  const kind = s.c.kind[id];
+  const base = (kindDef(kind, pl.faction).attack?.range ?? 0) + (kind === 'flak' || kind === 'flaktrack' ? studyAdd(pl, 'radar') : 0);
   return base >= 2 ? base + techBonus(pl, s.c.kind[id], 'range') + DEFENCE_LEVELS[levelOf(s, id) - 1].range : base;
 }
 

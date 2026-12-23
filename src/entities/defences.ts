@@ -9,7 +9,7 @@ import { KINDS, type EntityKind } from './types';
  */
 
 /** Every tower type, in build-menu order. */
-export const TOWER_KINDS: EntityKind[] = ['tower', 'repeater', 'bombard', 'firetower'];
+export const TOWER_KINDS: EntityKind[] = ['tower', 'repeater', 'bombard', 'firetower', 'flak'];
 
 export function isTower(kind: EntityKind): boolean {
   return TOWER_KINDS.includes(kind);

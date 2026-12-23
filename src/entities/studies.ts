@@ -9,7 +9,8 @@ import type { EntityKind } from './types';
  */
 export type StudyId =
   | 'forestry' | 'timbercarts' | 'stonework' | 'goldwork' | 'orecarts' | 'farming' | 'foodcarts' | 'homes' | 'hardiness' | 'pace' | 'nets'
-  | 'masonry' | 'construction' | 'ballistics' | 'medicine' | 'drill' | 'scholarship' | 'charging';
+  | 'masonry' | 'construction' | 'ballistics' | 'medicine' | 'drill' | 'scholarship' | 'charging'
+  | 'payload' | 'radar';
 export type StudyItem = `study.${StudyId}`;
 
 export interface StudyDef {
@@ -50,6 +51,9 @@ export const STUDIES: StudyDef[] = [
   { id: 'pace', building: 'capital', label: 'Paths', names: ['Trodden Paths', 'Paved Roads', 'Tarred Roads'], eras: [1, 3, 5], perLevel: 0.06, cost: { food: 100, stone: 40 }, describe: (t) => `workers walk ${pct(t)} faster` },
   // Dock.
   { id: 'nets', building: 'dock', label: 'Nets', names: ['Knotted Nets', 'Drag Nets', 'Sonar'], eras: [0, 2, 6], perLevel: 0.15, cost: { food: 50, wood: 80 }, describe: (t) => `fish are caught ${pct(t)} faster` },
+  // Airfield and flak battery: the two sides of the air war.
+  { id: 'payload', building: 'airfield', label: 'Bomb loads', names: ['Bomb Racks', 'High Explosive', 'Guided Bombs'], eras: [5, 6, 7], perLevel: 0.15, cost: { food: 150, gold: 120 }, describe: (t) => `bombers hit ${pct(t)} harder` },
+  { id: 'radar', building: 'flak', label: 'Early warning', names: ['Sound Locators', 'Radar Sets', 'Tracking Arrays'], eras: [5, 6, 7], perLevel: 0.75, cost: { wood: 120, gold: 100 }, describe: (t) => `flak guns and flak vehicles reach ${t} tiles further` },
   // Academy: sciences that help everyone.
   { id: 'masonry', building: 'academy', label: 'Masonry', names: ['Dressed Stone', 'Buttresses', 'Steel Frames'], eras: [1, 3, 5], perLevel: 0.1, cost: { food: 120, stone: 80 }, describe: (t) => `buildings and walls have ${pct(t)} more health` },
   { id: 'construction', building: 'academy', label: 'Engineering', names: ['Plumb Lines', 'Treadwheel Cranes', 'Power Tools'], eras: [1, 3, 5], perLevel: 0.15, cost: { food: 120, wood: 80 }, describe: (t) => `workers build ${pct(t)} faster` },

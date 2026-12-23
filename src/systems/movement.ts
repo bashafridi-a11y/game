@@ -3,11 +3,14 @@ import { idx, inBounds, isPassable, isSailable } from '../engine/map';
 import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
 import { SIM_DT, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
+import { fly, mendAircraft } from './flight';
 
 const ARRIVE_EPS = 0.06;
 const UNIT_RADIUS = 0.28;
 /** Ships keep at least this far apart (hulls are bigger than soldiers). */
 const SHIP_GAP = 0.9;
+/** Aircraft keep at least this far apart. */
+const AIR_GAP = 0.8;
 
 /** Walkability for a player's ground units (their own gates are open to them). */
 export function passableFn(s: GameState, player = -1) {
@@ -175,7 +178,12 @@ function formationMove(s: GameState, units: EntityId[], x: number, y: number, pa
 
 /** Advance units along their paths, then push overlapping units apart. */
 export function movementSystem(s: GameState): void {
+  mendAircraft(s);
   for (const id of s.entities) {
+    if (KINDS[s.c.kind[id]].winged) {
+      fly(s, id);
+      continue;
+    }
     const mv = s.c.mover[id];
     if (!mv) continue;
     const pass = passFor(s, id);
@@ -223,8 +231,13 @@ function separate(s: GameState): void {
   const buckets = new Map<number, EntityId[]>();
   const units: EntityId[] = [];
   const fleet: EntityId[] = [];
+  const air: EntityId[] = [];
   for (const id of s.entities) {
-    if (KINDS[s.c.kind[id]].speed <= 0 || KINDS[s.c.kind[id]].flying || s.c.inside[id] !== undefined) continue;
+    if (KINDS[s.c.kind[id]].speed <= 0 || s.c.inside[id] !== undefined) continue;
+    if (KINDS[s.c.kind[id]].flying) {
+      air.push(id);
+      continue;
+    }
     if (KINDS[s.c.kind[id]].naval) {
       fleet.push(id);
       continue;
@@ -236,26 +249,9 @@ function separate(s: GameState): void {
     b.push(id);
     units.push(id);
   }
-  // Ships keep apart from each other only (land units pass along the shore beside them).
-  for (let i = 0; i < fleet.length; i++)
-    for (let j = i + 1; j < fleet.length; j++) {
-      const a = fleet[i];
-      const b = fleet[j];
-      const pa = s.c.position[a];
-      const pb = s.c.position[b];
-      let dx = pb.x - pa.x;
-      let dy = pb.y - pa.y;
-      let d = Math.hypot(dx, dy);
-      if (d >= SHIP_GAP) continue;
-      if (d < 1e-4) {
-        dx = ((a * 7 + b * 13) % 5) - 2 || 1;
-        dy = ((a * 11 + b * 3) % 5) - 2 || 1;
-        d = Math.hypot(dx, dy);
-      }
-      const push = (SHIP_GAP - d) * 0.3;
-      nudge(s, a, (-dx / d) * push, (-dy / d) * push);
-      nudge(s, b, (dx / d) * push, (dy / d) * push);
-    }
+  // Ships keep apart from each other only (land units pass along the shore beside them), and so do aircraft.
+  spread(s, fleet, SHIP_GAP);
+  spread(s, air, AIR_GAP);
   const minD = UNIT_RADIUS * 2;
   for (const a of units) {
     const pa = s.c.position[a];
@@ -289,6 +285,29 @@ function separate(s: GameState): void {
       }
     }
   }
+}
+
+/** Push every pair in a small group of ships or aircraft at least `gap` apart. */
+function spread(s: GameState, ids: EntityId[], gap: number): void {
+  for (let i = 0; i < ids.length; i++)
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = ids[i];
+      const b = ids[j];
+      const pa = s.c.position[a];
+      const pb = s.c.position[b];
+      let dx = pb.x - pa.x;
+      let dy = pb.y - pa.y;
+      let d = Math.hypot(dx, dy);
+      if (d >= gap) continue;
+      if (d < 1e-4) {
+        dx = ((a * 7 + b * 13) % 5) - 2 || 1;
+        dy = ((a * 11 + b * 3) % 5) - 2 || 1;
+        d = Math.hypot(dx, dy);
+      }
+      const push = (gap - d) * 0.3;
+      nudge(s, a, (-dx / d) * push, (-dy / d) * push);
+      nudge(s, b, (dx / d) * push, (dy / d) * push);
+    }
 }
 
 /** Overlap (tiles) two units put up with before they push: stops a settled crowd from trembling. */
