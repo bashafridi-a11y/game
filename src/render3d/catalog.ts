@@ -209,6 +209,15 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         : era === 4 ? ship('real/ship-frigate', 1.9) : era === 5 ? ship('real/ship-ironclad', 2.0) : ship('proc/cruiser', 2.3);
     case 'transport':
       return era <= 4 ? ship('real/ship-sail', 1.6) : ship('real/ship-transport', 2.2);
+    // The modern fleet (models by navy3d.ts). Lengths in tiles.
+    case 'submarine':
+      return ship(`proc/sub-${steelAge(era)}`, 1.7);
+    case 'destroyer':
+      return ship(`proc/escort-${steelAge(era)}`, 1.9);
+    case 'carrier':
+      return ship(`proc/carrier-${steelAge(Math.max(6, era))}`, 3.4);
+    case 'missileship':
+      return ship(`proc/missileship-${steelAge(Math.max(6, era))}`, 2.6);
     case 'unique':
       if (faction === 'ashen') return folk({ dress: { coat: '#7a3420', legs: '#4a2f1e', shirt: '#a05a34', finish: 'hide', hat: 'band', fur: '#5a3a26', skirt: 'team', bareShins: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.08);
       if (faction === 'tide') return folk({ dress: { coat: '#3d5568', legs: '#2f3d4a', shirt: '#e8e2d0', hat: 'cowl', back: 'satchel', skirt: '#35495a' }, stance: 'throw', right: 'harpoon' });
@@ -233,6 +242,11 @@ function engine(model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true };
 }
 
+/** Which of the three steel navies an era sails. */
+function steelAge(era: number): string {
+  return era <= 5 ? 'industrial' : era === 6 ? 'modern' : 'nuclear';
+}
+
 function ship(model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, float: true };
 }
@@ -251,7 +265,7 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone', 'submarine', 'destroyer', 'carrier', 'missileship'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {

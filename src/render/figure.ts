@@ -640,6 +640,52 @@ function shipSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   return { canvas: c, ax: gx, ay: gy };
 }
 
+/** The modern fleet's special hulls: a low cigar with a tower, a long flat deck, a hull carrying slanted launch tubes. */
+function fleetSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
+  const [c, ctx] = makeCanvas(68, 52);
+  const gx = 33;
+  const gy = 44;
+  const { kind, era, color } = look;
+  const hull = kind === 'submarine' ? (era >= 7 ? '#30363f' : '#454b50') : era >= 7 ? '#6d7680' : '#8a9299';
+  const bob = anim === 'walk' ? frame % 2 : 0;
+  const len = kind === 'carrier' ? 30 : 25;
+  const top = gy - (kind === 'submarine' ? 5 : 7) - bob;
+  ellipse(ctx, gx, gy - 1, len + 2, 4, 'rgba(220,240,255,0.35)');
+  if (kind === 'submarine') {
+    ellipse(ctx, gx, top + 3, len - 2, 4, hull);
+    line(ctx, gx - len + 8, top, gx + len - 10, top, shadeHex(hull, 1.5), 1);
+    rect(ctx, gx - 4, top - 8, 11, 8, shadeHex(hull, 1.15)); // tower
+    rect(ctx, gx - 4, top - 5, 11, 2, color);
+    line(ctx, gx + 3, top - 8, gx + 3, top - 15, '#2a2d30', 2); // periscope
+    rect(ctx, gx + 3, top - 16, 4, 2, '#2a2d30');
+    rect(ctx, gx - len + 1, top - 3, 3, 6, shadeHex(hull, 0.8)); // rudder
+  } else {
+    for (let k = 0; k < 6; k++) rect(ctx, gx - len + k * 2, top + k, (len - k * 2) * 2 + 2, 1, k === 0 ? shadeHex(hull, 1.25) : k > 4 ? shadeHex(hull, 0.7) : hull);
+    if (kind === 'carrier') {
+      rect(ctx, gx - len - 1, top - 2, len * 2 + 4, 3, '#3d4247'); // flight deck
+      for (let x = gx - len + 3; x < gx + len; x += 6) rect(ctx, x, top - 1, 3, 1, '#e8e4d0');
+      rect(ctx, gx + 2, top - 11, 9, 9, shadeHex(hull, 1.15)); // island
+      rect(ctx, gx + 2, top - 6, 9, 2, color);
+      line(ctx, gx + 6, top - 11, gx + 6, top - 17, '#2a2d30', 1);
+      for (const x of [gx - 22, gx - 11, gx + 18]) {
+        rect(ctx, x, top - 4, 7, 2, color);
+        line(ctx, x + 2, top - 6, x + 4, top - 2, shadeHex(color, 1.3), 1);
+      }
+    } else {
+      rect(ctx, gx + 6, top - 9, 9, 9, shadeHex(hull, 1.15)); // bridge
+      rect(ctx, gx + 6, top - 4, 9, 2, color);
+      line(ctx, gx + 10, top - 9, gx + 10, top - 16, '#2a2d30', 1);
+      for (const x of [gx - 20, gx - 12, gx - 4]) {
+        line(ctx, x, top - 1, x + 8, top - 9, '#2e3338', 4); // tubes
+        line(ctx, x + 7, top - 8, x + 8, top - 9, color, 3);
+      }
+    }
+  }
+  if (anim === 'attack' && frame === 1 && kind === 'missileship') ellipse(ctx, gx + 2, top - 13, 4, 3, '#ffd040');
+  outline(c);
+  return { canvas: c, ax: gx, ay: gy };
+}
+
 function siegeSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   const [c, ctx] = makeCanvas(56, 48);
   const gx = 26;
@@ -857,7 +903,8 @@ export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): 
   if (kind === 'fighter' || kind === 'bomber') return planeSprite(look, anim, frame, tick);
   if (kind === 'flaktrack') return flakSprite(look, anim, frame);
   if (kind === 'drone') return droneSprite(look, tick);
-  if (kind === 'fisher' || kind === 'warship' || kind === 'siegeship' || kind === 'transport') return shipSprite(look, anim, frame);
+  if (kind === 'submarine' || kind === 'carrier' || kind === 'missileship') return fleetSprite(look, anim, frame);
+  if (kind === 'fisher' || kind === 'warship' || kind === 'siegeship' || kind === 'transport' || kind === 'destroyer') return shipSprite(look, anim, frame);
   return humanoid(look, anim, frame);
 }
 

@@ -2,6 +2,7 @@ import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import { takes } from '../engine/world';
+import { canHit } from '../systems/combat';
 import type { SelectionController } from './selection';
 import { KINDS } from '../entities/types';
 import { isStronghold } from '../entities/defences';
@@ -44,9 +45,17 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
         return true;
       }
     }
+    // Own carrier: aeroplanes make it their base.
+    if (target !== null && s.c.owner[target] === player && KINDS[s.c.kind[target]]?.deck) {
+      const planes = own.filter((id) => KINDS[s.c.kind[id]].winged);
+      if (planes.length) {
+        cmds.push({ type: 'base', player, ids: planes, target });
+        return true;
+      }
+    }
     // Enemy under the cursor: attack it.
     if (target !== null && s.c.owner[target] !== player) {
-      const fighters = own.filter((id) => s.c.combat[id] && s.c.position[id]);
+      const fighters = own.filter((id) => s.c.combat[id] && s.c.position[id] && !(KINDS[s.c.kind[id]].seaOnly && !canHit(s, id, target)));
       if (fighters.length) {
         cmds.push({ type: 'attack', player, ids: fighters, target });
         return true;

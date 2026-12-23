@@ -39,6 +39,11 @@ function caught(s: GameState, m: Missile, def: KindDef, id: EntityId): boolean {
   return Math.hypot(s.c.position[id].x - m.x, s.c.position[id].y - m.y) <= m.blast;
 }
 
+/** Names one missile, for whoever draws it or plays its sounds. */
+export function missileKey(m: Missile): string {
+  return `${m.from}:${m.start}:${m.target}:${m.impact}`;
+}
+
 export function missileSystem(s: GameState): void {
   if (!s.missiles.length) return;
   const due: Missile[] = [];
