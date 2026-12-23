@@ -12,6 +12,8 @@ import {
   Mesh,
   MeshStandardMaterial,
   type Object3D,
+  BackSide,
+  ShaderMaterial,
   RGFormat,
   SphereGeometry,
   TorusGeometry,
@@ -52,14 +54,15 @@ const FINISHES = {
   canvasDark: { color: '#6a6644', rough: 0.9, metal: 0, kind: CLOTH },
   silver: { color: '#b4b2a6', rough: 0.6, metal: 0.15, kind: CLOTH },
   greyLight: { color: '#a3abb0', rough: 0.5, metal: 0.2, kind: PANEL },
-  grey: { color: '#808a92', rough: 0.5, metal: 0.25, kind: CAMO },
+  grey: { color: '#929ca3', rough: 0.5, metal: 0.25, kind: CAMO },
   greyDark: { color: '#4d565d', rough: 0.55, metal: 0.3, kind: PANEL },
-  olive: { color: '#626a42', rough: 0.68, metal: 0.15, kind: CAMO },
-  oliveDark: { color: '#3f462f', rough: 0.68, metal: 0.2, kind: PANEL },
+  // Field paint: warm khaki, chosen to stand clear of grass, forest, sand and snow alike.
+  olive: { color: '#878062', rough: 0.62, metal: 0.1, kind: CAMO },
+  oliveDark: { color: '#48453a', rough: 0.62, metal: 0.15, kind: PANEL },
   sand: { color: '#a08c62', rough: 0.95, metal: 0, kind: CLOTH },
   night: { color: '#2e343c', rough: 0.45, metal: 0.35, kind: PANEL },
   nightDark: { color: '#1b1f25', rough: 0.5, metal: 0.35, kind: PANEL },
-  ceramic: { color: '#a7ada9', rough: 0.5, metal: 0.12, kind: DIGI },
+  ceramic: { color: '#b9bdb8', rough: 0.5, metal: 0.12, kind: DIGI },
   concrete: { color: '#a9a598', rough: 0.95, metal: 0, kind: CLOTH },
   steel: { color: '#8b8f92', rough: 0.34, metal: 0.8, kind: BARE },
   gunmetal: { color: '#3b3f43', rough: 0.4, metal: 0.7, kind: BARE },
@@ -139,7 +142,7 @@ const FRAG_COLOR = `{
   float nearBy = filled(vAt + n * uCell * 1.5).r;
   float around = filled(vAt + n * uCell * 3.6).g;
   float floorOcc = clamp(0.5 - (vAt.y + n.y * 0.5) * 0.9, 0.0, 0.5) * uGround;
-  gOpen = clamp(1.0 - nearBy * 1.15 - max(0.0, around - 0.04) * 1.5 - floorOcc * 0.8, 0.22, 1.0);
+  gOpen = clamp(1.0 - nearBy * 1.15 - max(0.0, around - 0.04) * 1.5 - floorOcc * 0.8, 0.4, 1.0);
   // Outer edges stand in less than half-full space: that is where paint wears through.
   float ridge = smoothstep(0.34, 0.16, filled(vAt).r) * step(0.001, uCell);
   float chip = cn(vAt * 9.0) * 0.6 + cn(vAt * 23.0) * 0.4;
@@ -147,7 +150,7 @@ const FRAG_COLOR = `{
     if (kind == ${CAMO}) {
       // Soft-edged disruptive paint on everything that does not face the ground.
       float blot = cn(vAt * vec3(0.75, 0.55, 0.6) + 11.0) * 0.8 + cn(vAt * 2.1) * 0.2;
-      col = mix(col, col * vec3(0.5, 0.53, 0.55), smoothstep(0.5, 0.56, blot) * smoothstep(-0.5, 0.0, n.y));
+      col = mix(col, col * vec3(0.66, 0.6, 0.52), smoothstep(0.52, 0.56, blot) * smoothstep(-0.5, 0.0, n.y));
     }
     if (kind == ${DIGI}) {
       // Blocky two-tone pattern of the last era.
@@ -177,10 +180,11 @@ const FRAG_COLOR = `{
     float streak = smoothstep(0.55, 0.85, cn(vec3(vAt.x * 6.0, vAt.y * 0.9, vAt.z * 6.0))) * (1.0 - a.y);
     col *= (0.9 + 0.2 * mottle) * (1.0 - 0.22 * streak);
     float worn = ridge * smoothstep(0.42, 0.62, chip);
-    float scuff = smoothstep(0.7, 0.76, chip) * smoothstep(0.45, 0.65, mottle) * 0.45;
+    float scuff = smoothstep(0.76, 0.8, chip) * smoothstep(0.5, 0.7, mottle) * 0.3;
     worn = max(worn, scuff);
-    col = mix(col, vec3(0.3, 0.29, 0.27), worn * 0.62);
-    col *= 1.0 + ridge * 0.22 * (1.0 - worn);
+    col = mix(col, vec3(0.3, 0.29, 0.27), worn * 0.4);
+    // A painted highlight along every outer edge keeps the shape readable from far away.
+    col = mix(col, col * 1.5 + 0.05, ridge * (1.0 - worn) * 0.75);
     gRise -= worn * 0.004;
     gRough = clamp(gRough + (mottle - 0.5) * 0.22 + streak * 0.1, 0.1, 1.0);
     gMetal = mix(gMetal, 0.7, worn * 0.5);
@@ -202,10 +206,12 @@ const FRAG_COLOR = `{
     gRough = clamp(gRough + (rub - 0.5) * 0.3, 0.12, 1.0);
     col *= 1.0 + ridge * 0.35;
   }
+  // Strong light from above: tops catch it, flanks and undersides fall away.
+  if (vSurf.w <= 0.0) col *= mix(0.62, 1.16, smoothstep(-0.5, 0.95, n.y));
   // Dirt settles where nothing rubs it off, and dust is thrown up from below.
   if (vSurf.w <= 0.0) {
     float grime = smoothstep(0.85, 0.3, gOpen) * (0.55 + 0.45 * chip);
-    col = mix(col, vec3(0.075, 0.062, 0.045), grime * 0.5);
+    col = mix(col, vec3(0.075, 0.062, 0.045), grime * 0.32);
     gRough = mix(gRough, 0.95, grime * 0.6);
     gMetal *= 1.0 - grime * 0.7;
   }
@@ -236,7 +242,7 @@ export function craftPaint(owner = '#b0402f', shade: Shade | null = null): MeshS
   if (m) return m;
   m = new MeshStandardMaterial({ name: 'craft', side: DoubleSide });
   const uniforms = {
-    uOwner: { value: new Color(owner).multiplyScalar(0.72) },
+    uOwner: { value: new Color(owner).multiplyScalar(0.95) },
     tShade: { value: shade?.tex ?? (EMPTY ??= emptyVolume()) },
     uShadeMin: { value: shade?.min ?? new Vector3() },
     uShadeSize: { value: shade?.size ?? new Vector3(1, 1, 1) },
@@ -269,6 +275,29 @@ function emptyVolume(): Data3DTexture {
   t.minFilter = t.magFilter = LinearFilter;
   t.needsUpdate = true;
   return t;
+}
+
+/**
+ * A fine dark line round every machine: the same shape turned inside out and pushed outward by about a
+ * pixel on screen, so the line is as thin from close up as from far away.
+ */
+const ink = new ShaderMaterial({
+  name: 'ink',
+  side: BackSide,
+  vertexShader: `
+    void main() {
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      if (aInk < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      vec2 out2 = (normalMatrix * normal).xy;
+      float d = max(length(out2), 1e-4);
+      gl_Position.xy += out2 / d * min(d * 3.0, 1.0) * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * uWidth * gl_Position.w;
+    }`.replace('void main', 'uniform float uWidth;\n    attribute float aInk;\n    void main'),
+  fragmentShader: 'void main() { gl_FragColor = vec4(0.012, 0.01, 0.008, 1.0); }',
+  uniforms: { uWidth: { value: 0.012 } },
+});
+/** Set the outline's width in tiles; the renderer keeps it at the same number of pixels at every zoom. */
+export function inkWidth(tiles: number): void {
+  ink.uniforms.uWidth.value = tiles;
 }
 
 /** Paint every craft part under `root` in an owner's colour, keeping each part's own shading. */
@@ -359,8 +388,10 @@ export class Craft {
   private subs: Group[] = [];
   private frame = new Matrix4();
 
-  /** `dust` is how high road dust climbs up a ground vehicle, in metres; `afloat` hulls get no shade from the ground at y = 0. */
-  constructor(private dust = 0, private o: { afloat?: boolean } = {}) {}
+  /** `dust` is how high road dust climbs up a ground vehicle, in metres; `afloat` hulls get no shade from the ground at y = 0; `stout` widens the whole craft. */
+  constructor(private dust = 0, private o: { afloat?: boolean; stout?: number } = {}) {
+    if (o.stout) this.frame.makeScale(o.stout, 1, 1);
+  }
 
   /** Add a finished shape, set at `at` inside the current frame. Wood grain follows its longest side. */
   add(p: Paint, geo: BufferGeometry, x = 0, y = 0, z = 0, turn?: Matrix4): void {
@@ -382,6 +413,8 @@ export class Craft {
     const m = new Matrix4().makeTranslation(x, y, z);
     if (turn) m.multiply(turn);
     g.applyMatrix4(m.premultiply(this.frame));
+    // Fine detail (wires, ribs, louvres) and doped canvas get no outline: it would only clutter them.
+    const inked = f.kind !== CLOTH && Math.min(...span) > 0.1 && Math.max(...span) > 0.3 ? 1 : 0;
     const col = new Color(f.color);
     const tone = new Float32Array(count * 3);
     const surf = new Float32Array(count * 4);
@@ -399,6 +432,7 @@ export class Craft {
     out.setAttribute('normal', g.attributes.normal);
     out.setAttribute('aTone', new BufferAttribute(tone, 3));
     out.setAttribute('aSurf', new BufferAttribute(surf, 4));
+    out.setAttribute('aInk', new BufferAttribute(new Float32Array(count).fill(inked), 1));
     out.setAttribute('aGrain', new BufferAttribute(grain, 2));
     this.parts.push(out);
   }
@@ -567,6 +601,7 @@ export class Craft {
   }
   build(owner?: string): Group {
     const g = new Group();
+    if (this.o.stout) g.userData.stout = this.o.stout;
     if (this.parts.length) {
       const geo = mergeGeometries(this.parts, false)!;
       const shade = shadeOf(geo, !this.o.afloat);
@@ -574,7 +609,9 @@ export class Craft {
       const m = new Mesh(geo, craftPaint(owner, shade));
       m.castShadow = true;
       m.receiveShadow = true;
-      g.add(m);
+      const line = new Mesh(geo, ink);
+      line.name = 'ink';
+      g.add(m, line);
     }
     for (const s of this.subs) g.add(s);
     if (owner) repaint(g, owner);
