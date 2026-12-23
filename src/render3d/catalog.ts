@@ -172,29 +172,29 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
         return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : engine('proc/scoutcar', 1.15);
+      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : engine('proc/scoutcar', 1.25);
     case 'siege':
       return pick<UnitSpec>([
         engine('proc/catapult', 1.2),
         engine('proc/catapult', 1.2),
         engine('proc/catapult', 1.2),
         engine('proc/trebuchet', 1.35),
-        engine('proc/fieldcannon', 1.15),
-        engine('proc/howitzer', 1.55),
-        engine('proc/rockettruck', 1.45),
-        engine('proc/railcrawler', 1.45),
+        engine('proc/fieldcannon', 1.35),
+        engine('proc/howitzer', 1.9),
+        engine('proc/rockettruck', 1.65),
+        engine('proc/railcrawler', 1.65),
       ], era);
     case 'tank':
-      return engine(era <= 5 ? 'proc/mediumtank' : era === 6 ? 'proc/battletank' : 'proc/coiltank', era <= 5 ? 1.5 : 1.75);
+      return engine(era <= 5 ? 'proc/mediumtank' : era === 6 ? 'proc/battletank' : 'proc/coiltank', era <= 5 ? 1.7 : 1.9);
     // Every aircraft (air3d.ts), flak carrier, gun and siege engine (arms3d.ts) is a procedural model.
     case 'aircraft':
-      return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.35 : 1.6);
+      return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.55 : 1.85);
     case 'fighter':
-      return era <= 5 ? flyer(kind, 'proc/biplane', 1.25) : era === 6 ? flyer(kind, 'proc/interceptor', 1.55) : flyer(kind, 'proc/arrowhead', 1.5);
+      return era <= 5 ? flyer(kind, 'proc/biplane', 1.5) : era === 6 ? flyer(kind, 'proc/interceptor', 1.8) : flyer(kind, 'proc/arrowhead', 1.75);
     case 'bomber':
       return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
     case 'flaktrack':
-      return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', era <= 5 ? 1.35 : 1.4);
+      return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', 1.6);
     case 'drone':
       return flyer(kind, era >= 7 ? 'proc/drone-disc' : 'proc/drone', 0.92);
     // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and

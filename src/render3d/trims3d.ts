@@ -207,7 +207,13 @@ export function fitTrim(root: Object3D, model: string, gear: number, rank: numbe
   const barrel = root.getObjectByName('recoil') ?? root.getObjectByName('recoil-short');
   const top = turret && makeTrim(model, 'turret', gear, rank, owner);
   const rings = barrel && makeTrim(model, 'recoil', gear, rank, owner);
-  if (hull) root.add(hull);
+  if (hull) {
+    // The machine itself may have been widened (`stout`).
+    root.traverse((o) => {
+      if (o.userData.stout) hull.scale.x = o.userData.stout as number;
+    });
+    root.add(hull);
+  }
   if (top) {
     // Turret plates are given in hull coordinates.
     top.position.copy(turret.position).negate();

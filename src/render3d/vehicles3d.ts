@@ -31,7 +31,7 @@ function cable(c: Craft, x: number, y: number, z0: number, z1: number): void {
 
 /** Industrial Era: a riveted medium tank with a rounded cast turret. */
 function mediumTank(): Group {
-  const c = new Craft(1.1);
+  const c = new Craft(1.1, { stout: 1.2 });
   trackedHull(c, 'olive', 5.9, 1.7, { wheels: 5, radius: 0.37, skirt: 0 });
   // Upper hull over the tracks, sloped glacis with driver's flap, bow gun and spare links.
   c.slab('olive', [[2.6, 1.05], [1.62, 1.68], [-2.2, 1.7], [-2.85, 1.12]], 2.3, 0, { y: 1.5, by: 0.16 });
@@ -59,11 +59,11 @@ function mediumTank(): Group {
   cable(c, -1.2, 1.12, -0.6, 1.3);
   jerrycan(c, -0.98, 1.05, 1.75, Math.PI / 2);
   // Turret: cast shell with a bustle, cupola, vision slits, aerial and canvas roll.
-  turretAt(c, 0.25, (t) => {
+  turretAt(c, 1.68, 0.25, (t) => {
     t.within(0, 1.68, 0.25, {}, () => {
       t.turn('gunmetal', 0, 0, 0, [[0, 0.92], [0.06, 0.92], [0.06, 0]], 'y', 30);
       t.body('olive', [[0.98, 0.42, 0.2, 0.36, 3], [0.8, 0.66, 0.3, 0.36, 3], [0.3, 0.86, 0.36, 0.38, 3.2], [-0.45, 0.88, 0.37, 0.39, 3.2], [-1.0, 0.7, 0.32, 0.42, 3.4], [-1.45, 0.6, 0.24, 0.46, 3.6]], 26);
-      t.body('owner', [[0.3, 0.872, 0.09, 0.4, 3.2], [-0.45, 0.892, 0.09, 0.41, 3.2], [-1.0, 0.712, 0.09, 0.44, 3.4], [-1.46, 0.612, 0.08, 0.47, 3.6]], 26);
+      t.body('owner', [[0.3, 0.875, 0.14, 0.4, 3.2], [-0.45, 0.895, 0.14, 0.41, 3.2], [-1.0, 0.715, 0.14, 0.44, 3.4], [-1.46, 0.615, 0.12, 0.47, 3.6]], 26);
       t.turn('olive', -0.34, 0.7, -0.35, [[0, 0.34], [0.22, 0.32], [0.24, 0]], 'y', 20);
       for (let i = 0; i < 6; i++) t.box('dark', -0.34 + Math.cos(i * 1.047) * 0.325, 0.83, -0.35 + Math.sin(i * 1.047) * 0.325, 0.14, 0.05, 0.14, 0, -i * 1.047);
       hatch(t, 'oliveDark', -0.34, 0.92, -0.35, 0.24);
@@ -92,7 +92,7 @@ function mediumTank(): Group {
 
 /** Modern Era: a low battle tank with a wedge turret and a long smoothbore gun. */
 function battleTank(): Group {
-  const c = new Craft(1.0);
+  const c = new Craft(1.0, { stout: 1.2 });
   trackedHull(c, 'olive', 7.2, 2.1, { wheels: 7, radius: 0.33, skirt: 0.5 });
   c.slab('olive', [[3.5, 1.02], [2.0, 1.52], [-3.1, 1.58], [-3.5, 1.35], [-3.5, 1.02]], 2.9, 0, { y: 1.3, by: 0.1 });
   // Driver, headlights in guards, reactive blocks on the glacis, deck and louvred stern.
@@ -112,7 +112,7 @@ function battleTank(): Group {
   }
   cable(c, 1.3, 1.56, -1.4, 1.2);
   cable(c, -1.3, 1.56, -1.4, 1.2);
-  turretAt(c, 0.1, (t) => {
+  turretAt(c, 1.56, 0.1, (t) => {
     t.within(0, 1.56, 0.1, {}, () => {
       t.turn('gunmetal', 0, 0, 0, [[0, 1.1], [0.08, 1.1], [0.08, 0]], 'y', 34);
       // Core box, wedge cheeks either side of the gun, long bustle.
@@ -156,7 +156,7 @@ function battleTank(): Group {
 
 /** Nuclear Era: a faceted heavy tank with an unmanned turret and two coil guns. */
 function coilTank(): Group {
-  const c = new Craft(0.9);
+  const c = new Craft(0.9, { stout: 1.2 });
   trackedHull(c, 'ceramic', 7.0, 2.1, { wheels: 7, radius: 0.32, skirt: 0.62 });
   c.slab('ceramic', [[3.55, 1.0], [1.9, 1.72], [-0.6, 1.62], [-2.9, 1.74], [-3.5, 1.4], [-3.5, 1.0]], 2.95, 0, { y: 1.25, by: 0.26 });
   c.box('glass', 0, 1.6, 2.24, 1.3, 0.1, 0.06, -0.41);
@@ -171,7 +171,7 @@ function coilTank(): Group {
     for (let i = 0; i < 4; i++) c.box('greyDark', s * 1.635, 0.72, 2.1 - i * 0.95, 0.03, 0.3, 0.5);
     c.rod('steel', [s * 0.7, 0.8, 3.4], [s * 0.7, 0.68, 3.55], 0.05);
   }
-  turretAt(c, 0.2, (t) => {
+  turretAt(c, 1.62, 0.2, (t) => {
     t.within(0, 1.62, 0.2, {}, () => {
       t.turn('gunmetal', 0, 0, 0, [[0, 1.05], [0.1, 1.05], [0.12, 0.95], [0.16, 0]], 'y', 34);
       t.slab('ceramic', [[1.5, 0.28], [0.7, 0.72], [-0.7, 0.82], [-1.75, 0.66], [-1.6, 0.18], [0.9, 0.12]], 1.15);
@@ -209,7 +209,7 @@ function coilTank(): Group {
 
 /** Modern Era: a four-wheeled armoured scout car with a ring-mounted machine gun. */
 function scoutCar(): Group {
-  const c = new Craft(1.1);
+  const c = new Craft(1.1, { stout: 1.2 });
   for (const s of [1, -1]) {
     for (const z of [1.5, -1.45]) {
       c.wheel(s * 1.0, 0.58, z, 0.58, 0.44, s, 'olive');
@@ -241,13 +241,13 @@ function scoutCar(): Group {
   c.box('oliveDark', 0, 1.68, 0.91, 0.07, 0.62, 0.05, -0.73);
   for (let i = 0; i < 6; i++) c.box('dark', 0, 0.84 + i * 0.055, 2.36, 0.8, 0.028, 0.03);
   c.box('oliveDark', 0, 0.7, 2.44, 1.9, 0.16, 0.12);
-  for (let i = 0; i < 5; i++) c.box('dark', 0, 1.345 - i * 0.028, 1.45 + i * 0.13, 0.6, 0.02, 0.06, -0.2);
+  for (let i = 0; i < 5; i++) c.box('dark', 0, 1.362 - i * 0.029, 1.45 + i * 0.13, 0.6, 0.02, 0.06, -0.2);
   c.turn('gunmetal', 0, 0.72, 2.52, [[-0.16, 0.08], [0.16, 0.08]], 'x', 12);
   // Roof rack aft, spare wheel on the stern, stowed rolls.
   c.within(0, 1.12, -2.44, { yaw: Math.PI / 2 }, () => c.wheel(0, 0, 0, 0.46, 0.26, 1, 'olive'));
   c.rod('canvasDark', [-0.55, 1.6, -1.62], [0.55, 1.6, -1.62], 0.13, 0.13, 12);
   c.box('oliveDark', -0.4, 1.52, -2.0, 0.6, 0.2, 0.36);
-  turretAt(c, -0.3, (t) => {
+  turretAt(c, 1.95, -0.3, (t) => {
     t.within(0, 1.95, -0.3, {}, () => {
       t.turn('oliveDark', 0, 0, 0, [[0, 0.52], [0.1, 0.52], [0.1, 0.42], [0.02, 0.42], [0.02, 0]], 'y', 24);
       for (const s of [1, -1]) t.box('olive', s * 0.36, 0.34, 0.32, 0.42, 0.5, 0.05, 0.15, s * 0.5);
