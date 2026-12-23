@@ -102,18 +102,37 @@ export function dressTower(k: Kit, style: number, level: number): number {
     }
     k.box(base, sx * 0.82, 0, sz * 0.82, 0.24, lift + 0.36, 0.24);
     k.box(STONE_DARK, sx * 0.82, lift + 0.36, sz * 0.82, 0.3, 0.06, 0.3);
-    if (style === 2) k.ball('gold', sx * 0.82, lift + 0.47, sz * 0.82, 0.07);
+    if (style === 2) {
+      // A searchlight in its yoke, looking out over the corner.
+      k.cyl('iron', sx * 0.82, lift + 0.42, sz * 0.82, 0.05, 0.06, 0.05, 12);
+      const out = Math.atan2(-sz, sx);
+      k.tube('iron', sx * 0.79, lift + 0.55, sz * 0.79, 0.15, 0.075, 0.09, 0.12, out);
+      k.tube('pane', sx * 0.79 + Math.cos(out) * 0.146, lift + 0.568, sz * 0.79 - Math.sin(out) * 0.146, 0.008, 0.08, 0.08, 0.12, out);
+    }
     else {
       // Braziers.
       k.cyl('iron', sx * 0.82, lift + 0.42, sz * 0.82, 0.1, 0.05, 0.1, 10);
       k.ball('fire', sx * 0.82, lift + 0.53, sz * 0.82, 0.065);
     }
   }
-  if (level >= 3) k.box('gold', 0, lift - 0.05, 0, 1.73, 0.035, 1.73);
-  banner(k, 0.87, lift + (level === 3 ? 0.42 : 0.3), 0.28, 'x', 0.22, 0.42);
-  banner(k, 0.28, lift + (level === 3 ? 0.42 : 0.3), 0.87, 'z', 0.22, 0.42);
-  for (const [x, z] of [[0.87, 0.28], [0.28, 0.87]]) {
-    for (const s of [-1, 1]) k.cyl(WOOD_DARK, x + (z > x ? s * 0.15 : 0), 0, z + (x > z ? s * 0.15 : 0), 0.018, 0.02, lift + (level === 3 ? 0.45 : 0.33), 6);
+  if (level >= 3) k.box(style === 2 ? 'iron' : 'gold', 0, lift - 0.05, 0, 1.73, 0.035, 1.73);
+  if (style === 2) {
+    // Painted signs on the plinth, a hand rail along the two near sides.
+    for (const [x, z, w, d] of [[0.925, 0.3, 0.012, 0.36], [0.3, 0.925, 0.36, 0.012]]) {
+      k.box('cloth', x, 0.02, z, w, lift * 0.42, d);
+    }
+    if (level >= 3) for (const q of [0.14, 0.27]) {
+      k.tube('iron', 0.83, lift + q, -0.7, 1.4, 0.009, 0.009, 0, -Math.PI / 2);
+      k.tube('iron', -0.7, lift + q, 0.83, 1.4, 0.009, 0.009, 0);
+    }
+  } else {
+    // Banners on their frames stand clear of the plinth, so nothing hides them.
+    const top = lift + (level === 3 ? 0.42 : 0.3);
+    banner(k, 0.965, top, 0.28, 'x', 0.22, 0.42);
+    banner(k, 0.28, top, 0.965, 'z', 0.22, 0.42);
+    for (const [x, z] of [[0.965, 0.28], [0.28, 0.965]]) {
+      for (const s of [-1, 1]) k.cyl(WOOD_DARK, x + (z > x ? s * 0.15 : 0), 0, z + (x > z ? s * 0.15 : 0), 0.018, 0.02, top + 0.03, 6);
+    }
   }
   k.lift = lift;
   return lift;
