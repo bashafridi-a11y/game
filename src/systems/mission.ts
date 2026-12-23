@@ -2,13 +2,14 @@ import { CHAPTERS, SPEAKERS, chapterById, CAMPAIGN } from '../entities/campaign'
 import { TOWER_KINDS } from '../entities/defences';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { factionOf } from '../entities/factions';
-import { KINDS, unlocked, type EntityKind } from '../entities/types';
+import { KINDS, type EntityKind } from '../entities/types';
 import { LINES } from '../entities/upgrades';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState } from '../engine/state';
 import { maxHpFor } from '../engine/stats';
 import { findSpot } from './ai';
 import { applyCommand } from './commands';
+import { available } from './unlocks';
 import { passableFn } from './movement';
 import { canPlace, nearestResource } from '../engine/world';
 import { ResourceKind } from '../engine/map';
@@ -152,7 +153,7 @@ function armsYards(s: GameState, p: number): void {
   if (!own(s, p, 'barracks').length) return;
   const h = home(s, p);
   for (const k of ['stable', 'workshop'] as EntityKind[])
-    if (unlocked(k, s.players[p].era) && !own(s, p, k).length) place(s, k, p, h.x, h.y, 3, 14);
+    if (available(s, p, k) && !own(s, p, k).length) place(s, k, p, h.x, h.y, 3, 14);
 }
 
 const hearth = (s: GameState) => (own(s, P, 'capital').length === 0 ? GOAL.failed : undefined);
@@ -644,7 +645,7 @@ const SCRIPTS: Record<string, Script> = {
     },
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'wren', 'Oren held this ford with a wall. I’m taking it back with guns. Get me Bombards, four of them.'));
-      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Bombards are trained at the Barracks. They hit buildings hard, but keep soldiers in front of them.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Bombards are trained at the Cannon Foundry. They hit buildings hard, but keep soldiers in front of them.'));
       once(s, m, 'saffira', secs(s) >= 50, () => line(s, 'saffira', 'An Ashby? Again? Your family is a recurring inconvenience.'));
       once(s, m, 'bastions', isDone(m, 'guns') || s.tick >= 6 * MIN, () => {
         line(s, 'wren', 'Four bastions guard the crossing. Knock them down and the citadel is naked.');

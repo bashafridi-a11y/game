@@ -1,7 +1,9 @@
 import { CAMPAIGN, CHAPTERS, chapterById, type ChapterDef } from '../entities/campaign';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
+import { chapterIndex, unlocksOf } from '../entities/campaignTech';
 import { ERAS } from '../entities/eras';
-import { factionOf } from '../entities/factions';
+import { displayName, factionOf } from '../entities/factions';
+import { KINDS } from '../entities/types';
 import { mapTypeOf } from '../entities/maptypes';
 import type { GameState } from '../engine/state';
 import { GOAL, timeLeft } from '../systems/mission';
@@ -195,7 +197,20 @@ function fillBriefing(el: HTMLElement, c: ChapterDef): void {
   goals.append(h('div', 'camp-b-h', 'Objectives'));
   for (const g of c.goals) if (!g.hidden) goals.append(h('div', g.secondary ? 'camp-goal secondary' : 'camp-goal', `${g.secondary ? '◇' : '◆'} ${g.text}${g.secondary ? ' (optional)' : ''}`));
   goals.append(h('div', 'camp-goal more', '… and more, as the story unfolds.'));
-  el.append(sides, land, story, by, goals);
+  el.append(sides, land, story, by, goals, unlockList(c, 'New in this chapter'));
+}
+
+/** What a chapter adds to the player's technology, as a row of name tags. */
+function unlockList(c: ChapterDef, title: string): HTMLElement {
+  const faction = c.people ?? CAMPAIGN.faction;
+  const news = unlocksOf(chapterIndex(c.id));
+  const box = h('div', 'camp-unlocks');
+  const tags = h('div', 'camp-tags');
+  if (news.era !== null) tags.append(h('span', 'camp-tag era', news.era > c.era ? `The way to the ${ERAS[news.era].name}` : ERAS[news.era].name));
+  for (const k of news.kinds) if (k !== 'capital' && k !== 'worker') tags.append(h('span', KINDS[k].isBuilding ? 'camp-tag building' : 'camp-tag', displayName(k, Math.max(c.era, KINDS[k].minEra ?? 0), faction)));
+  if (news.research !== null) tags.append(h('span', 'camp-tag research', `${ERAS[news.research].name} research`));
+  box.append(h('div', 'camp-b-h', title), tags);
+  return box;
 }
 
 function clock(ticks: number): string {
@@ -272,6 +287,7 @@ export function showDebrief(s: GameState): void {
     h('div', 'debrief-title', won ? 'Chapter complete' : 'The chronicle falters'),
     h('p', 'debrief-text', won ? ch.debrief : ch.defeat),
   );
+  if (won && next) win.append(unlockList(next, `Unlocked for ${next.number}`));
   if (last) win.append(h('p', 'debrief-text epilogue', CAMPAIGN.epilogue));
   win.append(h('div', 'camp-b-by', `${CAMPAIGN.narrator}`));
   const btns = h('div', 'debrief-btns');
