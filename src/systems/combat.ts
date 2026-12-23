@@ -4,7 +4,7 @@ import { idx, isPassable, isSailable, levelAt } from '../engine/map';
 import { hiddenFrom, underwater } from '../engine/depth';
 import { distToEntity, distToRect, canReach, moveKey, within } from '../engine/world';
 import { nearestFreeTiles } from '../engine/pathfinding';
-import { COUNTERS, KINDS, STRIKE, flightAlt, kindDef, type EntityKind } from '../entities/types';
+import { COUNTERS, KINDS, STRIKE, kindDef, type EntityKind } from '../entities/types';
 import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type AbilityId } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, keepHealthRatio, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { displayName, factionOf } from '../entities/factions';
@@ -12,6 +12,7 @@ import { orderPath, passFor } from './movement';
 import { ahead } from './flight';
 import { throughCover } from './digin';
 import { launch, salvo } from './missiles';
+import { doomed, gesture, loose } from './shots';
 import { moraleOnDeath, shake } from './morale';
 import { GUARD_LEASH, GUARD_RADIUS, follow, fromWard, keepPost } from './guard';
 import { MORALE } from '../entities/upgrades';
@@ -100,11 +101,21 @@ export function inStrikingDistance(s: GameState, a: EntityId, b: EntityId, reach
  */
 export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
   const da = defOf(s, a);
-  const db = defOf(s, b);
   let dmg = powerAgainst(s, damageFor(s, a), s.c.kind[a], s.c.owner[a], b, dugGun(s, a));
   if (da.isBuilding && da.garrison) dmg *= garrisonBoost(s, a);
-  if (!da.flying && !db.flying && heightOf(s, a) > heightOf(s, b)) dmg *= HIGH_GROUND;
-  return dmg;
+  return dmg * highGround(s, a, b);
+}
+
+/** Strength of a shot as it leaves: rank, upgrades and the garrison's help, before counters and armour. */
+function loosePower(s: GameState, id: EntityId): number {
+  const d = defOf(s, id);
+  return damageFor(s, id) * (d.isBuilding && d.garrison ? garrisonBoost(s, id) : 1);
+}
+
+/** The bonus for shooting down from higher ground. */
+function highGround(s: GameState, a: EntityId, b: EntityId): number {
+  const flying = KINDS[s.c.kind[a]].flying || KINDS[s.c.kind[b]].flying;
+  return !flying && heightOf(s, a) > heightOf(s, b) ? HIGH_GROUND : 1;
 }
 
 /** What a blow of strength `power` from a kind of unit (`gun`: a dug-in machine gun) does to `b`: counters, bonuses, cover and armour. */
@@ -199,6 +210,8 @@ export function besides(s: GameState, attacker: EntityId, target: EntityId, radi
 
 /** Share of a tower's damage dealt to enemies beside the one it hit. */
 export const SPLASH = 0.6;
+/** Blast radius of the Bombard move, in tiles. */
+const BOMBARD_BLAST = 1.2;
 
 /**
  * A tower, castle or many-barrelled engine fires: its shots go to different enemies in reach (spare
@@ -222,24 +235,24 @@ function volley(s: GameState, id: EntityId, target: EntityId): void {
       .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
     for (const [o] of others.slice(0, shots - 1)) targets.push(o);
   }
-  const cb = s.c.combat[id];
-  const marks = targets.slice(1).flatMap((o) => [s.c.position[o].x, s.c.position[o].y]);
-  // The garrison's spare shots land in a tight ring round the main target.
-  for (let k = targets.length; crew && k < shots; k++) marks.push(cb.shotX + 0.3 * Math.cos(k * 2.4), cb.shotY + 0.3 * Math.sin(k * 2.4));
-  if (marks.length) cb.extra = marks;
-  else delete cb.extra;
+  const power = loosePower(s, id) * share;
   for (let k = 0; k < shots; k++) {
     const t = targets[k % targets.length];
-    if (!alive(s, t)) continue;
-    const near = blast ? besides(s, id, t, blast) : [];
-    damage(s, id, t, hitDamage(s, id, t) * share);
-    for (const o of near) if (alive(s, o)) damage(s, id, o, hitDamage(s, id, o) * SPLASH);
+    if (!alive(s, t)) continue; // light strikes at once
+    // Spare shots land in a tight ring round their target.
+    const ring = k < targets.length ? 0 : 0.3;
+    loose(s, id, t, power * highGround(s, id, t), { blast, ox: ring * Math.cos(k * 2.4), oy: ring * Math.sin(k * 2.4) });
   }
 }
 
 /** Blast radius of a unit that drops bombs (0 = none). */
 function blastOf(s: GameState, id: EntityId): number {
   return defOf(s, id).splash?.[0] ?? 0;
+}
+
+/** Does it send something through the air, rather than strike by hand? */
+function shoots(s: GameState, id: EntityId): boolean {
+  return rangeFor(s, id) >= 2 || !!defOf(s, id).winged || dugGun(s, id);
 }
 
 /** One attack from `id` on `target`, including offensive battle moves. */
@@ -256,24 +269,30 @@ function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
   }
   if (kd.salvo) return salvo(s, id, target);
   if (kd.isBuilding) return kd.missile ? launch(s, id, target) : volley(s, id, target);
-  let dmg = hitDamage(s, id, target);
+  let charge = 1;
   if (moveReady(s, id, 'charge')) {
     useMove(s, id, 'charge');
-    dmg *= 2;
+    charge = 2;
   }
-  // Bombs catch whoever stands round the target.
-  const near = blastOf(s, id) ? besides(s, id, target, blastOf(s, id)) : [];
-  const extra = moveReady(s, id, 'volley') ? besides(s, id, target, 1.5).slice(0, 2) : moveReady(s, id, 'bombard') ? besides(s, id, target, 1.2) : [];
+  const blast = blastOf(s, id);
+  const extra = moveReady(s, id, 'volley') ? besides(s, id, target, 1.5).slice(0, 2) : moveReady(s, id, 'bombard') ? besides(s, id, target, BOMBARD_BLAST) : [];
   if (extra.length) useMove(s, id, abilityOf(s, id)!);
-  const splash = abilityOf(s, id) === 'bombard' ? 0.6 : 1;
+  const bombard = extra.length > 0 && abilityOf(s, id) === 'bombard';
   if (KINDS[s.c.kind[id]].missile) {
     launch(s, id, target);
-    for (const o of extra) launch(s, id, o, splash);
+    for (const o of extra) launch(s, id, o, bombard ? SPLASH : 1);
     return;
   }
-  damage(s, id, target, dmg);
+  if (shoots(s, id)) {
+    const gun = dugGun(s, id);
+    const power = loosePower(s, id);
+    loose(s, id, target, power * charge * highGround(s, id, target), { gun, blast: bombard ? Math.max(blast, BOMBARD_BLAST) : blast });
+    if (!bombard) for (const o of extra) if (alive(s, o)) loose(s, id, o, power * highGround(s, id, o), { gun });
+    return;
+  }
+  const near = blast ? besides(s, id, target, blast) : [];
+  damage(s, id, target, hitDamage(s, id, target) * charge);
   for (const o of near) if (alive(s, o)) damage(s, id, o, hitDamage(s, id, o) * SPLASH);
-  for (const o of extra) if (alive(s, o) && alive(s, id)) damage(s, id, o, hitDamage(s, id, o) * splash);
 }
 
 /** What an entity is worth as a foe, in "equal units" (its population; buildings 1, workers 0.5). */
@@ -297,8 +316,8 @@ function spotted(s: GameState, player: number, id: EntityId): boolean {
   return s.fog[player]?.[idx(s.map, Math.floor(p.x + half), Math.floor(p.y + half))] === 2;
 }
 
-/** Closest enemy within `radius` (edge distance). Units are preferred over buildings. */
-function scan(s: GameState, id: EntityId, radius: number): EntityId {
+/** Closest enemy within `radius` (edge distance). Units are preferred over buildings; `fresh` passes over those about to fall to shots in flight. */
+function scan(s: GameState, id: EntityId, radius: number, fresh = false): EntityId {
   let best = 0;
   let bestScore = Infinity;
   const naval = !!KINDS[s.c.kind[id]].naval;
@@ -317,6 +336,7 @@ function scan(s: GameState, id: EntityId, radius: number): EntityId {
     if (d > eyes && KINDS[s.c.kind[id]].missile && !spotted(s, s.c.owner[id], other)) continue;
     // Across the water's edge: only if this unit can get within range.
     if ((naval || KINDS[s.c.kind[other]].naval) && d > rangeFor(s, id) && !inStrikingDistance(s, id, other, rangeFor(s, id))) continue;
+    if (fresh && doomed(s, other)) continue;
     const def = KINDS[s.c.kind[other]];
     // Prefer fighters, then workers, then buildings.
     const score = d + (def.fortification ? 40 : def.isBuilding ? 30 : def.attack && s.c.kind[other] !== 'worker' ? 0 : 6) - (hunter && def.flying ? 12 : 0);
@@ -488,6 +508,8 @@ export function combatSystem(s: GameState): void {
       }
       continue;
     }
+    // Don't waste a shot on someone who is as good as dead: take the next one in reach.
+    if (!cb.forced && cb.cooldown <= 0 && s.shots.length && shoots(s, id) && doomed(s, cb.target)) cb.target = scan(s, id, reach, true) || cb.target;
     const target = cb.target;
     const d = gap(s, id, target);
     // Once blows are being traded a jostle does not break contact.
@@ -502,8 +524,6 @@ export function combatSystem(s: GameState): void {
         cb.lastShot = s.tick;
         cb.shotX = tp.x + (td.isBuilding ? td.size / 2 : 0);
         cb.shotY = tp.y + (td.isBuilding ? td.size / 2 : 0);
-        if (td.flying) cb.shotAlt = flightAlt(s.c.kind[target]);
-        else delete cb.shotAlt;
         attackOnce(s, id, target);
         if (!alive(s, target)) cb.target = 0;
       }
@@ -586,6 +606,7 @@ function healer(s: GameState, id: EntityId, rate: number, range: number, sight: 
       cb.lastShot = s.tick;
       cb.shotX = o.x;
       cb.shotY = o.y;
+      gesture(s, id, best);
     }
   } else if (!s.c.mover[id]) {
     orderPath(s, id, { x0: Math.floor(o.x), y0: Math.floor(o.y), x1: Math.floor(o.x) + 1, y1: Math.floor(o.y) + 1, adjacent: true });

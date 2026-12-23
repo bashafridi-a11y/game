@@ -50,10 +50,10 @@ import { becameField } from '../engine/world';
 import { Biome } from '../entities/maptypes';
 import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
-import { defOf, type EntityId, type GameState } from '../engine/state';
+import { defOf, type EntityId, type GameState, type Shot } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
-import { KINDS, STRIKE, flightAlt, isSiege, isVehicle, type EntityKind } from '../entities/types';
-import { dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
+import { KINDS, STRIKE, flightAlt, isSiege, kindDef, isVehicle, type EntityKind } from '../entities/types';
+import { levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { DIG, gunsWhenDug } from '../entities/digin';
 import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
@@ -68,8 +68,9 @@ import type { Camera } from '../render/camera';
 import { Missiles3D } from './missiles3d';
 import { underwater } from '../engine/depth';
 import { diveShade } from './diveShade';
-import { shotStyle, shotTicks } from '../render/shots';
-import { Effects3D } from './effects3d';
+import { arcHeight, instant } from '../entities/ballistics';
+import { RANKS } from '../entities/upgrades';
+import { Effects3D, type Projectile } from './effects3d';
 import { SoftFog } from '../render/fog';
 import { bakeGround, type Ground } from '../render/ground';
 import { tileFill } from '../render/sprites';
@@ -181,6 +182,8 @@ interface Dying {
   sink?: { yaw: number; len: number };
 }
 
+/** How long a promotion is shown over the unit's head. */
+const PROMOTION_MS = 2800;
 /** Seconds a shot-down aircraft takes to reach the ground. */
 const FALL_TIME = 1.3;
 
@@ -351,8 +354,11 @@ export class Renderer3D {
   private tmpQ = new Quaternion();
   private fx3 = new Effects3D();
   private missiles = new Missiles3D();
-  /** Shots whose impact effect has played (shooter id : shot tick). */
-  private impacts = new Set<string>();
+  /** Rank last seen per own unit, and the promotions being shown over their heads. */
+  private ranks = new Map<EntityId, number>();
+  private promoted: Array<{ id: EntityId; rank: number; t0: number }> = [];
+  /** Shots seen in flight; one that is gone from the sim has landed. */
+  private flying = new Set<Shot>();
   private blastsSeen = new Set<string>();
   private ghost: { key: string; obj: Object3D } | null = null;
   private fog = new SoftFog();
@@ -502,7 +508,9 @@ export class Renderer3D {
     this.seed = -1;
     for (const d of this.dying) this.scene.remove(d.obj);
     this.dying = [];
-    this.impacts.clear();
+    this.flying.clear();
+    this.ranks.clear();
+    this.promoted = [];
     this.blastsSeen.clear();
     this.heeds.clear();
   }
@@ -637,7 +645,6 @@ export class Renderer3D {
     treeMaterials().wind.value = t;
 
     const dt = Math.min(0.1, dtMs / 1000);
-    const shots3: Parameters<Effects3D['projectiles']>[0] = [];
     const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }> = [];
     const alive = new Set<EntityId>();
     const crews: CrewBadge[] = [];
@@ -660,87 +667,12 @@ export class Renderer3D {
       const flare = !!s.c.vet[id] && (s.c.vet[id].active > 0 || s.tick - s.c.vet[id].used < 15);
       const fleeing = (s.c.vet[id]?.rout ?? 0) > 0;
       const sel = selected.has(id);
-
-      // Projectiles leave from the shooter (2D overlay, same timings as before).
-      const gun = !def.isBuilding && dugGun(s, id);
-      if (cb && !def.missile && !def.salvo && (def.attack!.range >= 2 || def.heal || def.winged || gun)) {
-        const age = s.tick - cb.lastShot + interp.alpha;
-        const dur = shotTicks(kind, era, def.fires);
-        if (age >= 0 && age < dur) {
-          const sx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
-          const sy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-          const style = shotStyle(kind, era, def.fires);
-          const g0 = gy(sx, sy);
-          const g1 = gy(cb.shotX, cb.shotY);
-          const h0 = def.naval ? 0.35 : g0 + (def.flying ? flightAlt(kind) + 0.12 : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'flaktrack' ? 0.6 : kind === 'tank' || isSiege(kind) ? 0.4 : gun ? 0.27 : 0.45);
-          // Shots at aircraft end up in the sky.
-          const h1 = cb.shotAlt ? g1 + cb.shotAlt + 0.15 : g1 + 0.3;
-          const arc = cb.shotAlt ? 0 : style === 'stone' || style === 'shell' ? (isSiege(kind) || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'bolt' ? 0.18 : style === 'greatshot' ? 0.9 : style === 'firepot' ? 1.4 : style === 'rocket' ? 0.35 : 0;
-          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: style === 'bomb' ? g1 : h1, t: age / dur, arc, style });
-          for (let k = 0; k < (cb.extra?.length ?? 0); k += 2) {
-            const [ex, ey] = [cb.extra![k], cb.extra![k + 1]];
-            shots3.push({ x0: sx, y0: sy, h0, x1: ex, y1: ey, h1: gy(ex, ey) + 0.3, t: age / dur, arc, style });
-          }
-          // Muzzle flash as a gun fires; impact effects once, when the shot lands.
-          const key = `${id}:${cb.lastShot}`;
-          if (age < 1 && (style === 'bullet' || style === 'flak' || style === 'shell' || style === 'rocket' || style === 'greatshot') && !this.impacts.has(key + 'm')) {
-            this.impacts.add(key + 'm');
-            // A machine gun flashes at its muzzle, out over the cover.
-            const out = gun ? 0.58 / Math.max(0.6, Math.hypot(cb.shotX - sx, cb.shotY - sy)) : 0.08;
-            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * out, h0, sy + (cb.shotY - sy) * out, 1, style === 'greatshot' ? 3 : style === 'bullet' ? 0.6 : 1.3);
-            if (style === 'greatshot') {
-              // The great gun wraps itself in white smoke and shakes the dust from the ground.
-              for (let g = 0; g < 4; g++) this.fx3.emit('smoke', sx + (cb.shotX - sx) * (out + g * 0.03), h0, sy + (cb.shotY - sy) * (out + g * 0.03), 3, 1.1);
-              this.fx3.emit('dust', sx, g0, sy, 6, 1.1);
-              this.fx3.light(sx, h0 + 0.4, sy, 0.3, 20);
-            } else if (style !== 'bullet' || def.fires === 'organ') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
-            const ship = this.ents.get(id);
-            if (ship?.mu?.broadside) {
-              // The whole gun deck speaks: flashes and smoke along the engaged side.
-              const yaw = ship.mo.yaw;
-              const flank = Math.sign(Math.sin(yaw) * (cb.shotX - sx) + Math.cos(yaw) * (cb.shotY - sy)) || 1;
-              for (let g = -3; g <= 3; g++) {
-                const gx = sx + Math.cos(yaw) * g * 0.17 + Math.sin(yaw) * flank * 0.3;
-                const gz = sy - Math.sin(yaw) * g * 0.17 + Math.cos(yaw) * flank * 0.3;
-                this.fx3.emit('muzzle', gx, 0.16, gz, 1, 0.8);
-                this.fx3.emit('smoke', gx, 0.18, gz, 1, 0.55);
-              }
-            }
-          }
-          if (age >= dur - 1 && !this.impacts.has(key)) {
-            this.impacts.add(key);
-            if (style === 'bomb') this.fx3.explode(cb.shotX, cb.shotY, 1.1, g1);
-            else if (cb.shotAlt && (style === 'flak' || style === 'rocket')) {
-              // An air burst: a flash, a black puff that hangs in the sky, a few hot splinters.
-              const [bx, by, bz] = [cb.shotX + (Math.random() - 0.5) * 0.5, h1 + (Math.random() - 0.5) * 0.4, cb.shotY + (Math.random() - 0.5) * 0.5];
-              this.fx3.emit('flash', bx, by, bz, 1, 0.55);
-              this.fx3.emit('spark', bx, by, bz, 5, 0.6);
-              this.fx3.emit('blacksmoke', bx, by, bz, style === 'rocket' ? 5 : 3, 0.45);
-            } else if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, isSiege(kind) || kind === 'bombard' ? 0.8 : 0.55, g1);
-            else if (style === 'stone') {
-              this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 8, 1.2);
-              this.fx3.emit('debris', cb.shotX, g1 + 0.1, cb.shotY, 8, 0.6);
-            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, h1, cb.shotY, 2, 0.4);
-            else if (style === 'flame') {
-              this.fx3.emit('fire', cb.shotX, g1 + 0.1, cb.shotY, 14, 2.2);
-              this.fx3.emit('smoke', cb.shotX, g1 + 0.3, cb.shotY, 1, 0.5);
-              this.fx3.light(cb.shotX, g1 + 0.6, cb.shotY, 0.4, 12);
-            } else if (style === 'plasma') this.fx3.emit('plasma', cb.shotX, g1 + 0.1, cb.shotY, 14, 2);
-            else if (style === 'greatshot') this.fx3.explode(cb.shotX, cb.shotY, 1.25, g1);
-            else if (style === 'bolt') {
-              this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 5, 0.8);
-              this.fx3.emit('debris', cb.shotX, h1, cb.shotY, 5, 0.45);
-            } else if (style === 'firepot') {
-              this.fx3.emit('fire', cb.shotX, g1 + 0.1, cb.shotY, 24, 2.6);
-              this.fx3.emit('spark', cb.shotX, g1 + 0.2, cb.shotY, 8, 0.6);
-              this.fx3.emit('blacksmoke', cb.shotX, g1 + 0.3, cb.shotY, 2, 0.5);
-              this.fx3.light(cb.shotX, g1 + 0.6, cb.shotY, 0.6, 18);
-            } else if (style === 'sunbeam') {
-              this.fx3.emit('fire', cb.shotX, h1 - 0.15, cb.shotY, 6, 1);
-              this.fx3.emit('smoke', cb.shotX, h1, cb.shotY, 1, 0.4);
-            } else if (style === 'heal') this.fx3.emit('heal', cb.shotX, g1 + 0.2, cb.shotY, 6);
-            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, h1, cb.shotY, 5, 0.6);
-          }
+      if (s.c.vet[id] && s.c.owner[id] === 0) {
+        const was = this.ranks.get(id);
+        if (was !== rank) this.ranks.set(id, rank);
+        if (was !== undefined && rank > was) {
+          this.promoted.push({ id, rank, t0: this.time });
+          this.fx3.emit('promote', pos.x, gy(pos.x, pos.y) + (def.flying ? flightAlt(kind) : 0) + 0.1, pos.y, 18);
         }
       }
 
@@ -1196,8 +1128,7 @@ export class Renderer3D {
       }
       if (tt < 2.5 && Math.random() < dt * 20) this.fx3.emit('blacksmoke', k.x, gy(k.x, k.y) + 0.5 + tt * 1.5, k.y, 1, 2.2);
     }
-    if (this.impacts.size > 4000) this.impacts.clear();
-    this.fx3.projectiles(shots3);
+    this.drawShots(s, interp.alpha, vis, gy);
     this.missiles.update(s, interp.alpha, dt, this.fx3, gy, (x, y) => !vis.fog || vis.fog[Math.floor(y) * s.map.width + Math.floor(x)] === 2);
     this.fx3.update(dt);
 
@@ -1354,6 +1285,154 @@ export class Renderer3D {
     else e.ring.scale.setScalar(r * pop);
   }
 
+  /** "Hardened: +35% attack, +16% defence" rising over a unit that has just been promoted. */
+  private drawPromotions(b: CanvasRenderingContext2D, s: GameState, vis: Vis, left: number, top: number, zoom: number): void {
+    this.promoted = this.promoted.filter((p) => this.time - p.t0 < PROMOTION_MS && s.c.position[p.id]);
+    b.save();
+    b.textAlign = 'center';
+    b.lineJoin = 'round';
+    for (const p of this.promoted) {
+      if (!vis.canSee(p.id) || s.c.inside[p.id] !== undefined) continue;
+      const u = (this.time - p.t0) / PROMOTION_MS;
+      const at = s.c.position[p.id];
+      const alt = flightAlt(s.c.kind[p.id]);
+      const c = project(at.x, groundY(s.map, at.x, at.y) + alt, at.y);
+      const r = RANKS[p.rank];
+      const x = c.x - left;
+      const y = c.y - top - (KINDS[s.c.kind[p.id]].size > 1 || isVehicle(s.c.kind[p.id]) ? 66 : 54) - 12 * Math.sqrt(u);
+      b.globalAlpha = Math.min(1, u * 8, (1 - u) * 4);
+      b.strokeStyle = 'rgba(20,12,4,0.9)';
+      b.lineWidth = 3 / zoom;
+      for (const [text, dy, size, color] of [[r.name, 0, 13, '#ffd76a'], [`+${Math.round(r.damage * 100)}% attack  +${Math.round(r.armour * 100)}% defence`, 13, 11, '#fff3d0']] as const) {
+        b.font = `700 ${size / zoom}px system-ui, sans-serif`;
+        b.strokeText(text, x, y + dy / zoom);
+        b.fillStyle = color;
+        b.fillText(text, x, y + dy / zoom);
+      }
+    }
+    b.restore();
+  }
+
+  /** Every arrow, bullet and shell in the air: muzzle flashes, flight and what happens where it lands. */
+  private drawShots(s: GameState, alpha: number, vis: Vis, gy: (x: number, y: number) => number): void {
+    const seen = (x: number, y: number) => !vis.fog || vis.fog[Math.floor(y) * s.map.width + Math.floor(x)] === 2;
+    const list: Projectile[] = [];
+    const now = new Set<Shot>();
+    for (const m of s.shots) {
+      now.add(m);
+      const h0 = this.muzzleOf(m, gy(m.x0, m.y0));
+      if (!this.flying.has(m)) {
+        this.flying.add(m);
+        // After a load or a hitch shots turn up half way: no flash for those.
+        if (s.tick - m.start <= 4 && seen(m.x0, m.y0)) this.muzzle(s, m, h0, gy(m.x0, m.y0));
+        if (instant(m.style) && seen(m.x, m.y)) this.impact(m, gy(m.x, m.y));
+      }
+      const x1 = m.x + m.ox;
+      const y1 = m.y + m.oy;
+      const t = Math.max(0, Math.min(1, (s.tick - m.start + alpha) / (m.impact - m.start)));
+      if (!seen(m.x0 + (x1 - m.x0) * t, m.y0 + (y1 - m.y0) * t)) continue;
+      const g1 = gy(m.x, m.y);
+      list.push({ x0: m.x0, y0: m.y0, h0, x1, y1, h1: m.alt ? g1 + m.alt + 0.15 : m.lob ? g1 : g1 + 0.3, t, arc: m.alt ? 0 : arcHeight(m.style, m.kind, Math.hypot(m.x - m.x0, m.y - m.y0)), style: m.style });
+    }
+    for (const m of this.flying) {
+      if (now.has(m)) continue;
+      this.flying.delete(m);
+      if (!instant(m.style) && seen(m.x, m.y)) this.impact(m, gy(m.x, m.y));
+    }
+    this.fx3.projectiles(list);
+  }
+
+  /** Height a shot leaves from. */
+  private muzzleOf(m: Shot, ground: number): number {
+    const def = KINDS[m.kind];
+    if (def.naval) return 0.35;
+    return ground + (def.flying ? flightAlt(m.kind) + 0.12 : def.isBuilding ? this.ents.get(m.from)?.mb?.muzzle ?? 1.1 : m.kind === 'flaktrack' ? 0.6 : m.kind === 'tank' || isSiege(m.kind) ? 0.4 : m.gun ? 0.27 : 0.45);
+  }
+
+  /** Flash and smoke as a gun fires. */
+  private muzzle(s: GameState, m: Shot, h0: number, g0: number): void {
+    const { style, x0, y0 } = m;
+    if (style !== 'bullet' && style !== 'flak' && style !== 'shell' && style !== 'rocket' && style !== 'greatshot') return;
+    const dx = m.x - x0;
+    const dy = m.y - y0;
+    // A machine gun flashes at its muzzle, out over the cover.
+    const out = m.gun ? 0.58 / Math.max(0.6, Math.hypot(dx, dy)) : 0.08;
+    this.fx3.emit('muzzle', x0 + dx * out, h0, y0 + dy * out, 1, style === 'greatshot' ? 3 : style === 'bullet' ? 0.6 : 1.3);
+    if (style === 'greatshot') {
+      // The great gun wraps itself in white smoke and shakes the dust from the ground.
+      for (let g = 0; g < 4; g++) this.fx3.emit('smoke', x0 + dx * (out + g * 0.03), h0, y0 + dy * (out + g * 0.03), 3, 1.1);
+      this.fx3.emit('dust', x0, g0, y0, 6, 1.1);
+      this.fx3.light(x0, h0 + 0.4, y0, 0.3, 20);
+    } else if (style !== 'bullet' || kindDef(m.kind, s.players[m.player].faction).fires === 'organ') this.fx3.emit('smoke', x0, h0, y0, 3, 0.5);
+    const ship = this.ents.get(m.from);
+    if (ship?.mu?.broadside) {
+      // The whole gun deck speaks: flashes and smoke along the engaged side.
+      const yaw = ship.mo.yaw;
+      const flank = Math.sign(Math.sin(yaw) * dx + Math.cos(yaw) * dy) || 1;
+      for (let g = -3; g <= 3; g++) {
+        const gx = x0 + Math.cos(yaw) * g * 0.17 + Math.sin(yaw) * flank * 0.3;
+        const gz = y0 - Math.sin(yaw) * g * 0.17 + Math.cos(yaw) * flank * 0.3;
+        this.fx3.emit('muzzle', gx, 0.16, gz, 1, 0.8);
+        this.fx3.emit('smoke', gx, 0.18, gz, 1, 0.55);
+      }
+    }
+  }
+
+  /** What is seen where a shot lands (`g`: ground height there). */
+  private impact(m: Shot, g: number): void {
+    const fx = this.fx3;
+    const x = m.x + m.ox;
+    const z = m.y + m.oy;
+    const h = m.alt ? g + m.alt + 0.15 : g + 0.3;
+    const big = isSiege(m.kind) || m.kind === 'siegeship' || m.kind === 'bombard';
+    if (m.alt && (m.style === 'flak' || m.style === 'rocket')) {
+      // An air burst: a flash, a black puff that hangs in the sky, a few hot splinters.
+      const [bx, by, bz] = [x + (Math.random() - 0.5) * 0.5, h + (Math.random() - 0.5) * 0.4, z + (Math.random() - 0.5) * 0.5];
+      fx.emit('flash', bx, by, bz, 1, 0.55);
+      fx.emit('spark', bx, by, bz, 5, 0.6);
+      fx.emit('blacksmoke', bx, by, bz, m.style === 'rocket' ? 5 : 3, 0.45);
+      return;
+    }
+    switch (m.style) {
+      case 'bomb': return fx.explode(x, z, 1.1, g);
+      case 'greatshot': return fx.explode(x, z, 1.25, g);
+      case 'shell':
+      case 'rocket': return fx.explode(x, z, big ? 0.8 : 0.55, g);
+      case 'stone':
+        // A boulder throws up earth; a slingstone only a puff of dust.
+        fx.emit('dust', x, g, z, big ? 12 : 2, big ? 1.4 : 0.5);
+        if (big) fx.emit('debris', x, g + 0.1, z, 12, 0.7);
+        return;
+      case 'arrow':
+      case 'bolt': {
+        if (m.alt) return;
+        const heavy = m.style === 'bolt';
+        if (heavy) fx.emit('debris', x, h, z, 5, 0.45);
+        fx.emit('dust', x, g, z, heavy ? 5 : 1, heavy ? 0.8 : 0.35);
+        return fx.stick(m.x0, m.y0, x, g, z, heavy);
+      }
+      case 'bullet':
+        fx.emit('spark', x, h, z, 2, 0.4);
+        if (!m.alt) fx.emit('dust', x, g, z, 1, 0.35);
+        return;
+      case 'flame':
+        fx.emit('fire', x, g + 0.1, z, 14, 2.2);
+        fx.emit('smoke', x, g + 0.3, z, 1, 0.5);
+        return fx.light(x, g + 0.6, z, 0.4, 12);
+      case 'plasma': return fx.emit('plasma', x, g + 0.1, z, 14, 2);
+      case 'firepot':
+        fx.emit('fire', x, g + 0.1, z, 24, 2.6);
+        fx.emit('spark', x, g + 0.2, z, 8, 0.6);
+        fx.emit('blacksmoke', x, g + 0.3, z, 2, 0.5);
+        return fx.light(x, g + 0.6, z, 0.6, 18);
+      case 'sunbeam':
+        fx.emit('fire', x, h - 0.15, z, 6, 1);
+        return fx.emit('smoke', x, h, z, 1, 0.4);
+      case 'heal': return fx.emit('heal', x, g + 0.2, z, 6);
+      case 'beam': return fx.emit('spark', x, h, z, 5, 0.6);
+    }
+  }
+
   /** Screen-space layer: fog, glints, markers, bars, projectiles, fires, strikes, drag box. */
   private drawOverlay(
     s: GameState,
@@ -1410,6 +1489,7 @@ export class Renderer3D {
     if (overlay.attacks?.lines.length)
       drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time, (x, y, alt) => (groundY(m, x, y) + alt) * HEIGHT_PX);
 
+    this.drawPromotions(b, s, vis, left, top, cam.zoom);
     for (const d of bars) {
       const bx = Math.round(d.x - left - d.w / 2);
       const by = Math.round(d.y - top);

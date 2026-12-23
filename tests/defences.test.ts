@@ -54,9 +54,10 @@ describe('tower types', () => {
   it('a bombard blast hurts the target and whoever stands next to it, not those further off', () => {
     const s = arena();
     const t = spawn(s, 'bombard', 0, 30, 30);
-    const hit = dummy(s, 37, 31);
-    const beside = dummy(s, 37.9, 31);
-    const far = dummy(s, 40.8, 31);
+    // Workers: they stay put while the shell is in the air.
+    const hit = dummy(s, 37, 31, 'worker');
+    const beside = dummy(s, 37.9, 31, 'worker');
+    const far = dummy(s, 40.8, 31, 'worker');
     const one = hitDamage(s, t, hit);
     s.c.combat[t].cooldown = 0;
     for (let i = 0; i < 60 && !lost(s, hit); i++) step(s, []);
@@ -95,8 +96,10 @@ describe('castle', () => {
     const foes = [0, 1, 2, 3, 4, 5].map((i) => dummy(s, 35, 27 + i));
     const hurt = () => foes.filter((f) => lost(s, f) > 0).length;
     for (let i = 0; i < 60 && !hurt(); i++) step(s, []);
+    const volley = s.shots.filter((m) => m.from === c).length;
+    run(s, 15); // the arrows for those further off are still in the air
     expect(hurt()).toBe(4);
-    expect(s.c.combat[c].extra).toHaveLength(6);
+    expect(volley).toBeLessThan(4);
   });
 
   it('shelters fifteen, each adding a little firepower, and trains its own soldiers', () => {

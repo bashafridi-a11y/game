@@ -105,9 +105,13 @@ describe('garrison firepower', () => {
       delete s.c.vet[f]; // never loses heart and runs
       return f;
     });
-    for (let i = 0; i < 600; i++) step(s, []);
+    let extra = 0;
+    for (let i = 0; i < 600; i++) {
+      step(s, []);
+      extra = Math.max(extra, s.shots.filter((m) => m.from === b && m.start === s.tick - 1).length - 1);
+    }
     const lost = row.map((f) => 1e6 - s.c.health[f]);
-    return { total: lost.reduce((x, y) => x + y, 0), hit: lost.filter((x) => x > 0).length, boost: garrisonBoost(s, b), extra: s.c.combat[b].extra?.length ?? 0 };
+    return { total: lost.reduce((x, y) => x + y, 0), hit: lost.filter((x) => x > 0).length, boost: garrisonBoost(s, b), extra };
   }
 
   it('castles, towers and the capital all shoot harder with soldiers inside', () => {
@@ -122,7 +126,7 @@ describe('garrison firepower', () => {
   it('adds a shot for every two soldiers, at different enemies or round the one target', () => {
     expect(barrage('tower', 0).hit).toBe(1);
     expect(barrage('tower', 5).hit).toBe(4);
-    expect(barrage('tower', 5, 1).extra).toBe(6);
+    expect(barrage('tower', 5, 1).extra).toBe(3);
     expect(barrage('tower', 0, 1).extra).toBe(0);
     const s = arena();
     const fire = spawn(s, 'firetower', 0, 28, 28);

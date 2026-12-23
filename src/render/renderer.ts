@@ -12,13 +12,12 @@ import { defOf, type EntityId, type GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
 import { DIG, coverOf, type CoverStyle } from '../entities/digin';
 import { KINDS, STRIKE, isSiege, type EntityKind } from '../entities/types';
-import { dugGun, maxHpFor, unitEra } from '../engine/stats';
+import { maxHpFor, unitEra } from '../engine/stats';
 import { buildingSprite, finishBuilding, footprintSprite, type BuildingArt } from './buildings';
 import { bakeGround, drawWaterGlints, type Ground } from './ground';
 import { SoftFog } from './fog';
 import { drawFire, drawRemains, drawShots, drawVignette, type Remains, type Shot } from './effects';
 import { drawCover } from './digin';
-import { shotStyle, shotTicks } from './shots';
 import { ALTITUDE, lookKey, mirror, unitFrame, type Anim, type Tool } from './figure';
 import { MIN_ZOOM, type Camera } from './camera';
 import {
@@ -224,22 +223,16 @@ export class Renderer {
       if (m.start > s.tick || (vis.fog && vis.fog[Math.floor(m.y) * s.map.width + Math.floor(m.x)] !== 2)) continue;
       shots.push({ x0: m.x0, y0: m.y0, x1: m.x, y1: m.y, t: Math.min(1, (s.tick + interp.alpha - m.start) / (m.impact - m.start)), style: KINDS[m.kind].missile?.under ? 'bullet' : 'rocket', alt: 0, alt1: 0 });
     }
+    for (const m of s.shots) {
+      if (vis.fog && vis.fog[Math.floor(m.y) * s.map.width + Math.floor(m.x)] !== 2) continue;
+      shots.push({ x0: m.x0, y0: m.y0, x1: m.x + m.ox, y1: m.y + m.oy, t: Math.min(1, (s.tick + interp.alpha - m.start) / (m.impact - m.start)), style: m.style, alt: KINDS[m.kind].flying ? ALTITUDE : 0, alt1: m.alt ? ALTITUDE : 0 });
+    }
     for (const id of s.entities) {
       if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
       const kind = s.c.kind[id];
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
       const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
-      if (cb && !KINDS[kind].missile && !defOf(s, id).salvo && (defOf(s, id).attack!.range >= 2 || KINDS[kind].heal || KINDS[kind].winged || dugGun(s, id))) {
-        const age = s.tick - cb.lastShot + interp.alpha;
-        const dur = shotTicks(kind, era, defOf(s, id).fires);
-        if (age >= 0 && age < dur) {
-          const sx = KINDS[kind].isBuilding ? pos.x + KINDS[kind].size / 2 : pos.x;
-          const sy = KINDS[kind].isBuilding ? pos.y + KINDS[kind].size / 2 : pos.y;
-          const at = [cb.shotX, cb.shotY, ...(cb.extra ?? [])];
-          for (let k = 0; k < at.length; k += 2) shots.push({ x0: sx, y0: sy, x1: at[k], y1: at[k + 1], t: age / dur, style: shotStyle(kind, era, defOf(s, id).fires), alt: KINDS[kind].flying ? ALTITUDE : 0, alt1: cb.shotAlt ? ALTITUDE : 0 });
-        }
-      }
       const owner = s.players[s.c.owner[id]];
       const def = KINDS[kind];
       const style = eraStyle(owner.era);

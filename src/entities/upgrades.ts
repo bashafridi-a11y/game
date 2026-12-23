@@ -31,11 +31,12 @@ export interface RankDef {
   rate: number;
 }
 
+/** Every promotion is a clear step up in attack and defence; gunners also lead moving targets better (LEAD in ballistics.ts). */
 export const RANKS: RankDef[] = [
   { name: 'Recruit', xp: 0, damage: 0, hp: 0, armour: 0, regen: 0, speed: 0, rate: 0 },
-  { name: 'Blooded', xp: 1.5, damage: 0.1, hp: 0.1, armour: 0.03, regen: 0, speed: 0.05, rate: 0.05 },
-  { name: 'Hardened', xp: 4, damage: 0.2, hp: 0.2, armour: 0.06, regen: 0, speed: 0.1, rate: 0.1 },
-  { name: 'Storied', xp: 8, damage: 0.3, hp: 0.35, armour: 0.1, regen: 0.01, speed: 0.15, rate: 0.15 },
+  { name: 'Blooded', xp: 1.5, damage: 0.15, hp: 0.1, armour: 0.08, regen: 0, speed: 0.05, rate: 0.05 },
+  { name: 'Hardened', xp: 4, damage: 0.35, hp: 0.2, armour: 0.16, regen: 0, speed: 0.1, rate: 0.1 },
+  { name: 'Storied', xp: 8, damage: 0.6, hp: 0.35, armour: 0.25, regen: 0.01, speed: 0.15, rate: 0.15 },
 ];
 
 /**
