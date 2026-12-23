@@ -4,12 +4,15 @@ import { alive, createGame, deserialize, populationOf, serialize, spawn, type En
 import { maxHpFor, rangeFor, unitEra } from '../src/engine/stats';
 import { ERAS } from '../src/entities/eras';
 import { FACTIONS, displayName } from '../src/entities/factions';
-import { KINDS, kindDef, motorised, type EntityKind } from '../src/entities/types';
+import { KINDS, kindDef, motorised, unlocked, type EntityKind } from '../src/entities/types';
 import { step } from '../src/systems';
 import { advanceEra } from '../src/systems/advance';
 import { canHit, gainXp } from '../src/systems/combat';
 import { blockReason } from '../src/systems/production';
 import { unitSpec } from '../src/render3d/catalog';
+import { normalizeState } from '../src/save/format';
+import { eraNames } from '../src/ui/manualData';
+import { techTree } from '../src/ui/techTreeData';
 
 const TANKS = KINDS.cavalry.becomes!.era;
 
@@ -146,5 +149,20 @@ describe('the stables', () => {
   it('are not the only buildings that move with the times: each army building has a new name or look in the Industrial Era', () => {
     const changed = (['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'stable', 'workshop', 'academy', 'dock', 'castle', 'tower', 'wall'] as EntityKind[]).filter((k) => displayName(k, TANKS, 'ashen') === displayName(k, TANKS - 2, 'ashen'));
     expect(changed).toEqual([]);
+  });
+
+  it('armoured cars built after the change stay armoured cars, in the tech tree, the manual and a loaded game', () => {
+    const s = createGame(3, 64, { ai: [false, false] });
+    s.players[0].era = TANKS + 1;
+    const car = spawn(s, 'cavalry', 0, 30, 30);
+    const tower = spawn(s, 'bombard', 0, 40, 40);
+    const back = normalizeState(deserialize(serialize(s)));
+    expect(back.c.kind[car]).toBe('cavalry');
+    expect(back.c.kind[tower]).toBe('rockettower');
+    expect(unlocked('cavalry', TANKS)).toBe(true);
+    expect(eraNames('cavalry')).toContain('Armoured Car');
+    expect(eraNames('bombard')).not.toContain('Rocket');
+    const row = techTree('ashen').find((r) => r.building === 'stable')!;
+    expect(JSON.stringify(row)).toContain('Armoured Car');
   });
 });

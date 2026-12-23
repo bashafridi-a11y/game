@@ -8,6 +8,7 @@ import { normalizeState } from '../src/save/format';
 import { step } from '../src/systems';
 import { bayAt, baysFree } from '../src/systems/airport';
 import { canHit } from '../src/systems/combat';
+import { loose } from '../src/systems/shots';
 import { blockReason } from '../src/systems/production';
 
 /** Two capitals, plenty of houses' worth of room, and an airport for player 0 at (x, y). */
@@ -204,5 +205,16 @@ describe('the airport', () => {
     expect(old.map.occupant.filter((v) => v === house).length).toBe(4);
     run(old, 20 * 40, () => parked(old, f));
     expect(parked(old, f)).toBe(true);
+  });
+
+  it('a shell still in the air does not hurt an aircraft that has landed meanwhile', () => {
+    const { s, field } = base();
+    const f = train(s, field, 'fighter');
+    const gun = spawn(s, 'flak', 1, 40, 28);
+    const hp = s.c.health[f];
+    loose(s, gun, f, 500, { blast: 2 });
+    run(s, 40);
+    expect(s.shots.length).toBe(0);
+    expect(s.c.health[f]).toBe(hp);
   });
 });
