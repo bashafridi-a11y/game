@@ -6,13 +6,14 @@ import { KINDS, type EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { gaitFor, makeGait, type GaitRig } from './gait';
 import { buildingSpec, unitSpec, type Team } from './catalog';
-import { adornRank, adornRider, dressHorse } from './gear';
-import { dressFolk, makePoser, makeVisor, type Load, type Poser } from './folk';
+import { adornRank, adornRider, boneOf, dressHorse } from './gear';
+import { dressFolk, makePoser, makeVisor, wearHat, type Load, type Poser } from './folk';
 import { makeProp } from './props';
 import { type Action, makeAction } from './action';
 import { fitTrim, hasTrim } from './trims3d';
 import { makeTown } from './town3d';
 import { craftPaint, repaint } from './craftKit';
+import { LOOKS } from './nations3d';
 import { type Waterline, waterline } from './wake';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import type { Anim3, Tool3 } from './units3d';
@@ -149,8 +150,8 @@ const steelCache = new Map<string, MeshStandardMaterial>();
  * The rigs' single baked texture holds armour, leather and hide alike. Light, unsaturated texels
  * are armour: make them polished metal so they catch the sky, and leave the rest matte.
  */
-function steelMaterial(src: MeshStandardMaterial, grade = 1, tint?: string): MeshStandardMaterial {
-  const ck = `${src.uuid}|${grade}|${tint ?? ''}`;
+function steelMaterial(src: MeshStandardMaterial, grade = 1, tint?: string, pull = 0.85): MeshStandardMaterial {
+  const ck = `${src.uuid}|${grade}|${tint ?? ''}|${pull}`;
   let m = steelCache.get(ck);
   if (m) return m;
   m = src.clone();
@@ -160,7 +161,7 @@ function steelMaterial(src: MeshStandardMaterial, grade = 1, tint?: string): Mes
     sh.uniforms.uGrade = { value: grade };
     // Ceramic armour: a pale tint that keeps the baked shading.
     sh.uniforms.uTint = { value: new Color(tint ?? '#ffffff') };
-    sh.uniforms.uTintK = { value: tint ? 0.85 : 0 };
+    sh.uniforms.uTintK = { value: tint ? pull : 0 };
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uGrade, uTintK;
@@ -229,7 +230,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
     if (spec.tack) dressHorse(v.children[0].children[0], spec.tack, color, era);
-    if (elite) adornRider(v.children[0].children[0], color);
+    if (elite) adornRider(v.children[0].children[0], color, !spec.hat);
     const rigScene = v.children[0].children[0];
     if (spec.rigH || /rider-/.test(spec.ride)) adornRank(rigScene, rank, color, elite, spec.ride.includes('rider-'));
     if (spec.folk) {
@@ -245,6 +246,21 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     }
     gait = makeGait(rigScene);
     if (spec.visor) makeVisor(rigScene, color);
+    if (spec.hat) wearHat(rigScene, spec.hat, color, spec.visor ? 1.26 : 1.12);
+    if (spec.bow) {
+      // Upright in the left hand, held clear of the horse's neck.
+      const hand = boneOf(rigScene, 'hand.L') ?? boneOf(rigScene, 'forearm.L');
+      if (hand) {
+        const bow = makeProp(spec.bow, color);
+        rigScene.updateMatrixWorld(true);
+        bow.position.copy(rigScene.worldToLocal(hand.getWorldPosition(new Vector3()))).add(new Vector3(0.12, 0.08, 0.16));
+        bow.rotation.set(0.15, 0.35, -0.15);
+        bow.scale.setScalar(1.35);
+        rigScene.add(bow);
+        bow.updateMatrixWorld(true);
+        hand.attach(bow);
+      }
+    }
     if (spec.team || spec.rack) {
       v.traverse((o) => {
         const mesh = o as Mesh;
@@ -260,14 +276,14 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           m.metalness = 0;
           mesh.material = m;
         } else if (mm.name === 'craft') {
-          mesh.material = craftPaint(color, mesh.geometry.userData.shade);
+          mesh.material = craftPaint(color, mesh.geometry.userData.shade, LOOKS[faction]?.livery);
         } else if (mm.name === 'proc-owner') {
           // Procedural hulls: sails, strakes and stripes simply take the owner's colour.
           const m = mm.clone();
           m.color.set(color).multiplyScalar(0.85);
           mesh.material = m;
         } else if (spec.team && /owner/.test(mm.name)) mesh.material = ownerMaterial(mm, color, (elite ? [0.35, 0.6, 0.85, 1] : [0, 0.15, 0.4, 0.75])[rank] ?? 0);
-        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12), spec.tint);
+        else if (/rider-|inf-/.test(spec.ride ?? '') && mm.map) mesh.material = steelMaterial(mm, Math.min(1, (elite ? 0.5 : 0.15) + gear * 0.17 + rank * 0.12), spec.tint ?? spec.dye, spec.tint ? 0.85 : 0.3);
       });
     }
     if (spec.real) reskin(v, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
@@ -297,13 +313,13 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (spec.deck) {
       const d = assets.fitted(spec.deck.model, { length: spec.deck.len });
       if (d) {
-        repaint(d, color);
+        repaint(d, color, LOOKS[faction]?.livery);
         d.position.set(spec.deck.z, spec.deck.y, 0);
         d.rotation.y = Math.PI / 2;
         body.add(d);
       }
     }
-    if (hasTrim(spec.ride)) fitTrim(v.children[0].children[0], spec.ride, gear, rank, color);
+    if (hasTrim(spec.ride)) fitTrim(v.children[0].children[0], spec.ride, gear, rank, color, LOOKS[faction]?.livery);
     if (spec.rack) {
       // Rocket pods: two banks of launch tubes on a tilted frame over the rear deck.
       const len = spec.rideLen ?? 1;

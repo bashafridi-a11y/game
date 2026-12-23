@@ -11,8 +11,8 @@ import { h } from './modal';
  * Chapter I, the whole campaign): letterboxed, the camera drifting over the
  * real map, a caption card for time and place, and the narrator's voice with
  * subtitles. Voice clips come from `public/audio/story/`; where a clip is
- * missing the system's speech voice reads the line, and with voice off each
- * line waits long enough to read. UI only: the sim is paused while it plays.
+ * missing the system's speech voice reads the line, and with voice off (or in
+ * a chapter marked `unvoiced`) each line waits long enough to read. UI only: the sim is paused while it plays.
  */
 
 const VOICE_KEY = 'epochs.storyVoice';
@@ -37,6 +37,7 @@ interface Beat {
   /** A title card instead of a narrated line. */
   card?: { kicker: string; title: string; sub?: string };
   line?: StoryLine;
+  /** Recorded narration; a line without one is shown as text only. */
   clip?: string;
 }
 
@@ -50,7 +51,7 @@ export function introBeats(chapterId: string): Beat[] {
     PROLOGUE.forEach((line, i) => beats.push({ line, clip: `prologue-${i}` }));
   }
   beats.push({ card: { kicker: `${ch.number} · ${ERAS[ch.era].name}`, title: ch.title, sub: ch.place } });
-  ch.intro.forEach((line, i) => beats.push({ line, clip: `${ch.id}-${i}` }));
+  ch.intro.forEach((line, i) => beats.push({ line, clip: ch.unvoiced ? undefined : `${ch.id}-${i}` }));
   return beats;
 }
 
@@ -187,7 +188,7 @@ export class StoryIntro {
     this.to = worldToScreen(p.x, p.y);
     this.panStart = performance.now();
     this.panDur = readTime(line.text) * 1000;
-    if (!voiceOn()) return after(readTime(line.text));
+    if (!voiceOn() || !beat.clip) return after(readTime(line.text));
     // The recorded clip, else the system voice, else a reading pause.
     const audio = new Audio(`${import.meta.env.BASE_URL}audio/story/${beat.clip}.mp3`);
     this.audio = audio;

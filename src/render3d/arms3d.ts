@@ -15,7 +15,7 @@ const TAU = Math.PI * 2;
 // --- Shared parts -----------------------------------------------------------------------------
 
 /** A cast bronze muzzle-loader along +Z, trunnions at z = 0; `r` is the radius at the breech, `len` the full length. */
-function bronzeBarrel(c: Craft, len: number, r: number): void {
+export function bronzeBarrel(c: Craft, len: number, r: number): void {
   const b = -len * 0.42; // breech
   c.turn('bronze', 0, 0, b, [
     [-r * 1.5, 0], [-r * 1.45, r * 0.22], [-r * 1.2, r * 0.36], [-r * 0.9, r * 0.3], [-r * 0.65, r * 0.26], [-r * 0.4, r * 0.7], [-r * 0.08, r * 1.02],
@@ -35,14 +35,14 @@ function bronzeBarrel(c: Craft, len: number, r: number): void {
 }
 
 /** Pyramid of round shot. */
-function shotPile(c: Craft, x: number, z: number, r: number, n: number, p: Paint = 'iron'): void {
+export function shotPile(c: Craft, x: number, z: number, r: number, n: number, p: Paint = 'iron'): void {
   for (let k = 0; k < n; k++) for (let i = 0; i < n - k; i++) for (let j = 0; j < n - k; j++) {
     c.ball(p, x + (i - (n - 1 - k) / 2) * r * 2, r + k * r * 1.45, z + (j - (n - 1 - k) / 2) * r * 2, r);
   }
 }
 
 /** Sprung bench, foot rest and handwheel for a gun layer on the side `s`. */
-function layerSeat(c: Craft, x: number, y: number, z: number, s: number): void {
+export function layerSeat(c: Craft, x: number, y: number, z: number, s: number): void {
   c.box('leather', x, y, z, 0.34, 0.08, 0.32);
   c.box('leather', x, y + 0.22, z - 0.17, 0.32, 0.3, 0.06, 0.15);
   c.rod('gunmetal', [x, y, z], [x - s * 0.25, y - 0.3, z + 0.15], 0.035);
@@ -351,12 +351,12 @@ function pulseCrawler(): Group {
 // --- Siege engines and field guns ------------------------------------------------------------------
 
 /** Iron strap round a timber. */
-function strap(c: Craft, x: number, y: number, z: number, w: number, h: number, d: number): void {
+export function strap(c: Craft, x: number, y: number, z: number, w: number, h: number, d: number): void {
   c.box('iron', x, y, z, w, h, d);
 }
 
 /** Bundle of twisted rope across X. */
-function skein(c: Craft, y: number, z: number, half: number, r: number): void {
+export function skein(c: Craft, y: number, z: number, half: number, r: number): void {
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * TAU;
     c.rod('rope', [-half, y + Math.cos(a) * r * 0.62, z + Math.sin(a) * r * 0.62], [half, y + Math.cos(a + 1.4) * r * 0.62, z + Math.sin(a + 1.4) * r * 0.62], r * 0.42, r * 0.42, 6);
@@ -516,7 +516,7 @@ function fieldCannon(): Group {
 }
 
 /** A long steel gun along +Z with recoil cylinders and muzzle brake; trunnions at the origin. */
-function howitzerBarrel(c: Craft, len: number, r: number): void {
+export function howitzerBarrel(c: Craft, len: number, r: number): void {
   c.box('gunmetal', 0, 0, -0.95, r * 3.1, r * 3.3, 0.6);
   c.box('steel', 0, 0, -1.27, r * 2.0, r * 2.4, 0.07);
   c.rod('steel', [r * 1.4, r, -1.2], [r * 2.4, r * 1.6, -1.35], 0.025);
@@ -612,7 +612,7 @@ function rocketTruck(): Group {
 }
 
 /** Bank of launch tubes along +Z, resting on the frame's origin near the back. */
-function tubeRack(c: Craft, across: number, up: number, len: number, r: number): void {
+export function tubeRack(c: Craft, across: number, up: number, len: number, r: number): void {
   const step = r * 2.25;
   const w = across * step;
   for (let j = 0; j < up; j++) for (let i = 0; i < across; i++) {
@@ -631,7 +631,7 @@ function tubeRack(c: Craft, across: number, up: number, len: number, r: number):
 }
 
 /** Two long rails with glowing seams, capacitors and a breech along +Z. */
-function railBarrel(c: Craft, len: number): void {
+export function railBarrel(c: Craft, len: number): void {
   c.slab('greyDark', [[-1.3, -0.3], [0.5, -0.34], [0.7, -0.2], [0.7, 0.2], [0.4, 0.42], [-1.1, 0.42], [-1.3, 0.25]], 0.86);
   for (const s of [1, -1]) {
     c.slab('nightDark', [[0.4, -0.2], [len, -0.1], [len + 0.18, -0.02], [len, 0.12], [0.4, 0.24]], 0.15, s * 0.19);

@@ -4,7 +4,7 @@ import { KINDS, SCAN, isUnitItem, kindDef } from '../entities/types';
 import { earnsXp } from '../entities/upgrades';
 import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
-import { FACTIONS } from '../entities/factions';
+import { ORIGINALS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
 import { generateMap, idx, inBounds, isPassable, type Homeland, type StartSpot, type TileMap } from './map';
 import { nearestFreeTiles } from './pathfinding';
@@ -497,9 +497,10 @@ export interface GameOptions {
 
 export function createGame(seed: number, size = 64, opts: GameOptions = {}): GameState {
   const ai = opts.ai ?? [false, true];
-  const f0 = FACTIONS[seed % FACTIONS.length].id;
-  const f1 = FACTIONS[(seed + 1 + (seed >> 3)) % FACTIONS.length].id;
-  const factions = opts.factions ?? [f0, f1 === f0 ? FACTIONS[(FACTIONS.findIndex((f) => f.id === f0) + 1) % FACTIONS.length].id : f1];
+  // A game that names no factions (tests, tools) draws from the first four.
+  const f0 = ORIGINALS[seed % ORIGINALS.length].id;
+  const f1 = ORIGINALS[(seed + 1 + (seed >> 3)) % ORIGINALS.length].id;
+  const factions = opts.factions ?? [f0, f1 === f0 ? ORIGINALS[(ORIGINALS.findIndex((f) => f.id === f0) + 1) % ORIGINALS.length].id : f1];
   const starts: StartSpot[] = [
     { x: 14, y: 14 },
     { x: size - 15, y: size - 15 },

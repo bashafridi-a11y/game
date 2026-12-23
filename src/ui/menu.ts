@@ -1,6 +1,7 @@
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
-import { FACTIONS } from '../entities/factions';
-import { kindDef } from '../entities/types';
+import { FACTIONS, ORIGINALS, displayName, factionOf, type FactionDef } from '../entities/factions';
+import { NATIONS } from '../entities/nations';
+import { KINDS, kindDef } from '../entities/types';
 import { openControls } from './controls';
 import { openManual } from './manual';
 import { modalOpen } from './modal';
@@ -20,6 +21,9 @@ export interface GameSetup {
   /** Land type id (entities/maptypes.ts). */
   map: string;
 }
+
+/** The order of the tiles and of the number keys. */
+const MENU_ORDER: FactionDef[] = [...NATIONS, ...ORIGINALS];
 
 const STORE = 'epochs.setup.v1';
 export const TRAINED_KEY = 'epochs.trainingSeen';
@@ -48,7 +52,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
   const firstTime = !store()?.getItem(TRAINED_KEY);
   const pick: GameSetup = {
     mode: 'skirmish',
-    faction: FACTIONS.some((f) => f.id === saved?.faction) ? saved!.faction! : FACTIONS[0].id,
+    faction: FACTIONS.some((f) => f.id === saved?.faction) ? saved!.faction! : MENU_ORDER[0].id,
     opponent: saved?.opponent && (saved.opponent === 'random' || FACTIONS.some((f) => f.id === saved.opponent)) ? saved.opponent : 'random',
     difficulty: typeof saved?.difficulty === 'number' && DIFFICULTIES[saved.difficulty] ? saved.difficulty : DEFAULT_DIFFICULTY,
     map: [options.initialMap, saved?.map].find((m) => MAP_TYPES.some((t) => t.id === m)) ?? MAP_TYPES[0].id,
@@ -59,27 +63,47 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     const title = div('menu-title', 'EPOCHS');
     const sub = div('menu-sub', 'From the Stone Age to the Nuclear Era.');
 
-    // --- Your people.
-    const cards = div('menu-cards');
+    // --- Your people: a tile each, and a panel that tells about the one picked.
+    const people = div('people');
+    const list = div('people-list');
     const cardEls = new Map<string, HTMLElement>();
-    FACTIONS.forEach((f, i) => {
-      const card = document.createElement('button');
-      card.className = 'menu-card';
-      card.dataset.faction = f.id;
+    for (const [heading, group] of [['Nations of history', NATIONS], ['Original peoples', ORIGINALS]] as const) {
+      const tiles = div(group.length === 4 ? 'people-tiles four' : 'people-tiles');
+      for (const f of group) {
+        const card = button('', 'menu-card');
+        card.dataset.faction = f.id;
+        card.append(div('menu-card-key', String(MENU_ORDER.indexOf(f) + 1)), div('menu-card-name', f.name), div('menu-card-style', f.style));
+        card.addEventListener('click', () => {
+          pick.faction = f.id;
+          refresh();
+        });
+        cardEls.set(f.id, card);
+        tiles.append(card);
+      }
+      list.append(div('people-group', heading), tiles);
+    }
+    const about = div('people-about');
+    const tell = (f: FactionDef) => {
       const ul = document.createElement('ul');
       for (const b of f.bonusText) {
         const li = document.createElement('li');
         li.textContent = b;
         ul.append(li);
       }
-      card.append(div('menu-card-key', String(i + 1)), div('menu-card-name', f.name), div('menu-card-motto', `“${f.motto}”`), ul, div('menu-card-hero', `Hero: ${kindDef('hero', f.id).name}`), div('menu-card-unique', f.uniqueBlurb));
-      card.addEventListener('click', () => {
-        pick.faction = f.id;
-        refresh();
-      });
-      cardEls.set(f.id, card);
-      cards.append(card);
-    });
+      const fact = (label: string, text: string) => {
+        const p = div('people-fact');
+        const b = document.createElement('b');
+        b.textContent = label;
+        p.append(b, ` ${text}`);
+        return p;
+      };
+      const engine = displayName('signature', KINDS.signature.minEra ?? 0, f.id);
+      about.replaceChildren(
+        div('menu-card-name', f.name), div('menu-card-motto', `“${f.motto}”`), ul,
+        fact('Leader:', f.heroBlurb), fact(`${kindDef('unique', f.id).name}:`, f.uniqueBlurb), fact(`${engine}:`, f.engineBlurb),
+      );
+    };
+    people.append(list, about);
 
     // --- Opponent and difficulty.
     const opts = div('setup-opts');
@@ -87,7 +111,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     oppRow.append(div('setup-label', 'Opponent'));
     const oppChips = div('chips');
     const oppEls = new Map<string, HTMLButtonElement>();
-    for (const id of ['random', ...FACTIONS.map((f) => f.id)]) {
+    for (const id of ['random', ...MENU_ORDER.map((f) => f.id)]) {
       const b = chip(id === 'random' ? 'Random' : FACTIONS.find((f) => f.id === id)!.name);
       b.dataset.opponent = id;
       b.addEventListener('click', () => {
@@ -139,7 +163,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     const actions = div('setup-actions');
     const campaign = button('Campaign', 'menu-btn campaign');
     campaign.dataset.tag = 'campaign';
-    campaign.title = 'The Long Road: the story of Hollowmere in fifteen chapters, from the Stone Age to the Nuclear Era';
+    campaign.title = 'The Long Road: the story of Hollowmere in twenty chapters, from the Stone Age to the Nuclear Era';
     const training = button('Training', 'menu-btn training');
     training.title = 'A guided first mission that teaches you to play';
     const help = button('How to play', 'menu-btn');
@@ -161,11 +185,12 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     quit.dataset.tag = 'quit';
     quit.addEventListener('click', () => confirmQuit());
     actions.append(quit);
-    const hint = div('setup-hint', firstTime ? 'New to Epochs? Start with Training: a short guided mission that teaches the basics.' : 'Keys 1 to 4 pick your people · Enter starts');
+    const hint = div('setup-hint', firstTime ? 'New to Epochs? Start with Training: a short guided mission that teaches the basics.' : 'Keys 1 to 9 pick your people · Enter starts');
     if (firstTime) training.classList.add('glow');
 
     const refresh = () => {
       for (const [id, el] of cardEls) el.classList.toggle('active', id === pick.faction);
+      tell(factionOf(pick.faction));
       if (pick.opponent === pick.faction) pick.opponent = 'random';
       for (const [id, el] of oppEls) {
         el.classList.toggle('active', id === pick.opponent);
@@ -200,8 +225,8 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen() || document.querySelector('.save-screen') || document.querySelector('.menu.campaign')) return;
       const n = Number(e.key);
-      if (n >= 1 && n <= FACTIONS.length) {
-        pick.faction = FACTIONS[n - 1].id;
+      if (n >= 1 && n <= MENU_ORDER.length) {
+        pick.faction = MENU_ORDER[n - 1].id;
         refresh();
       } else if (e.key === 'Enter') go('skirmish');
       else if (e.key === 'F1') {
@@ -211,7 +236,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     };
     window.addEventListener('keydown', onKey);
     refresh();
-    wrap.append(title, sub, div('setup-label big', 'Choose your people'), cards, opts, actions, hint);
+    wrap.append(title, sub, div('setup-label big', 'Choose your people'), people, opts, actions, hint);
     root.append(wrap);
   });
 }

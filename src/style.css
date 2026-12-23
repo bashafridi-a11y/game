@@ -424,12 +424,32 @@ kbd { font-family: var(--ui-font); font-size: 12px; color: #fff3d0; background: 
 /* ---------- New-game setup ---------- */
 .menu.setup { gap: 10px; overflow-y: auto; padding: 24px 0; justify-content: flex-start; }
 .menu.setup .menu-title { font-size: 60px; margin-top: auto; }
-.setup-label { font-family: var(--ui-font); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: #b9b1a0; width: 100px; }
+.setup-label { font-family: var(--ui-font); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: #b9b1a0; width: 100px; flex: none; }
 .setup-label.big { width: auto; margin-top: 4px; }
-.menu-card { position: relative; cursor: pointer; width: 260px; text-align: left; padding: 14px 16px; color: #e2d9c2; display: flex; flex-direction: column; justify-content: flex-start; }
+.menu-card { position: relative; cursor: pointer; width: 100%; text-align: left; padding: 9px 26px 9px 13px; color: #e2d9c2; display: flex; flex-direction: column; justify-content: flex-start; }
+.people { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 18px; width: min(1160px, calc(100vw - 48px)); }
+.people-tiles.four { grid-template-columns: repeat(4, 1fr); }
+.people-group { font-family: var(--ui-font); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: #b9b1a0; margin: 4px 0 6px; }
+.people-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+.people-list .menu-card-name { font-size: 16px; margin-bottom: 2px; }
+.menu-card-style { font-family: var(--ui-font); font-size: 12px; line-height: 1.35; color: #c9c0aa; }
+.people-about { font-family: var(--ui-font); font-size: 13px; line-height: 1.45; color: #e2d9c2; padding: 14px 18px; border: 1px solid rgba(227, 192, 110, 0.45); border-radius: 10px; background: rgba(20, 20, 22, 0.6); min-height: 300px; }
+.people-about .menu-card-name { font-size: 22px; }
+.people-about ul { margin: 0 0 8px 18px; padding: 0; }
+.people-fact { margin-top: 6px; }
+.people-fact b { color: #f2c94c; font-weight: 600; }
+@media (max-height: 800px) {
+  .menu.setup { gap: 6px; padding: 10px 0; }
+  .menu.setup .menu-title { font-size: 34px; }
+  .menu.setup .menu-sub, .menu.setup .setup-label.big { display: none; }
+  .menu.setup .chip { padding-top: 3px; padding-bottom: 3px; }
+  .setup-opts { gap: 4px; }
+  .setup-actions { margin-top: 4px; }
+}
+@media (max-width: 960px) { .people { grid-template-columns: 1fr; } .people-tiles, .people-tiles.four { grid-template-columns: repeat(2, 1fr); } }
 .menu-card.active { border-color: #e3c06e; box-shadow: 0 0 0 1px #e3c06e, 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(241, 210, 122, 0.25); }
 .menu-card-unique { font-size: 12px; color: #b9b1a0; margin-top: 4px; }
-.setup-opts { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 8px; }
+.setup-opts { width: min(1160px, calc(100vw - 48px)); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 8px; }
 .setup-row { display: flex; align-items: center; gap: 12px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { font-family: var(--ui-font); font-size: 13.5px; color: #e2d9c2; cursor: pointer; padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--edge-dim); }
@@ -556,6 +576,7 @@ body:has(.mission-panel) .feed { left: 360px; }
 .debrief-text.epilogue { border-top: 1px solid var(--edge-dim); padding-top: 12px; font-style: italic; }
 .debrief-btns { display: flex; justify-content: center; gap: 10px; margin-top: 6px; }
 .camp-b-land { font-size: 13px; color: #c9c0aa; margin: -4px 0 14px; }
+.camp-b-sides { margin-bottom: 8px; }
 .camp-b-land-name { display: inline-block; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #1a1408; background: #e9d18c; border-radius: 999px; padding: 1px 9px; margin-right: 8px; }
 
 /* Narrated story intro (campaign chapters). */

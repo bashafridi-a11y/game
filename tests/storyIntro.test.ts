@@ -18,7 +18,10 @@ describe('story intro', () => {
       expect(lines.length).toBeGreaterThanOrEqual(ch.intro.length);
       expect(ch.intro.length).toBeGreaterThan(0);
       expect(ch.intro[0].caption).toBeTruthy();
-      for (const b of lines) expect(b.clip).toMatch(/^[a-z]+-\d$/);
+      for (const b of lines) {
+        if (ch.unvoiced) expect(b.clip).toBeUndefined();
+        else expect(b.clip).toMatch(/^[a-z]+-\d$/);
+      }
       if (ch !== CHAPTERS[0]) expect(beats.some((b) => b.clip?.startsWith('prologue'))).toBe(false);
     }
   });

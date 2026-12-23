@@ -1,9 +1,10 @@
 import {
   Bone, BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, IcosahedronGeometry,
-  LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, Quaternion, RepeatWrapping, SkinnedMesh, SphereGeometry, SRGBColorSpace, TorusGeometry,
+  ConeGeometry, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, Quaternion, RepeatWrapping, SkinnedMesh, SphereGeometry, SRGBColorSpace, TorusGeometry,
   Uint16BufferAttribute, Vector2, Vector3, type BufferGeometry, type Material, type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { boneOf } from './gear';
 import { pbrTex } from './pbr';
 import { makeProp, wickerTexture, type Offhand, type Tool, type Weapon } from './props';
 
@@ -17,7 +18,11 @@ import { makeProp, wickerTexture, type Offhand, type Tool, type Weapon } from '.
  * Everything worn is authored in the mesh's own bind space (metres, feet at y = 0, facing +Z),
  * and `Wardrobe.put` hangs it on a bone through that bone's inverse bind matrix.
  */
-export type Hat = 'none' | 'straw' | 'hardhat' | 'band' | 'cap' | 'cowl' | 'conical' | 'crested' | 'morion' | 'visor' | 'goggles' | 'crown';
+export type Hat = 'none' | 'straw' | 'hardhat' | 'band' | 'cap' | 'cowl' | 'conical' | 'crested' | 'morion' | 'visor' | 'goggles' | 'crown'
+  // Headgear of the nations (nations3d.ts).
+  | 'galea' | 'officer' | 'turban' | 'turbanhelm' | 'feltcap' | 'veilhelm' | 'lamellar' | 'bork' | 'kettle' | 'sunhelm' | 'fez' | 'keffiyeh'
+  // Worn on top of a modern helmet.
+  | 'crestfin' | 'tassel' | 'aigrette' | 'foldcap' | 'neckveil';
 export type Back = 'none' | 'basket' | 'toolpack' | 'quiver' | 'satchel' | 'medic' | 'boiler';
 
 export interface Dress {
@@ -27,7 +32,7 @@ export interface Dress {
   legs: string;
   /** Shirt front (or the woman's bonnet). */
   shirt?: string;
-  finish?: 'cloth' | 'hide' | 'mail' | 'plate';
+  finish?: 'cloth' | 'hide' | 'mail' | 'plate' | 'bands' | 'lamellar';
   hat: Hat;
   back?: Back;
   /** Bare shins above low boots (Stone Age). */
@@ -45,7 +50,7 @@ export interface Dress {
 }
 
 /** How a figure holds its gear; see `poseFor`. */
-export type Stance = 'worker' | 'staff' | 'medic' | 'bow' | 'sling' | 'throw' | 'sword' | 'spear' | 'pike' | 'heavy';
+export type Stance = 'worker' | 'staff' | 'medic' | 'bow' | 'sling' | 'throw' | 'sword' | 'spear' | 'pike' | 'heavy' | 'aim';
 
 export interface FolkSpec {
   dress: Dress;
@@ -282,6 +287,141 @@ function buildHat(hat: Hat, team: string): Object3D {
         add(g, new CylinderGeometry(0.003, 0.014, 0.05, 4), mat('#e0b04a', 'metal'), Math.cos(a) * 0.119, 0.105, Math.sin(a) * 0.14);
       }
       break;
+    case 'galea':
+    case 'officer': {
+      // Steel bowl, brow ridge, flared neck guard and cheek plates; the officer's crest runs ear to ear.
+      const steel = mat(STEEL, 'metal'), brass = mat(BRASS, 'metal');
+      add(g, new SphereGeometry(0.13, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.53), steel, 0, 0.03, 0).scale.set(1, 1.1, 1.17);
+      add(g, new TorusGeometry(0.134, 0.012, 5, 16, Math.PI).rotateX(Math.PI / 2 + 0.12), brass, 0, 0.05, 0.004).scale.set(1, 1, 1.17);
+      const guard = add(g, new CylinderGeometry(0.13, 0.2, 0.08, 16, 1, true, Math.PI * 0.62, Math.PI * 0.76), steel, 0, -0.045, -0.02);
+      guard.scale.z = 1.1;
+      for (const s of [-1, 1]) add(g, new BoxGeometry(0.014, 0.13, 0.075), brass, s * 0.115, -0.055, 0.06);
+      const crest = new TorusGeometry(0.19, 0.036, 6, 18, Math.PI);
+      const c = add(g, hat === 'galea' ? crest.rotateY(Math.PI / 2) : crest, cloth, 0, 0.035, 0);
+      c.scale.set(hat === 'galea' ? 0.7 : 1.05, 1.15, hat === 'galea' ? 1 : 0.7);
+      break;
+    }
+    case 'turban':
+    case 'turbanhelm': {
+      const linen = mat('#efe9da');
+      // Wound cloth: stacked rolls, each turned a little, one of them in the owner's colour.
+      for (let i = 0; i < 4; i++) {
+        const o = add(g, new TorusGeometry(0.112 - i * 0.013, 0.036, 7, 20).rotateX(Math.PI / 2), i === 1 ? cloth : linen, 0, 0.055 + i * 0.03, -0.004);
+        o.rotation.set(0.16 * (i % 2 ? 1 : -1), i * 1.3, 0.12 * (i % 2 ? -1 : 1));
+        o.scale.z = 1.16;
+      }
+      if (hat === 'turbanhelm') {
+        add(g, lathe([[0, 0.33], [0.008, 0.29], [0.018, 0.265], [0.05, 0.22], [0.095, 0.15], [0.1, 0.1]]), mat(STEEL, 'metal')).scale.z = 1.14;
+        add(g, new CylinderGeometry(0.122, 0.165, 0.18, 18, 1, true, 0.7, Math.PI * 2 - 1.4), mat('#6f747a', 'metal'), 0, -0.065, -0.005).scale.z = 1.12;
+        add(g, new BoxGeometry(0.02, 0.1, 0.01), mat(BRASS, 'metal'), 0, -0.02, 0.152);
+      } else {
+        add(g, new SphereGeometry(0.075, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), linen, 0, 0.14, 0);
+        const tail = add(g, new BoxGeometry(0.07, 0.24, 0.014), linen, 0.03, -0.06, -0.15);
+        tail.rotation.x = 0.16;
+      }
+      break;
+    }
+    case 'feltcap':
+      // The Persian court's tall fluted cap, with a ribbon tied behind.
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const f = add(g, new CylinderGeometry(0.031, 0.026, 0.2, 6), mat(i % 2 ? '#d8b45a' : '#c79f45', 'leather'), Math.cos(a) * 0.107, 0.12, Math.sin(a) * 0.124);
+        f.rotation.set(Math.sin(a) * 0.1, 0, -Math.cos(a) * 0.1);
+      }
+      add(g, new CylinderGeometry(0.115, 0.11, 0.16, 18), mat('#b98f3c', 'leather'), 0, 0.12, 0).scale.z = 1.14;
+      add(g, lathe([[0.13, 0.018], [0.136, 0.03], [0.132, 0.062]]), cloth).scale.z = 1.14;
+      for (const s of [-1, 1]) add(g, new BoxGeometry(0.035, 0.2, 0.01), cloth, s * 0.03, -0.06, -0.155).rotation.set(0.2, 0, s * 0.12);
+      break;
+    case 'veilhelm':
+      // Round fluted steel with a mail veil that leaves only the eyes.
+      add(g, lathe([[0, 0.26], [0.012, 0.225], [0.05, 0.2], [0.1, 0.14], [0.128, 0.06], [0.13, 0.02]]), mat(STEEL, 'metal')).scale.z = 1.16;
+      add(g, lathe([[0.13, 0.018], [0.14, 0.028], [0.133, 0.052]]), mat(BRASS, 'metal')).scale.z = 1.16;
+      add(g, new CylinderGeometry(0.128, 0.175, 0.2, 20, 1, true, 0.55, Math.PI * 2 - 1.1), mat('#73787e', 'metal'), 0, -0.08, 0).scale.z = 1.14;
+      add(g, new CylinderGeometry(0.13, 0.16, 0.12, 10, 1, true, -0.6, 1.2), mat('#73787e', 'metal'), 0, -0.12, 0).scale.z = 1.14;
+      for (const s of [-1, 1]) add(g, new SphereGeometry(0.03, 8, 6), cloth, s * 0.055, 0.215, 0).scale.set(0.5, 2.3, 0.8);
+      break;
+    case 'lamellar': {
+      // Riveted plates to a finial with a hanging tuft, and a flared neck guard of small plates.
+      const iron = mat('#8a8780', 'metal'), brass = mat(BRASS, 'metal');
+      add(g, lathe([[0, 0.24], [0.03, 0.215], [0.09, 0.15], [0.124, 0.07], [0.132, 0.01]], 10), iron).scale.z = 1.17;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI;
+        const rib = add(g, new TorusGeometry(0.132, 0.007, 4, 16, Math.PI), brass, 0, 0.012, 0);
+        rib.rotation.y = a;
+        rib.scale.set(1.05, 1.62, 1.05);
+      }
+      const skirt = add(g, new CylinderGeometry(0.135, 0.21, 0.15, 18, 3, true, 0.72, Math.PI * 2 - 1.44), iron, 0, -0.06, -0.01);
+      skirt.scale.z = 1.08;
+      for (const y of [-0.02, -0.07, -0.12]) add(g, new TorusGeometry(0.16 + (-0.02 - y) * 0.42, 0.008, 4, 18, Math.PI * 2 - 1.5).rotateX(Math.PI / 2).rotateY(-Math.PI / 2 + 0.78 + Math.PI), cloth, 0, y, -0.01).scale.z = 1.08;
+      add(g, new CylinderGeometry(0.006, 0.01, 0.11, 6), brass, 0, 0.28, 0);
+      add(g, new SphereGeometry(0.05, 10, 7), cloth, 0, 0.29, -0.01).scale.set(0.85, 1.25, 0.85);
+      break;
+    }
+    case 'bork': {
+      // The tall white felt of the household troops: up from the brow, then folded down behind.
+      const felt = mat('#f4f0e4'), gold = mat('#dfb24e', 'metal');
+      add(g, lathe([[0.126, 0.02], [0.13, 0.075], [0.124, 0.08]]), gold).scale.z = 1.16;
+      add(g, new CylinderGeometry(0.1, 0.124, 0.24, 18), felt, 0, 0.18, -0.01).scale.z = 1.12;
+      add(g, new CylinderGeometry(0.1, 0.1, 0.2, 16).rotateZ(Math.PI / 2), felt, 0, 0.29, -0.03).scale.set(1, 0.55, 0.95);
+      const fall = add(g, new BoxGeometry(0.19, 0.4, 0.03), felt, 0, 0.1, -0.165);
+      fall.rotation.x = 0.16;
+      add(g, new BoxGeometry(0.03, 0.15, 0.012), gold, 0, 0.15, 0.128);
+      add(g, new SphereGeometry(0.026, 8, 6), cloth, 0, 0.27, 0.115).scale.set(0.6, 2.6, 0.6);
+      break;
+    }
+    case 'kettle':
+      add(g, new SphereGeometry(0.128, 20, 9, 0, Math.PI * 2, 0, Math.PI / 2), mat(STEEL, 'metal'), 0, 0.04, 0).scale.set(1, 1.1, 1.15);
+      add(g, lathe([[0.126, 0.05], [0.205, 0.0], [0.2, -0.008], [0.126, 0.034]], 24), mat(STEEL, 'metal')).scale.z = 1.12;
+      add(g, lathe([[0.131, 0.05], [0.132, 0.078], [0.128, 0.08]]), cloth).scale.z = 1.15;
+      break;
+    case 'sunhelm':
+      // Gilded bowl under a disc of rays.
+      add(g, new SphereGeometry(0.129, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.54), mat('#e0b04a', 'metal'), 0, 0.03, 0).scale.set(1, 1.12, 1.17);
+      add(g, new CylinderGeometry(0.125, 0.165, 0.13, 18, 1, true, 0.8, Math.PI * 2 - 1.6), cloth, 0, -0.05, -0.005).scale.z = 1.12;
+      add(g, new CylinderGeometry(0.06, 0.06, 0.018, 16).rotateX(Math.PI / 2), mat('#f0c65a', 'metal'), 0, 0.24, 0.03);
+      for (let i = 0; i < 9; i++) {
+        const a = -0.35 + (i / 8) * (Math.PI + 0.7);
+        const ray = add(g, new CylinderGeometry(0.002, 0.013, 0.07, 4), mat('#f0c65a', 'metal'), Math.cos(a) * 0.09, 0.24 + Math.sin(a) * 0.09, 0.03);
+        ray.rotation.z = a - Math.PI / 2;
+      }
+      break;
+    case 'fez':
+      add(g, new CylinderGeometry(0.092, 0.122, 0.17, 18), cloth, 0, 0.1, -0.005).scale.z = 1.14;
+      add(g, new CylinderGeometry(0.005, 0.005, 0.1, 4), mat('#1c1a18'), 0.03, 0.2, -0.03).rotation.x = 1.2;
+      add(g, new CylinderGeometry(0.012, 0.018, 0.09, 6), mat('#1c1a18'), 0.03, 0.15, -0.115);
+      break;
+    case 'keffiyeh': {
+      // A headcloth to the shoulders under a doubled cord.
+      const linen = mat('#efe9da');
+      add(g, new SphereGeometry(0.142, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), linen, 0, 0.03, -0.004).scale.set(1, 1.1, 1.16);
+      add(g, new CylinderGeometry(0.142, 0.21, 0.24, 18, 1, true, 0.62, Math.PI * 2 - 1.24), linen, 0, -0.09, -0.015).scale.z = 1.12;
+      for (const y of [0.075, 0.1]) add(g, new TorusGeometry(0.139, 0.012, 5, 20).rotateX(Math.PI / 2), cloth, 0, y, -0.004).scale.z = 1.16;
+      break;
+    }
+    case 'crestfin':
+      add(g, new TorusGeometry(0.17, 0.026, 6, 18, Math.PI * 0.9).rotateY(Math.PI / 2).rotateX(0.16), cloth, 0, 0.02, -0.01).scale.set(0.8, 1.05, 1);
+      break;
+    case 'tassel':
+      add(g, new CylinderGeometry(0.006, 0.02, 0.1, 6), mat(BRASS, 'metal'), 0, 0.2, 0);
+      add(g, new ConeGeometry(0.075, 0.11, 10, 1, true), cloth, 0, 0.19, 0);
+      break;
+    case 'aigrette':
+      for (const [x, r, k] of [[0, 0, 1], [-0.03, 0.22, 0.75], [0.03, -0.22, 0.75]] as const) {
+        const f = add(g, new SphereGeometry(0.03, 8, 6), k === 1 ? cloth : mat('#f2efe6'), x, 0.2, 0.12);
+        f.scale.set(0.5, 3 * k, 0.5);
+        f.rotation.z = r;
+      }
+      add(g, new SphereGeometry(0.024, 8, 6), mat('#dfb24e', 'metal'), 0, 0.12, 0.145);
+      break;
+    case 'foldcap':
+      add(g, new CylinderGeometry(0.085, 0.13, 0.12, 16), mat('#f4f0e4'), 0, 0.15, -0.02).scale.z = 1.1;
+      add(g, new BoxGeometry(0.17, 0.32, 0.03), mat('#f4f0e4'), 0, 0.05, -0.17).rotation.x = 0.14;
+      add(g, lathe([[0.139, 0.075], [0.138, 0.11]]), cloth).scale.z = 1.14;
+      break;
+    case 'neckveil':
+      add(g, new CylinderGeometry(0.14, 0.2, 0.22, 18, 1, true, Math.PI * 0.5, Math.PI), mat('#efe9da'), 0, -0.07, -0.02).scale.z = 1.12;
+      for (const y of [0.05, 0.075]) add(g, new TorusGeometry(0.146, 0.011, 5, 20).rotateX(Math.PI / 2), cloth, 0, y, -0.004).scale.z = 1.14;
+      break;
     case 'none': break;
   }
   return g;
@@ -515,7 +655,7 @@ function dressMaterial(src: MeshStandardMaterial, d: Dress, team: string, woman:
       uApron: { value: pickC(d.apron ?? '#000000') },
       uSkinT: { value: new Color(SKIN_TONES[tone % SKIN_TONES.length]) },
       // x: finish (0 cloth, 1 hide, 2 mail, 3 plate), y: bare shins, z: safety vest, w: back straps
-      uMode: { value: [{ cloth: 0, hide: 1, mail: 2, plate: 3 }[d.finish ?? 'cloth'], d.bareShins ? 1 : 0, d.hivis ? 1 : 0, strapped ? 1 : 0] },
+      uMode: { value: [{ cloth: 0, hide: 1, mail: 2, plate: 3, bands: 4, lamellar: 5 }[d.finish ?? 'cloth'], d.bareShins ? 1 : 0, d.hivis ? 1 : 0, strapped ? 1 : 0] },
       uWear: { value: [d.apron ? 1 : 0, woman ? 1 : 0] },
     });
     sh.vertexShader = sh.vertexShader
@@ -555,6 +695,25 @@ function dressMaterial(src: MeshStandardMaterial, d: Dress, team: string, woman:
     dress = mix(dress, vec3(0.44, 0.46, 0.49) * rings * mix(1.0, fold, 0.5), torsoK);
     metalK = 0.65 * torsoK;
     roughK = mix(0.92, 0.45, torsoK);
+  } else if (uMode.x > 3.5 && uMode.x < 4.5) {
+    // Iron hoops round the trunk and over the shoulders, with brass hinges down the front.
+    float bandK = torsoK * step(ax, 0.27) * step(0.98, b.y);
+    float row = fract(b.y * 21.0);
+    float hoop = smoothstep(0.0, 0.16, row) * (1.0 - 0.35 * smoothstep(0.7, 1.0, row));
+    dress = mix(dress, vec3(0.6, 0.61, 0.63) * mix(0.32, 1.0, hoop) * mix(1.0, fold, 0.3), bandK);
+    dress = mix(dress, vec3(0.75, 0.56, 0.22), bandK * step(ax, 0.012) * step(0.0, b.z) * step(0.4, row));
+    metalK = 0.8 * bandK * hoop;
+    roughK = mix(0.92, 0.38, bandK);
+  } else if (uMode.x > 4.5) {
+    // Small plates in staggered rows, laced with the owner's cord.
+    float row = b.y * 17.0;
+    float col = atan(b.x, b.z) * 6.0 + 0.5 * mod(floor(row), 2.0);
+    vec2 pl = fract(vec2(col, row));
+    float gapK = max(step(pl.x, 0.13), step(pl.y, 0.18));
+    vec3 plateC = mix(uCoat, vec3(0.5, 0.46, 0.4), 0.55) * (0.75 + 0.5 * pl.y);
+    dress = mix(dress, mix(plateC, mix(uCoat, uTeamC, 0.3) * 0.3, gapK) * mix(1.0, fold, 0.4), torsoK);
+    metalK = 0.55 * torsoK * (1.0 - gapK);
+    roughK = mix(0.92, 0.45, torsoK * (1.0 - gapK));
   } else if (uMode.x > 2.5) {
     float chestK = torsoK * step(ax, 0.2) * step(1.0, b.y);
     dress = mix(dress, vec3(0.58, 0.6, 0.64) * mix(1.0, fold, 0.35), chestK);
@@ -664,6 +823,20 @@ export function dressFolk(inst: Object3D, d: Dress, team: string, seed: number):
   };
 }
 
+/** Headgear of the wearer's nation over a sculpted soldier's or rider's own helmet, hung on the head bone. */
+export function wearHat(inst: Object3D, hat: Hat, team: string, k = 1.12): void {
+  const head = boneOf(inst, 'head');
+  if (!head) return;
+  inst.updateMatrixWorld(true);
+  const h = piece(`hat|${hat}|${team}`, () => buildHat(hat, team));
+  const at = inst.worldToLocal(head.getWorldPosition(new Vector3()));
+  h.position.set(at.x, at.y + 0.1, at.z + 0.01);
+  h.scale.setScalar(k);
+  inst.add(h);
+  h.updateMatrixWorld(true);
+  head.attach(h);
+}
+
 /** A closed ceramic helmet over a sculpted soldier's own headgear (nuclear era). */
 export function makeVisor(inst: Object3D, team: string): void {
   const head = inst.getObjectByName('head');
@@ -751,6 +924,10 @@ export function poseFor(stance: Stance, anim: FolkAnim, tool: Tool | 'none', t: 
     case 'heavy':
       if (anim === 'attack') return { ...strike([-0.12, 0.42, 0.04], [-0.3, 0.7, -0.65], [0.04, -0.12, 0.42], [0.3, -0.25, 0.95], hit, -0.15, 0.42, -0.3, 0.3), grip2: 0.24 };
       return { ...rest, r: [-0.16, -0.2, 0.28], dr: [0.62, 0.72, 0.1], grip2: 0.32 };
+    case 'aim':
+      // A crossbow in both hands: level at the cheek to shoot, across the body on the march.
+      if (anim === 'attack') return { ...rest, r: [-0.1, 0.14, 0.24 - 0.05 * Math.max(0, 1 - t * 5)], dr: [0.06, 0.02, 1], grip2: 0.26, turn: -0.2 };
+      return { ...rest, r: [-0.2, -0.16, 0.22], dr: [0.62, 0.42, 0.66], grip2: 0.26 };
   }
 }
 

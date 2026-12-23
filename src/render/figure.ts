@@ -1,4 +1,4 @@
-import type { EntityKind } from '../entities/types';
+import { isSiege, kindDef, type EntityKind } from '../entities/types';
 import { PAL } from './palette';
 import { makeCanvas, shadeHex, type Sprite } from './sprites';
 
@@ -926,9 +926,9 @@ function launcherSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
 /** Build one animation frame (facing right). `tick` drives rotor/exhaust flicker. */
 export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): Sprite {
   const { kind, faction } = look;
-  if (kind === 'cavalry' || (kind === 'unique' && faction === 'sun')) return horseRider(look, anim, frame);
+  if (kindDef(kind, faction).role === 'cavalry') return horseRider(look, anim, frame);
   if (kind === 'tank') return tankSprite(look, anim, frame);
-  if (kind === 'siege') return siegeSprite(look, anim, frame);
+  if (isSiege(kind)) return siegeSprite(look, anim, frame);
   if (kind === 'aircraft') return aircraftSprite(look, anim, frame, tick);
   if (kind === 'fighter' || kind === 'bomber') return planeSprite(look, anim, frame, tick);
   if (kind === 'flaktrack') return flakSprite(look, anim, frame);
@@ -946,6 +946,6 @@ export function lookKey(look: UnitLook): string {
   if (kind === 'worker') return `${kind}|${era >= 5 ? 2 : era >= 3 ? 1 : 0}|${tool}`;
   if (kind === 'hero' || kind === 'healer') return `${kind}|${era >= 5 ? 1 : 0}`;
   if (kind === 'cavalry') return `${kind}|${Math.min(era, 4)}`;
-  if (kind === 'siege') return `${kind}|${era <= 3 ? (era >= 3 ? 1 : 0) : era <= 5 ? 2 : era >= 7 ? 4 : 3}`;
+  if (isSiege(kind)) return `${kind}|${era <= 3 ? (era >= 3 ? 1 : 0) : era <= 5 ? 2 : era >= 7 ? 4 : 3}`;
   return `${kind}|${era}`;
 }

@@ -1,6 +1,7 @@
 import { CAMPAIGN, CHAPTERS, chapterById, type ChapterDef } from '../entities/campaign';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { ERAS } from '../entities/eras';
+import { factionOf } from '../entities/factions';
 import { mapTypeOf } from '../entities/maptypes';
 import type { GameState } from '../engine/state';
 import { GOAL, timeLeft } from '../systems/mission';
@@ -17,6 +18,8 @@ const STORE = 'epochs.campaign.v1';
 export interface CampaignProgress {
   /** Ids of finished chapters. */
   done: string[];
+  /** Chapters open regardless of what is finished (see `carriedOver`). */
+  open?: string[];
   difficulty: number;
 }
 
@@ -28,15 +31,27 @@ function store(): Storage | null {
   }
 }
 
+/** The chapters the first campaign had; the nations' chapters were added between them later. */
+const FIRST_CHAPTERS = ['flood', 'hunt', 'salt', 'caravan', 'ford', 'sands', 'banner', 'crown', 'guns', 'engine', 'smoke', 'locks', 'skyfall', 'longnight', 'lastfire'];
+
+/** Progress saved before the nations' chapters: the chapter that was open next stays open. */
+export function carriedOver(done: string[]): string[] {
+  const next = FIRST_CHAPTERS[Math.max(-1, ...done.map((id) => FIRST_CHAPTERS.indexOf(id))) + 1];
+  return next ? [next] : [];
+}
+
 export function loadProgress(): CampaignProgress {
   try {
     const raw = JSON.parse(store()?.getItem(STORE) ?? 'null') as Partial<CampaignProgress> | null;
+    const known = (ids: unknown): string[] => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && chapterById(id)) : []);
+    const done = known(raw?.done);
     return {
-      done: Array.isArray(raw?.done) ? raw!.done.filter((id) => typeof id === 'string' && chapterById(id)) : [],
+      done,
+      open: Array.isArray(raw?.open) ? known(raw!.open) : carriedOver(done),
       difficulty: typeof raw?.difficulty === 'number' && DIFFICULTIES[raw.difficulty] ? raw.difficulty : DEFAULT_DIFFICULTY,
     };
   } catch {
-    return { done: [], difficulty: DEFAULT_DIFFICULTY };
+    return { done: [], open: [], difficulty: DEFAULT_DIFFICULTY };
   }
 }
 
@@ -59,7 +74,7 @@ export function markDone(id: string): void {
  * chapter is (so progress from before new chapters were added still counts).
  */
 export function unlockedChapter(p: CampaignProgress, i: number): boolean {
-  return i === 0 || CHAPTERS.slice(i - 1).some((c) => p.done.includes(c.id));
+  return i === 0 || !!p.open?.includes(CHAPTERS[i].id) || CHAPTERS.slice(i - 1).some((c) => p.done.includes(c.id));
 }
 
 /** Reload the page into a mission or back to the campaign screen, keeping display options. */
@@ -170,6 +185,9 @@ function fillBriefing(el: HTMLElement, c: ChapterDef): void {
   );
   const land = h('div', 'camp-b-land');
   land.append(h('span', 'camp-b-land-name', mapTypeOf(c.map).name), document.createTextNode(c.landNote));
+  const sides = h('div', 'camp-b-land camp-b-sides');
+  const people = factionOf(c.people ?? CAMPAIGN.faction).name;
+  sides.append(h('span', 'camp-b-land-name', 'You lead'), document.createTextNode(`${c.people ? people : `${CAMPAIGN.home} (${people})`}, against ${factionOf(c.enemy).name}`));
   const story = h('div', 'camp-b-story');
   for (const p of c.briefing) story.append(h('p', undefined, p));
   const by = h('div', 'camp-b-by', `told by ${CAMPAIGN.narrator}, Wayfinder of the Long Road`);
@@ -177,7 +195,7 @@ function fillBriefing(el: HTMLElement, c: ChapterDef): void {
   goals.append(h('div', 'camp-b-h', 'Objectives'));
   for (const g of c.goals) if (!g.hidden) goals.append(h('div', g.secondary ? 'camp-goal secondary' : 'camp-goal', `${g.secondary ? '◇' : '◆'} ${g.text}${g.secondary ? ' (optional)' : ''}`));
   goals.append(h('div', 'camp-goal more', '… and more, as the story unfolds.'));
-  el.append(land, story, by, goals);
+  el.append(sides, land, story, by, goals);
 }
 
 function clock(ticks: number): string {
