@@ -1,4 +1,5 @@
 import { idx } from '../engine/map';
+import { hiddenFrom } from '../engine/depth';
 import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 
@@ -33,6 +34,7 @@ export class Visibility {
     if (this.revealAll || s.c.owner[id] === this.player) return true;
     const p = s.c.position[id];
     if (!p) return false;
+    if (hiddenFrom(s, id, this.player)) return false;
     const def = KINDS[s.c.kind[id]];
     if (!def.isBuilding) return this.tile(Math.floor(p.x), Math.floor(p.y)) === 2;
     if (this.seen.has(id)) return true;
