@@ -8,7 +8,7 @@ import { fly, mendAircraft } from './flight';
 const ARRIVE_EPS = 0.06;
 const UNIT_RADIUS = 0.28;
 /** Ships keep at least this far apart (hulls are bigger than soldiers). */
-const SHIP_GAP = 0.9;
+const SHIP_GAP = 1.1;
 /** Aircraft keep at least this far apart. */
 const AIR_GAP = 0.8;
 

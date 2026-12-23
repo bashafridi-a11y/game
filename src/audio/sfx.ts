@@ -1,9 +1,11 @@
 import { ResourceKind } from '../engine/map';
 import { becameField } from '../engine/world';
-import type { EntityId, GameState } from '../engine/state';
+import type { EntityId, GameState, Missile } from '../engine/state';
+import { missileKey } from '../systems/missiles';
 import { defOf } from '../engine/state';
 import { dugGun, unitEra } from '../engine/stats';
-import type { EntityKind } from '../entities/types';
+import { hiddenFrom } from '../engine/depth';
+import { KINDS, isVehicle, type EntityKind } from '../entities/types';
 
 /**
  * Battle and world sound effects, derived from sim state each frame (like the
@@ -18,6 +20,7 @@ export type SfxId =
   | 'catapult' | 'boulder' | 'cannon' | 'rocket'
   | 'expl_small' | 'expl_large' | 'nuke' | 'siren' | 'bell'
   | 'tank_move' | 'tank_fire' | 'jet' | 'heli'
+  | 'torpedo' | 'waterblast' | 'sonar'
   | 'horse_whinny' | 'gallop' | 'collapse' | 'cry' | 'fire';
 
 export interface SfxDef {
@@ -59,6 +62,9 @@ export const SFX: Record<SfxId, SfxDef> = {
   tank_fire: { gain: 0.8, max: 2, gap: 0.15, vary: 0.05 },
   jet: { gain: 0.5, max: 1, gap: 3, vary: 0.05 },
   heli: { gain: 0.45, max: 1, gap: 3, vary: 0.05 },
+  torpedo: { gain: 0.5, max: 3, gap: 0.15, vary: 0.08 },
+  waterblast: { gain: 0.75, max: 3, gap: 0.15, vary: 0.08 },
+  sonar: { gain: 0.45, max: 1, gap: 4, vary: 0.02 },
   horse_whinny: { gain: 0.45, max: 1, gap: 2.5, vary: 0.08 },
   gallop: { gain: 0.35, max: 2, gap: 1, vary: 0.06 },
   collapse: { gain: 0.8, max: 2, gap: 0.3, vary: 0.05 },
@@ -74,13 +80,13 @@ export function sfxPath(id: SfxId): string {
 
 /** The weapon sound of a unit or building firing, from its kind and era (same buckets as the 3D shots). */
 export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean, gun = false): SfxId | null {
-  if (heal) return null;
+  if (heal || KINDS[kind].missile || KINDS[kind].salvo) return null; // missiles are heard on their own
   if (gun) return era >= 7 ? 'railgun' : 'mg';
   if (kind === 'siege' || kind === 'siegeship' || kind === 'bombard') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'castle') return era <= 3 ? 'bow' : era >= 7 ? 'railgun' : era === 6 ? 'rocket' : 'cannon';
   if (kind === 'repeater' && era >= 4 && era < 7) return 'mg';
   if (kind === 'firetower') return era >= 7 ? 'railgun' : 'fire';
-  if (kind === 'warship') return era <= 3 ? 'bow' : era >= 6 ? 'rocket' : 'cannon';
+  if (kind === 'warship' || kind === 'destroyer') return era <= 3 ? 'bow' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'tank') return era >= 7 ? 'railgun' : 'tank_fire';
   if (kind === 'bomber') return null; // bombs are heard where they land
   if (kind === 'flak' || kind === 'flaktrack') return era >= 7 ? 'railgun' : era === 6 ? 'rocket' : kind === 'flak' ? 'cannon' : 'mg';
@@ -139,9 +145,31 @@ export class SfxDirector {
   private nextWork = new Map<EntityId, number>();
   private nextEngine = new Map<EntityId, number>();
   private strikesHeard = new Set<string>();
+  private flying = new Map<string, Missile>();
+  private contacts = new Set<EntityId>();
   private lastTick = -1;
 
-  constructor(private out: SfxOut, private rand: () => number = Math.random) {}
+  constructor(private out: SfxOut, private rand: () => number = Math.random, private player = 0) {}
+
+  /** Missiles and torpedoes: heard as they leave and as they land. */
+  private missiles(s: GameState, first: boolean, tileVisible: (x: number, y: number) => boolean): void {
+    const now = new Set<string>();
+    for (const m of s.missiles) {
+      if (m.start > s.tick) continue;
+      const key = missileKey(m);
+      now.add(key);
+      // Of a salvo every third rocket is heard, or it would be one long roar.
+      if (!this.flying.has(key) && !first && !(KINDS[m.kind].salvo && m.start % 3) && tileVisible(Math.floor(m.x0), Math.floor(m.y0))) this.out.emit(KINDS[m.kind].missile?.under ? 'torpedo' : 'rocket', m.x0, m.y0);
+      this.flying.set(key, { ...m });
+    }
+    for (const [key, m] of this.flying) {
+      if (now.has(key)) continue;
+      this.flying.delete(key);
+      const small = !!KINDS[m.kind].salvo;
+      if (small && m.start % 3) continue;
+      if (tileVisible(Math.floor(m.x), Math.floor(m.y))) this.out.emit(KINDS[m.kind].missile?.under ? 'waterblast' : small ? 'expl_small' : 'expl_large', m.x, m.y);
+    }
+  }
 
   update(s: GameState, canSee: (id: EntityId) => boolean, tileVisible: (x: number, y: number) => boolean): void {
     if (s.tick === this.lastTick) return;
@@ -160,7 +188,7 @@ export class SfxDirector {
       const era = owner ? (def.isBuilding ? owner.era : unitEra(owner, kind)) : 0;
       const cx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
       const cy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: kind === 'tank' || kind === 'flaktrack' || !!def.flying || kind === 'siege', visible });
+      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: isVehicle(kind) || !!def.flying || !!def.naval, visible });
 
       // Weapons: a new lastShot means the unit just attacked.
       const cb = s.c.combat[id];
@@ -194,10 +222,10 @@ export class SfxDirector {
 
       // Engines and hooves while moving.
       const moving = !!s.c.mover[id] || !!def.winged; // aeroplanes never stop
-      if (moving && (kind === 'tank' || kind === 'flaktrack' || kind === 'cavalry' || def.flying)) {
+      if (moving && ((isVehicle(kind) && kind !== 'siege') || kind === 'cavalry' || def.flying)) {
         const due = this.nextEngine.get(id) ?? s.tick;
         if (s.tick >= due) {
-          const id2: SfxId = kind === 'tank' || kind === 'flaktrack' ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
+          const id2: SfxId = isVehicle(kind) && kind !== 'siege' ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
           this.out.emit(id2, cx, cy);
           this.nextEngine.set(id, s.tick + (def.flying ? 80 : 50) + Math.floor(this.rand() * 30));
         }
@@ -215,6 +243,18 @@ export class SfxDirector {
       if (e.building) this.out.emit('collapse', e.x, e.y);
       else if (e.machine) this.out.emit(e.kind === 'siege' ? 'collapse' : e.kind === 'drone' ? 'expl_small' : 'expl_large', e.x, e.y);
       else this.out.emit('cry', e.x, e.y);
+    }
+
+    this.missiles(s, first, tileVisible);
+
+    // A ping when an enemy submarine shows up on sonar.
+    for (const id of s.entities) {
+      if (!s.c.sub[id] || s.c.sub[id].up || s.c.owner[id] === this.player) continue;
+      if (hiddenFrom(s, id, this.player)) this.contacts.delete(id);
+      else if (!this.contacts.has(id)) {
+        this.contacts.add(id);
+        if (!first && canSee(id)) this.out.emit('sonar', s.c.position[id].x, s.c.position[id].y);
+      }
     }
 
     // Delayed impacts.

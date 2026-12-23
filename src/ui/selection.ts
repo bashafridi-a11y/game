@@ -125,9 +125,9 @@ export class SelectionController {
         }
         continue;
       }
-      // The body stands above its foot point; an aircraft well above it, and it is a bigger mark.
-      const up = 0.35 + (flightAlt(s.c.kind[id]) * HEIGHT_PX) / TILE_H / 2;
-      const d = Math.hypot(wx - p.x + up, wy - p.y + up) * (def.flying ? 0.75 : 1);
+      // The body stands above its foot point; an aircraft well above it, and it is a bigger mark. Ships lie low and long.
+      const up = (def.naval ? 0.18 : 0.35) + (flightAlt(s.c.kind[id]) * HEIGHT_PX) / TILE_H / 2;
+      const d = Math.hypot(wx - p.x + up, wy - p.y + up) * (def.flying ? 0.75 : def.naval ? 0.72 : 1);
       if (d < bestD) {
         unit = id;
         bestD = d;

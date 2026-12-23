@@ -68,7 +68,10 @@ export function applyCommand(s: GameState, cmd: Command): void {
   const player = s.players[cmd.player];
   switch (cmd.type) {
     case 'move':
-      for (const id of owned) clearOrders(s, id);
+      for (const id of owned) {
+        clearOrders(s, id);
+        delete s.c.base[id]; // sent somewhere for good
+      }
       groupMove(s, owned, cmd.x, cmd.y, !!cmd.formation);
       // Moving units ignore enemies until they arrive.
       for (const id of owned) setPassive(s, id);
@@ -104,6 +107,17 @@ export function applyCommand(s: GameState, cmd: Command): void {
         if (s.c.kind[id] !== 'drone') continue;
         clearOrders(s, id);
         startSurvey(s, id);
+      }
+      break;
+    case 'dive':
+      for (const id of owned) if (s.c.sub[id]) s.c.sub[id].up = !cmd.down;
+      break;
+    case 'base':
+      if (s.c.kind[cmd.target] === undefined || !KINDS[s.c.kind[cmd.target]].deck || s.c.owner[cmd.target] !== cmd.player) break;
+      for (const id of owned) {
+        if (!KINDS[s.c.kind[id]].winged) continue;
+        clearOrders(s, id);
+        s.c.base[id] = cmd.target;
       }
       break;
     case 'attackMove': {

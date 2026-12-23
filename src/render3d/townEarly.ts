@@ -2,6 +2,7 @@ import { BufferGeometry, CylinderGeometry, ConeGeometry, Euler, LatheGeometry, S
 import { hash2 } from '../engine/rng';
 import { Face, flag, flat, herald } from './stoneCastle';
 import { FRONT, TAU, barrel, casement, cart, crate, door, dummy, fence, framing, gableEnds, hearth, logPile, roundThatch, sacks, shieldOn, spearRack, stakes, target, tent, thatchRoof, washing, type TownKit } from './townKit';
+import { stocks, timberStack, yardAnchor } from './yard3d';
 
 /**
  * Town buildings of the Stone, Bronze and Iron Ages: hide tents and reed
@@ -439,40 +440,52 @@ function net(k: TownKit, x: number, z: number, yaw: number, w = 0.5): void {
 
 function dock(k: TownKit, era: number): void {
   if (era === 0) {
-    k.within(-0.3, 0, -0.35, 0, () => {
-      for (const a of [-1, 1]) for (const b of [-1, 1]) k.cyl('log', a * 0.58, 0, b * 0.36, 0.035, 0.042, 0.56, 7);
+    k.within(-0.36, 0, -0.42, 0, () => {
+      for (const a of [-1, 0, 1]) for (const b of [-1, 1]) k.cyl('log', a * 0.58, 0, b * 0.36, 0.035, 0.042, 0.56, 7);
       k.box('daub', 0, 0, -0.34, 1.16, 0.52, 0.05);
       k.box('daub', -0.57, 0, 0, 0.05, 0.52, 0.7);
-      thatchRoof(k, 0, 0.54, 0, 1.24, 0.8, 0.56);
+      for (const b of [-1, 1]) k.tube('log', -0.62, 0.54, b * 0.36, 1.24, 0.03, 0.026);
+      thatchRoof(k, 0, 0.56, 0, 1.28, 0.84, 0.56);
       boat(k, 0.05, 0.02, 0, 0.9);
     });
-    boat(k, 0.72, 0.55, -0.5, 0.95);
-    dryingRack(k, -0.62, 0.62, 0.1, 'fish', 0.6);
-    net(k, 0.68, -0.78, 0, 0.55);
-    totem(k, -1.0, 0.98, 0.66);
-    basket(k, -0.1, 0.55, 'fish');
+    // A dugout on rollers with a fire to char it hollow, logs waiting their turn.
+    for (let i = 0; i < 5; i++) k.tube('log', -0.42 + i * 0.27, 0.035, 0.5, 0.46, 0.032, 0.03, 0, -Math.PI / 2);
+    k.within(0.12, 0.05, 0.73, 0, () => boat(k, 0, 0, 0, 1.35));
+    hearth(k, 1.04, 0.66, 0.11);
+    logPile(k, 0.92, -0.98, 0.7, 3, 0.1, 0.055);
+    boat(k, 1.02, -0.32, -1.35, 0.95);
+    dryingRack(k, -0.72, 1.12, 0.05, 'fish', 0.6);
+    net(k, 0.42, -1.12, 0, 0.55);
+    totem(k, -1.12, 0.86, 0.66);
+    basket(k, -0.62, 0.5, 'fish');
+    basket(k, -0.82, 0.56, 'fish');
     return;
   }
   const iron = era >= 2;
-  k.within(-0.22, 0, -0.32, 0, () => {
+  k.within(-0.34, 0, -0.6, 0, () => {
     thatchedHouse(k, 1.5, 0.95, 0.52, 0.72, iron, 2);
-    // Boat door in the gable.
+    // Boat door in the gable, and a boat drawn half out of it.
     const e = new Face(k, 0.75, 0, 0);
     e.box('black', 0.022, 0.02, 0, 0.03, 0.5, 0.52);
     for (const s of [-1, 1]) e.box('beam', 0.03, 0, s * 0.28, 0.05, 0.54, 0.05);
     e.box('beam', 0.03, 0.52, 0, 0.05, 0.05, 0.62);
-  });
-  boat(k, 0.86, -0.3, 0, 0.82);
-  boat(k, 0.35, 0.86, 0.25, 0.95);
-  net(k, -0.75, 0.72, 0.1, 0.6);
-  dryingRack(k, 1.0, 0.36, Math.PI / 2, 'fish', 0.5);
+    shieldOn(e, 0.72, 0, 0.09);
+  }, 0.86);
+  for (let i = 0; i < 4; i++) k.tube('log', 0.5 + i * 0.2, 0.028, -0.8, 0.4, 0.024, 0.022, 0, -Math.PI / 2);
+  k.within(0.78, 0.03, -0.6, 0, () => boat(k, 0, 0, 0, 0.92));
+  stocks(k, era, -0.05, 0.62);
+  timberStack(k, -0.9, 0.0, 0.03);
+  net(k, 0.92, -1.12, 0, 0.6);
+  dryingRack(k, 1.22, 0.1, Math.PI / 2, 'fish', 0.5);
   if (iron) {
-    barrel(k, -0.28, 0.6);
-    barrel(k, -0.14, 0.66);
-    crate(k, -1.08, 0.36, 0.18, 0.3);
-  } else jars(k, -0.2, 0.62, 3);
-  basket(k, -0.4, 0.98, 'fish');
-  flag(k, -1.12, 0, -0.98, 1.4, 0.36);
+    k.box('ashlarDark', 0, 0, 1.3, 2.6, 0.05, 0.12);
+    barrel(k, 0.2, -0.1);
+    barrel(k, 0.34, -0.04);
+    crate(k, 0.56, -0.08, 0.18, 0.3);
+    yardAnchor(k, 1.16, 0.68, 0.8, 0.8);
+  } else jars(k, 0.24, -0.08, 3);
+  basket(k, 1.16, 1.06, 'fish');
+  flag(k, -1.22, 0, -1.14, 1.4, 0.36);
 }
 
 /** Draws an early building; false when the kind has no early design. */

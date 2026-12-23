@@ -25,6 +25,7 @@ import {
   SRGBColorSpace,
   Scene,
   Vector2,
+  Quaternion,
   Vector3,
   UnsignedIntType,
   WebGLRenderTarget,
@@ -51,7 +52,7 @@ import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
-import { KINDS, STRIKE, flightAlt, type EntityKind } from '../entities/types';
+import { KINDS, STRIKE, flightAlt, isVehicle, type EntityKind } from '../entities/types';
 import { dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { DIG, gunsWhenDug } from '../entities/digin';
 import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
@@ -64,6 +65,9 @@ import { drawGuardMarks, type GuardMark } from '../render/guard';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
+import { Missiles3D } from './missiles3d';
+import { underwater } from '../engine/depth';
+import { diveShade } from './diveShade';
 import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
 import { SoftFog } from '../render/fog';
@@ -73,9 +77,12 @@ import { Assets } from './assets';
 import { buildingGeometry } from './buildings3d';
 import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
 import { allModels, teamOf } from './catalog';
-import { makePier, registerNavy } from './navy3d';
+import { registerNavy } from './navy3d';
+import { makeWake, type Wake } from './wake';
+import { makePier } from './yard3d';
 import { registerAir } from './air3d';
 import { registerArms } from './arms3d';
+import { registerLaunchers } from './launchers3d';
 import { inkWidth } from './craftKit';
 import { registerVehicles } from './vehicles3d';
 import { registerRecon } from './recon3d';
@@ -106,6 +113,9 @@ type OverlayState = {
 };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
 
+/** Share of a submarine's height above the water that goes under when it dives. */
+const DIVE_DEPTH = 0.72;
+
 interface Ent {
   key: string;
   obj: Group;
@@ -135,8 +145,14 @@ interface Ent {
   z: number;
   /** Out of the player's sight: kept, not drawn. */
   hidden: boolean;
+  /** Submarine: how far down it is, 0 (surface) to 1. */
+  dive?: number;
+  /** Its dark shape seen through the water while it is down. */
+  shade?: Mesh;
   /** Flyers: eased ground height under them, roll and pitch. */
   air?: { y: number; bank: number; pitch: number };
+  /** Ships: the white water round the hull. */
+  wake?: Wake;
 }
 
 /** An order just given: the units react at once, before the next sim tick carries it out. */
@@ -160,6 +176,8 @@ interface Dying {
   y0?: number;
   /** Shot-down aircraft: height, drift and heading at the moment it was hit. */
   fall?: { alt: number; vx: number; vz: number; yaw: number; crashed: boolean };
+  /** Sinking ships: heading and hull length. */
+  sink?: { yaw: number; len: number };
 }
 
 /** Seconds a shot-down aircraft takes to reach the ground. */
@@ -328,7 +346,10 @@ export class Renderer3D {
   private seed = -1;
   private ents = new Map<EntityId, Ent>();
   private dying: Dying[] = [];
+  private tmp = new Vector3();
+  private tmpQ = new Quaternion();
   private fx3 = new Effects3D();
+  private missiles = new Missiles3D();
   /** Shots whose impact effect has played (shooter id : shot tick). */
   private impacts = new Set<string>();
   private blastsSeen = new Set<string>();
@@ -400,16 +421,20 @@ export class Renderer3D {
       this.composer.addPass(this.gtao);
     }
     this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.14, 0.5, 0.95);
+    // One broken pixel (not a number, or absurdly bright) would spread through the blur over half the screen: tame it.
+    const glow = this.bloom.materialHighPassFilter;
+    glow.fragmentShader = glow.fragmentShader.replace(/(vec4 texel = [^;]+;)/, '$1\n float sum = dot(texel, vec4(1.0));\n if (isnan(sum) || isinf(sum)) texel = vec4(0.0);\n texel = min(texel, vec4(40.0));');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new ShaderPass(GradeShader));
     this.composer.addPass(new OutputPass());
     this.smaa = new SMAAPass();
     this.composer.addPass(this.smaa);
 
-    this.scene.add(this.fx3.root);
+    this.scene.add(this.fx3.root, this.missiles.root);
     registerNavy(this.assets);
     registerAir(this.assets);
     registerArms(this.assets);
+    registerLaunchers(this.assets);
     registerVehicles(this.assets);
     registerRecon(this.assets);
     void this.assets.load(allModels());
@@ -636,7 +661,7 @@ export class Renderer3D {
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
       const gun = !def.isBuilding && dugGun(s, id);
-      if (cb && (def.attack!.range >= 2 || def.heal || def.winged || gun)) {
+      if (cb && !def.missile && !def.salvo && (def.attack!.range >= 2 || def.heal || def.winged || gun)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
@@ -662,6 +687,18 @@ export class Renderer3D {
             const out = gun ? 0.58 / Math.max(0.6, Math.hypot(cb.shotX - sx, cb.shotY - sy)) : 0.08;
             this.fx3.emit('muzzle', sx + (cb.shotX - sx) * out, h0, sy + (cb.shotY - sy) * out, 1, style === 'bullet' ? 0.6 : 1.3);
             if (style !== 'bullet') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
+            const ship = this.ents.get(id);
+            if (ship?.mu?.broadside) {
+              // The whole gun deck speaks: flashes and smoke along the engaged side.
+              const yaw = ship.mo.yaw;
+              const flank = Math.sign(Math.sin(yaw) * (cb.shotX - sx) + Math.cos(yaw) * (cb.shotY - sy)) || 1;
+              for (let g = -3; g <= 3; g++) {
+                const gx = sx + Math.cos(yaw) * g * 0.17 + Math.sin(yaw) * flank * 0.3;
+                const gz = sy - Math.sin(yaw) * g * 0.17 + Math.cos(yaw) * flank * 0.3;
+                this.fx3.emit('muzzle', gx, 0.16, gz, 1, 0.8);
+                this.fx3.emit('smoke', gx, 0.18, gz, 1, 0.55);
+              }
+            }
           }
           if (age >= dur - 1 && !this.impacts.has(key)) {
             this.impacts.add(key);
@@ -795,13 +832,26 @@ export class Renderer3D {
         const ringAt = e?.ringAt ?? -1e9;
         const cover = e?.cover;
         if (e) this.scene.remove(e.obj);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
+        const big = isVehicle(kind) || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
           e.mu = mu;
           if (!def.flying && !def.naval) e.xray = new Xray(mu.root, owner.color);
           e.height = mu.height;
+          if (mu.hull) {
+            // Foam at the waterline, and a selection ring as long as the ship.
+            const { len, beam, mid } = mu.hull;
+            e.wake = makeWake(len, beam, hash2(id, 6, 2));
+            e.wake.mesh.position.x = mid;
+            mu.body.add(e.wake.mesh, e.ring);
+            e.ring.position.x = mid;
+            e.ring.position.y = 0.05;
+            e.ring.userData.oval = [len * 0.6, Math.max(0.3, beam * 0.95)];
+            e.obj.children.forEach((c) => {
+              if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
+            });
+          }
         } else {
           const rig = makeRig(look);
           e = this.makeEnt(key, false, rig.root, big ? 0.42 : 0.28, owner.color);
@@ -836,7 +886,7 @@ export class Renderer3D {
         const a = (e.air ??= { y: gy(ix, iz), bank: 0, pitch: 0 });
         a.y += (gy(ix, iz) - a.y) * (1 - Math.exp(-dt / 0.5));
       }
-      const uy = def.flying ? e.air!.y : def.naval ? 0.02 : gy(ix, iz);
+      const uy = def.flying ? e.air!.y : def.naval ? 0.02 - this.sink(s, e, id, dt) : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
       // Off screen: neither drawn nor animated.
       const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
@@ -892,18 +942,20 @@ export class Renderer3D {
         face = null; // an aeroplane points where it flies
         turnTo(e.mo, -flight.h, 0.07, dt);
       }
-      const machine = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || !!def.naval;
+      const machine = isVehicle(kind) || !!def.flying || !!def.naval;
       if (face) {
         const dx = face[0] - ix;
         const dz = face[1] - iz;
-        if (dx * dx + dz * dz > 1e-4) turnTo(e.mo, Math.atan2(-dz, dx), machine ? 0.14 : 0.06, dt);
+        if (dx * dx + dz * dz > 1e-4) {
+          let to = Math.atan2(-dz, dx);
+          // A ship of the line shows its nearer flank to the enemy.
+          if (e.mu?.broadside && (striking || foe) && !mover && !heed) to += Math.sin(e.mo.yaw - to) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+          turnTo(e.mo, to, e.mu?.broadside ? 0.35 : machine ? 0.14 : 0.06, dt);
+        }
       }
       if (moving) {
-        const heavy = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry';
-        if (def.naval) {
-          // A wake of white water astern.
-          if (Math.random() < dt * 6) this.fx3.emit('steam', ix - (pos.x - pr!.x) * 8, 0.05, iz - (pos.y - pr!.y) * 8, 1, 0.25);
-        } else if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
+        const heavy = isVehicle(kind) || kind === 'cavalry';
+        if (!def.flying && !def.naval && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
       }
       let tool: Tool3 = 'none';
       if (w) {
@@ -922,7 +974,7 @@ export class Renderer3D {
           const aimAt = cb?.target ? s.c.position[cb.target] : undefined;
           const half = aimAt && KINDS[s.c.kind[cb!.target]].isBuilding ? KINDS[s.c.kind[cb!.target]].size / 2 : 0;
           const to = aimAt ? [aimAt.x + half, aimAt.y + half] : striking ? [cb!.shotX, cb!.shotY] : null;
-          act.aim(to ? Math.atan2(-(to[1] - iz), to[0] - ix) - e.mo.yaw : 0, dtMs);
+          act.aim(to ? Math.atan2(-(to[1] - iz), to[0] - ix) - e.mo.yaw : null, dtMs);
           act.update(dtMs);
         }
         if (onScreen) e.mu.update(anim, dtMs, tool, w && w.carry > 0 ? w.carryKind : null, setOff ? def.speed : e.mo.speed);
@@ -934,6 +986,26 @@ export class Renderer3D {
           e.air.bank += (Math.max(-0.75, Math.min(0.75, -rate * (airship ? 0.06 : def.winged ? 0.34 : 0.12))) - e.air.bank) * ease;
           e.air.pitch += ((def.winged ? 0 : -0.16 * Math.min(1, e.mo.speed / def.speed)) - e.air.pitch) * ease;
           e.mu.lean?.(e.mo.yaw, e.air.bank, e.air.pitch);
+        }
+        if (def.naval && onScreen) {
+          if (e.wake) {
+            // A dived submarine leaves only the thin trail of its periscope.
+            const down = e.dive ?? 0;
+            e.wake.update(moving ? (e.mo.speed / def.speed) * (1 - 0.7 * down) : 0, dt);
+            e.wake.mesh.visible = moving || down < 0.5;
+            e.wake.mesh.position.y = 0.04 + down * e.height * DIVE_DEPTH;
+          }
+          // Funnels smoke, thicker under way; a badly hit ship burns.
+          for (const f of e.mu.funnels) if (Math.random() < dt * (moving ? 5 : 1.2)) {
+            f.getWorldPosition(this.tmp);
+            this.fx3.emit(era <= 5 && Math.random() < 0.5 ? 'blacksmoke' : 'smoke', this.tmp.x, this.tmp.y, this.tmp.z, 1, era <= 5 ? 0.3 : 0.22);
+          }
+          if (hpRatio < 0.5 && e.mu.hull && Math.random() < dt * (hpRatio < 0.25 ? 14 : 5)) {
+            const at = (hash2(id, 8, 1 + Math.floor(Math.random() * 2)) - 0.5) * e.mu.hull.len * 0.6;
+            const [bx, bz] = [ix + Math.cos(e.mo.yaw) * at, iz - Math.sin(e.mo.yaw) * at];
+            this.fx3.emit(hpRatio < 0.25 ? 'blacksmoke' : 'smoke', bx, 0.24, bz, 1, 0.45);
+            if (hpRatio < 0.25) this.fx3.emit('fire', bx, 0.2, bz, 1, 0.9);
+          }
         }
         if (def.flying && hpRatio < 0.5 && Math.random() < dt * (hpRatio < 0.25 ? 16 : 7)) this.fx3.emit(hpRatio < 0.25 ? 'blacksmoke' : 'smoke', ix, uy + flightAlt(kind) + 0.2, iz, 1, 0.5);
       } else {
@@ -947,7 +1019,7 @@ export class Renderer3D {
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
         const top = project(ix, uy + e.height + 0.1, iz);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry' || !!def.winged;
+        const big = isVehicle(kind) || kind === 'cavalry' || !!def.winged;
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing, group });
       }
     }
@@ -976,12 +1048,16 @@ export class Renderer3D {
         if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
       });
       e.obj.visible = true;
-      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y, fall: e.air && !e.building ? { alt: flightAlt(e.kind), vx: Math.cos(e.mo.yaw) * e.mo.speed, vz: -Math.sin(e.mo.yaw) * e.mo.speed, yaw: e.mo.yaw, crashed: false } : undefined });
+      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y, fall: e.air && !e.building ? { alt: flightAlt(e.kind), vx: Math.cos(e.mo.yaw) * e.mo.speed, vz: -Math.sin(e.mo.yaw) * e.mo.speed, yaw: e.mo.yaw, crashed: false } : undefined, sink: e.mu?.hull && !e.building ? { yaw: e.mo.yaw, len: e.mu.hull.len } : undefined });
+      if (e.wake) {
+        e.wake.mesh.visible = false;
+        this.fx3.explode(e.x, e.z, 0.8, 0.15);
+      }
       if (e.air) this.fx3.explode(e.x, e.z, 0.45, e.obj.position.y + flightAlt(e.kind));
       e.xray?.show(false);
       e.mu?.die();
       const ey = gy(e.x, e.z);
-      if (!e.building && !e.air) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
+      if (!e.building && !e.air && !e.wake) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
       if (e.building) {
         // Collapse: a burst of dust and debris, then smoke over the ruin.
         this.fx3.emit('dust', e.x, ey, e.z, 14 + 8 * e.size, 0.6 + e.size * 0.45);
@@ -999,7 +1075,7 @@ export class Renderer3D {
     }
     this.dying = this.dying.filter((d) => {
       const age = (this.time - d.t0) / 1000;
-      const life = d.spin === 0 ? 6 : d.building ? 2 : d.mu ? 3.2 : 2.4;
+      const life = d.sink ? 5 : d.spin === 0 ? 6 : d.building ? 2 : d.mu ? 3.2 : 2.4;
       if (age > life) {
         this.scene.remove(d.obj);
         return false;
@@ -1014,6 +1090,20 @@ export class Renderer3D {
         inner.scale.y = Math.max(0.02, 1 - k * k);
         inner.rotation.z = 0.06 * d.spin * k;
         inner.position.x = Math.sin(age * 40) * 0.03 * (1 - k);
+      } else if (d.sink && d.mu) {
+        // Holed: she heels over, goes down by the head or stern, and the sea boils where she was.
+        const { yaw, len } = d.sink;
+        const k = Math.min(1, age / 4.6);
+        const down = k * k;
+        d.mu.update('idle', dtMs, 'none');
+        d.obj.quaternion.setFromAxisAngle(this.tmp.set(-Math.sin(yaw), 0, -Math.cos(yaw)), d.spin * 0.5 * Math.min(1, age / 3) ** 1.5);
+        d.obj.quaternion.multiply(this.tmpQ.setFromAxisAngle(this.tmp.set(Math.cos(yaw), 0, -Math.sin(yaw)), d.spin * 0.55 * Math.min(1, age / 2.4)));
+        d.obj.position.y = (d.y0 ?? 0) - down * (0.5 + len * 0.42);
+        const at = (Math.random() - 0.5) * len * 0.8;
+        const [bx, bz] = [d.obj.position.x + Math.cos(yaw) * at, d.obj.position.z - Math.sin(yaw) * at];
+        if (Math.random() < dt * 26) this.fx3.emit('steam', bx, 0.05, bz, 1, 1.1);
+        if (k < 0.7 && Math.random() < dt * 14) this.fx3.emit('blacksmoke', bx, 0.2, bz, 1, 0.8);
+        if (k < 0.5 && Math.random() < dt * 14) this.fx3.emit('fire', bx, 0.2, bz, 1, 1.2);
       } else if (d.fall && d.mu) {
         // Shot down: it spins on along its course, trailing smoke, and breaks up where it hits.
         const f = d.fall;
@@ -1089,6 +1179,7 @@ export class Renderer3D {
     }
     if (this.impacts.size > 4000) this.impacts.clear();
     this.fx3.projectiles(shots3);
+    this.missiles.update(s, interp.alpha, dt, this.fx3, gy, (x, y) => !vis.fog || vis.fog[Math.floor(y) * s.map.width + Math.floor(x)] === 2);
     this.fx3.update(dt);
 
     // Camera and the sun's shadow frustum follow the view.
@@ -1204,6 +1295,24 @@ export class Renderer3D {
     }
   }
 
+  /** How far below its waterline a ship sits: submarines slide under and up again, only the periscope staying out. */
+  private sink(s: GameState, e: Ent, id: EntityId, dt: number): number {
+    if (!s.c.sub[id]) return 0;
+    const want = underwater(s, id) ? 1 : 0;
+    e.dive = e.dive === undefined ? want : e.dive + Math.max(-dt / 1.6, Math.min(dt / 1.6, want - e.dive));
+    const k = e.dive * e.dive * (3 - 2 * e.dive);
+    const depth = k * e.height * DIVE_DEPTH;
+    e.ring.position.y = 0.03 + depth;
+    if (k > 0 && !e.shade) e.obj.add((e.shade = diveShade()));
+    if (e.shade) {
+      e.shade.visible = k > 0.05;
+      e.shade.position.y = 0.02 + depth;
+      e.shade.rotation.y = e.mo.yaw;
+      e.shade.scale.set(1.9, 1, 0.5);
+    }
+    return depth;
+  }
+
   /** Selection ring (with a quick pop when it appears), hover ring, and the flash on an order's target. */
   private showRing(s: GameState, e: Ent, id: EntityId, sel: boolean): void {
     const flash = this.order.target === id && this.time - this.order.at < 500 && Math.floor((this.time - this.order.at) / 125) % 2 === 0;
@@ -1220,7 +1329,10 @@ export class Renderer3D {
     }
     e.ring.visible = true;
     const r = (e.ring.userData.r ??= e.ring.scale.x) as number;
-    e.ring.scale.setScalar(r * (1 + 0.4 * Math.max(0, 1 - (this.time - e.ringAt) / 160)));
+    const pop = 1 + 0.4 * Math.max(0, 1 - (this.time - e.ringAt) / 160);
+    const oval = e.ring.userData.oval as [number, number] | undefined;
+    if (oval) e.ring.scale.set(oval[0] * pop, 1, oval[1] * pop);
+    else e.ring.scale.setScalar(r * pop);
   }
 
   /** Screen-space layer: fog, glints, markers, bars, projectiles, fires, strikes, drag box. */

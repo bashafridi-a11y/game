@@ -15,6 +15,8 @@ import { productionSystem } from './production';
 import { victorySystem } from './victory';
 import { missionSystem } from './mission';
 import { reconSystem } from './recon';
+import { missileSystem } from './missiles';
+import { sonarSystem } from '../engine/depth';
 
 /**
  * Systems advance one aspect of the state by exactly one fixed tick, in a
@@ -31,6 +33,7 @@ export const SYSTEMS: System[] = [
   (s) => economySystem(s),
   (s) => productionSystem(s),
   (s) => combatSystem(s),
+  (s) => missileSystem(s),
   (s) => strikeSystem(s),
   (s) => moraleSystem(s),
   (s) => alarmSystem(s),
@@ -39,6 +42,7 @@ export const SYSTEMS: System[] = [
   (s) => movementSystem(s),
   (s) => frontierSystem(s),
   (s) => reconSystem(s),
+  (s) => sonarSystem(s),
   (s) => fogSystem(s),
   (s) => missionSystem(s),
   (s) => victorySystem(s),

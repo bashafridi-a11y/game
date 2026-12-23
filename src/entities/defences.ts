@@ -9,7 +9,7 @@ import { KINDS, type EntityKind } from './types';
  */
 
 /** Every tower type, in build-menu order. */
-export const TOWER_KINDS: EntityKind[] = ['tower', 'repeater', 'bombard', 'firetower', 'flak'];
+export const TOWER_KINDS: EntityKind[] = ['tower', 'repeater', 'bombard', 'firetower', 'flak', 'rockettower', 'rocketpost', 'missilesite'];
 
 export function isTower(kind: EntityKind): boolean {
   return TOWER_KINDS.includes(kind);
@@ -73,6 +73,8 @@ export function describeLevel(kind: EntityKind, level: number): string {
   const d = KINDS[kind];
   const shots = d.shots?.[level - 1] ?? 1;
   if (shots > (d.shots?.[0] ?? 1)) bits.push(`${shots} shots at once`);
+  const rockets = d.salvo?.rockets[level - 1] ?? 0;
+  if (rockets > (d.salvo?.rockets[0] ?? 0)) bits.push(`${rockets} rockets a salvo`);
   if ((d.splash?.[level - 1] ?? 0) > (d.splash?.[0] ?? 0)) bits.push('wider blast');
   return bits.join(', ');
 }

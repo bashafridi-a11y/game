@@ -6,10 +6,11 @@ import { kickAt, makeAction, swingAt } from '../src/render3d/action';
 import { registerArms, towerGun } from '../src/render3d/arms3d';
 import type { Assets } from '../src/render3d/assets';
 import { unitSpec } from '../src/render3d/catalog';
+import { registerLaunchers } from '../src/render3d/launchers3d';
 import { hasTrim, makeTrim } from '../src/render3d/trims3d';
 import { registerVehicles } from '../src/render3d/vehicles3d';
 
-const MACHINES: EntityKind[] = ['siege', 'tank', 'flaktrack', 'fighter', 'bomber', 'aircraft', 'cavalry'];
+const MACHINES: EntityKind[] = ['siege', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'fighter', 'bomber', 'aircraft', 'cavalry'];
 
 /** Every vertex must be a real number: one bad ring or angle would make the whole craft vanish. */
 function sound(o: Object3D): number {
@@ -29,6 +30,7 @@ describe('aircraft, guns and vehicles', () => {
   registerAir(assets);
   registerArms(assets);
   registerVehicles(assets);
+  registerLaunchers(assets);
 
   for (const kind of MACHINES) {
     it(`has a sound model of the ${kind} in every era, with parts for each upgrade and rank`, () => {
@@ -51,7 +53,7 @@ describe('aircraft, guns and vehicles', () => {
   }
 
   it('arms every tower at every level', () => {
-    for (const [kind, first] of [['flak', 5], ['bombard', 3], ['castle', 3]] as const) {
+    for (const [kind, first] of [['flak', 5], ['bombard', 3], ['castle', 3], ['salvo', 6], ['missile', 6]] as const) {
       for (let era = first; era < 8; era++) for (let level = 1; level <= 3; level++) {
         const gun = towerGun(kind, era, level, '#3f6fb0');
         if (gun) expect(sound((gun as unknown as { root?: Object3D }).root ?? (gun as unknown as Object3D)), `${kind} ${era}`).toBeGreaterThan(100);
@@ -64,7 +66,8 @@ describe('aircraft, guns and vehicles', () => {
     const act = makeAction(tank)!;
     expect(act.hasTurret).toBe(true);
     for (let i = 0; i < 200; i++) act.aim(-3, 16);
-    expect(tank.getObjectByName('turret')!.rotation.y).toBeCloseTo(-3, 2);
+    const q = tank.getObjectByName('turret')!.quaternion;
+    expect(2 * Math.atan2(q.y, q.w)).toBeCloseTo(-3, 2);
   });
 
   it('kicks barrels back and swings throwing arms, then brings both home', () => {

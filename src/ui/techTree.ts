@@ -201,7 +201,7 @@ export function openTechTree(): void {
       else {
         const line0 = lineOf(item.kind);
         const how = !item.from ? `reach the ${ERAS[item.era].name}` : line0 ? `reach the ${ERAS[item.era].name}, then refit the ${line0.name} line at the ${at(line0.building)} (was ${item.from})` : `it changes by itself in the ${ERAS[item.era].name} (was ${item.from})`;
-        line('Get it', `${madeAt(item.kind, faction).map(at).join(' or ')}: ${how}`);
+        line('Get it', `${madeAt(item.kind, faction).map(at).join(' or ')}: ${how}${d.needs ? `; needs the ${at(d.needs)}` : ''}`);
       }
       const stats = [`${maxHpOf(item.kind, item.era, faction)} health`];
       if (d.role) stats.unshift(ROLE_NAME[d.role]);
