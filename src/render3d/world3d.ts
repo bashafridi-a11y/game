@@ -179,7 +179,7 @@ function apron(size: number, id: number, biome: Biome): Mesh {
     map.wrapS = map.wrapT = RepeatWrapping;
     map.colorSpace = SRGBColorSpace;
     map.repeat.set(2, 2);
-    mat = new MeshStandardMaterial({ map, alphaMap: apronAlpha, transparent: true, depthWrite: false, roughness: 1, color: APRON_TINT[biome], polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    mat = new MeshStandardMaterial({ map, alphaMap: apronAlpha, transparent: true, depthWrite: false, roughness: 1, color: APRON_TINT[biome] });
     apronMats.set(biome, mat);
   }
   const m = new Mesh(APRON_GEO, mat);
@@ -187,7 +187,7 @@ function apron(size: number, id: number, biome: Biome): Mesh {
   // Mirrored and turned by quarters, so neighbours never wear the same outline.
   m.scale.set(k * (hash2(id, 7, 1) > 0.5 ? 1 : -1), 1, k);
   m.rotation.y = Math.floor(hash2(id, 7, 2) * 4) * (Math.PI / 2);
-  m.position.y = 0.015;
+  m.position.y = 0.01; // under the thinnest paving (townKit)
   m.receiveShadow = true;
   m.renderOrder = 0;
   return m;
@@ -199,6 +199,9 @@ function ghostly(obj: Object3D): void {
     if (!mesh.isMesh) return;
     const fade = (m: Material) => {
       const c = m.clone();
+      // Copies forget their shader changes: hand them on, so the ghost wears the finished look.
+      c.onBeforeCompile = m.onBeforeCompile;
+      c.customProgramCacheKey = m.customProgramCacheKey;
       c.transparent = true;
       c.opacity = 0.5;
       c.depthWrite = false;
@@ -642,7 +645,7 @@ export class Renderer3D {
             e.mb = mb;
             e.height = mb.height;
             if (!fort && kind !== 'farm') e.obj.add(apron(def.size, id, s.map.biome[Math.floor(pos.y + def.size / 2) * s.map.width + Math.floor(pos.x + def.size / 2)] as Biome));
-            if (kind === 'dock') e.obj.add(makePier(def.size, waterSide(s.map, pos.x, pos.y, def.size), eraStyle(era), owner.color));
+            if (kind === 'dock') e.obj.add(makePier(def.size, waterSide(s.map, pos.x, pos.y, def.size), era, team, owner.color));
           } else {
             const mesh = new Mesh(buildingGeometry(kind, style, owner.color), MAT);
             mesh.castShadow = kind !== 'farm';

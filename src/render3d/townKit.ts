@@ -1,35 +1,43 @@
 import {
+  BufferAttribute,
   BufferGeometry,
-  CanvasTexture,
   Color,
   CylinderGeometry,
+  DataArrayTexture,
+  DataTexture,
   DoubleSide,
   Euler,
   ExtrudeGeometry,
+  FloatType,
+  Group,
   LatheGeometry,
+  LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
+  Mesh,
   MeshStandardMaterial,
   Path,
   PlaneGeometry,
   Quaternion,
+  RGBAFormat,
   RepeatWrapping,
   SRGBColorSpace,
   Shape,
   SphereGeometry,
   Vector2,
   Vector3,
-  type Material,
-  type Texture,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2 } from '../engine/rng';
-import { Kit } from './fortKit';
-import { pbrTex, type SurfaceSet } from './pbr';
-import { Face, flat } from './stoneCastle';
+import type { Team } from './catalog';
+import { CONCRETE, DARK, Kit, METAL, STONE, STONE_DARK, WOOD, WOOD_DARK, plainMaterial } from './fortKit';
+import { pbrTex } from './pbr';
+import { Face, TRIM, flat } from './stoneCastle';
 
 /**
  * Parts and materials for the town buildings (townEarly, townClassic, townModern).
- * Colour names below are photo materials projected in world space, on top of the plain ones in fortKit.
+ * Colour names below are photo materials projected in world space, on top of the plain ones in fortKit;
+ * the castle's own colours are translated, and any '#rrggbb' is a plain matt colour.
  */
 export const TAU = Math.PI * 2;
 /** Yaw of a Face looking toward +Z, the camera's left-hand side of a building. */
@@ -66,6 +74,8 @@ const PHOTO: Record<string, Photo> = {
   bone: { tex: 'plaster', scale: 2, tint: '#e8dcc0', gain: 1.2, sat: 0.2 },
   rubble: { tex: 'stone_rubble', scale: 1.6, tint: '#b8ab98', gain: 2.0, sat: 0.4, wear: 0.6 },
   ashlar: { tex: 'stone_block', scale: 1.4, tint: '#c4b69c', gain: 2.3, sat: 0.35, wear: 0.6 },
+  ashlarDark: { tex: 'stone_block', scale: 1.4, tint: '#98907f', gain: 2.1, sat: 0.35, wear: 0.7 },
+  trim: { tex: 'plaster', scale: 0.9, tint: '#e6dfcc', gain: 1.2, sat: 0.15, wear: 0.35 },
   slab: { tex: 'plaster', scale: 0.8, tint: '#cfc4ae', gain: 1.15, sat: 0.2, wear: 0.7 },
   tiles: { tex: 'roof_clay', scale: 2.2, tint: '#cf9170', gain: 1.7, sat: 0.5, wear: 0.4 },
   slates: { tex: 'roof_slate', scale: 2.2, tint: '#8b9cb0', gain: 2.0, sat: 0.5, wear: 0.4 },
@@ -90,9 +100,9 @@ const PHOTO: Record<string, Photo> = {
 
 /** Flat-colour materials: [colour, roughness, metalness, glow]. */
 const FLAT: Record<string, [string, number, number, number?]> = {
-  pane: ['#31414e', 0.12, 0.55],
+  pane: ['#36434a', 0.12, 0.55],
   paneLit: ['#e9b765', 0.4, 0, 0.35],
-  curtain: ['#55788f', 0.08, 0.7],
+  curtain: ['#5a747c', 0.08, 0.7],
   white: ['#e9e6dc', 0.7, 0],
   black: ['#1c1d1f', 0.7, 0.1],
   rope: ['#b69a68', 0.95, 0],
@@ -103,6 +113,7 @@ const FLAT: Record<string, [string, number, number, number?]> = {
   fish: ['#a7b3b8', 0.4, 0.3],
   yellow: ['#e2ae2c', 0.6, 0.1],
   hazard: ['#c9482f', 0.6, 0.1],
+  sage: ['#8a9a7c', 0.8, 0],
   green: ['#4e6a3c', 0.8, 0],
   crate: ['#9c7a4c', 0.85, 0],
   coal: ['#26241f', 0.8, 0.1],
@@ -112,12 +123,8 @@ const FLAT: Record<string, [string, number, number, number?]> = {
   boxOchre: ['#b98c3c', 0.6, 0.2],
 };
 
-const painted = new Map<string, Texture>();
 /** Brick, ribbed sheet and panel surfaces painted on a canvas, with a normal map worked out from their relief. */
-function paint(kind: string, normal: boolean): Texture {
-  const key = kind + normal;
-  const hit = painted.get(key);
-  if (hit) return hit;
+function paint(kind: string, normal: boolean): HTMLCanvasElement {
   const N = 256;
   const h = new Float32Array(N * N);
   const tone = new Float32Array(N * N);
@@ -161,93 +168,191 @@ function paint(kind: string, normal: boolean): Texture {
       im.data.set([px[0], px[1], px[2], 255], i * 4);
     }
   g.putImageData(im, 0, 0);
-  const t = new CanvasTexture(c);
-  t.wrapS = t.wrapT = RepeatWrapping;
-  t.minFilter = LinearMipmapLinearFilter;
-  t.anisotropy = 8;
-  if (!normal) t.colorSpace = SRGBColorSpace;
-  painted.set(key, t);
-  return t;
+  return c;
 }
 
-const photoCache = new Map<string, MeshStandardMaterial>();
-function photoMaterial(name: string): MeshStandardMaterial {
-  let m = photoCache.get(name);
-  if (m) return m;
-  const d = PHOTO[name];
-  const own = d.tex.startsWith('@');
-  // The plain tint is what the see-through placement copy shows, so keep it true to the finished look.
-  m = new MeshStandardMaterial({ color: d.tint, roughness: d.rough ?? 0.92, metalness: d.metal ?? 0, side: DoubleSide });
-  const uniforms = {
-    tMap: { value: own ? paint(d.tex, false) : pbrTex(d.tex + '_c') },
-    tNrm: { value: own ? paint(d.tex, true) : pbrTex(d.tex + '_n', false) },
-    tGrime: { value: pbrTex('plaster_c') },
-    uScale: { value: d.scale },
-    uLook: { value: new Vector3(d.gain, d.sat ?? 0.5, d.wear ?? 0) },
-  };
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTPos;\nvarying vec3 vTNrm;\nvarying float vTUp;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
+/** Everything a vertex needs to know about its surface: one row of the palette texture. */
+interface Surface {
+  tint: Color;
+  /** Layer in the photo array. */
+  layer: number;
+  scale: number;
+  gain: number;
+  sat: number;
+  wear: number;
+  rough: number;
+  metal: number;
+  glow: Color;
+}
+
+/** Photos in the array, in layer order; layer 0 is plain white for flat colours. */
+const LAYERS = ['@flat', ...new Set(Object.values(PHOTO).map((d) => d.tex))];
+const LAYER_PX = 512;
+const PALETTE_ROWS = 256;
+
+/**
+ * All town surfaces share one material: the photos sit in a texture array and each vertex carries
+ * the number of its palette row. So a building is one mesh and one draw call, however many
+ * different things it is made of.
+ */
+class TownSurface {
+  readonly material: MeshStandardMaterial;
+  private rows = new Map<string, number>();
+  private data = new Float32Array(PALETTE_ROWS * 4 * 4);
+  private palette = new DataTexture(this.data, 4, PALETTE_ROWS, RGBAFormat, FloatType);
+
+  constructor() {
+    const maps = photoArray('_c', true);
+    const nrms = photoArray('_n', false);
+    this.material = new MeshStandardMaterial({ side: DoubleSide });
+    const uniforms = { tMaps: { value: maps }, tNrms: { value: nrms }, tGrime: { value: pbrTex('plaster_c') }, tPal: { value: this.palette } };
+    this.material.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, uniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+attribute float surf;
+uniform highp sampler2D tPal;
+varying vec3 vTPos, vTNrm;
+varying float vTUp;
+varying vec4 vS0, vS1, vS2, vS3;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
 vTPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTNrm = mat3(modelMatrix) * objectNormal;
-vTUp = position.y;`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-varying vec3 vTPos;
-varying vec3 vTNrm;
+vTUp = position.y;
+int row = int(surf + 0.5);
+vS0 = texelFetch(tPal, ivec2(0, row), 0);
+vS1 = texelFetch(tPal, ivec2(1, row), 0);
+vS2 = texelFetch(tPal, ivec2(2, row), 0);
+vS3 = texelFetch(tPal, ivec2(3, row), 0);`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vTPos, vTNrm;
 varying float vTUp;
-uniform sampler2D tMap, tNrm, tGrime;
-uniform float uScale;
-uniform vec3 uLook;
+varying vec4 vS0, vS1, vS2, vS3; // tint + layer; scale, gain, saturation, wear; roughness, metalness; glow
+uniform highp sampler2DArray tMaps, tNrms;
+uniform sampler2D tGrime;
 vec3 gW;
 vec2 gTop;`)
-      .replace('#include <map_fragment>', `{
+        .replace('#include <map_fragment>', `{
   vec3 n = normalize(vTNrm);
   gW = pow(abs(n), vec3(4.0));
   gW /= gW.x + gW.y + gW.z;
-  vec3 p = vTPos * uScale;
+  vec3 p = vTPos * vS1.x;
+  float layer = floor(vS0.w + 0.5);
   // Roof courses run along the eaves whichever way the slope faces.
   gTop = abs(n.x) > abs(n.z) ? p.zx : p.xz;
-  vec3 c = texture2D(tMap, p.zy).rgb * gW.x + texture2D(tMap, gTop).rgb * gW.y + texture2D(tMap, p.xy).rgb * gW.z;
-  c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, uLook.y) * uLook.x;
+  vec3 c = texture(tMaps, vec3(p.zy, layer)).rgb * gW.x + texture(tMaps, vec3(gTop, layer)).rgb * gW.y + texture(tMaps, vec3(p.xy, layer)).rgb * gW.z;
+  c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, vS1.z) * vS1.y;
+  // Rain streaks, dirt at the foot and broad tone patches.
+  float wear = vS1.w;
   float side = 1.0 - abs(n.y);
   float patchy = texture2D(tGrime, vTPos.xz * 0.21 + vTPos.y * 0.13).g;
   float streak = texture2D(tGrime, vec2((vTPos.x - vTPos.z) * 1.3, vTPos.y * 0.11)).g;
   float foot = smoothstep(0.34, 0.0, vTUp + (streak - 0.45) * 0.5) * side;
-  c *= mix(1.0, 0.62 + patchy * 0.8, uLook.z);
-  c *= 1.0 - uLook.z * (0.34 * smoothstep(0.52, 0.34, streak) * side + 0.38 * foot);
-  diffuseColor.rgb *= c;
+  c *= mix(1.0, 0.62 + patchy * 0.8, wear);
+  c *= 1.0 - wear * (0.34 * smoothstep(0.52, 0.34, streak) * side + 0.38 * foot);
+  diffuseColor.rgb *= vS0.rgb * c;
 }`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vS2.x;')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vS2.y;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vS3.rgb;')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   vec3 n = normalize(vTNrm);
-  vec3 p = vTPos * uScale;
-  vec2 tx = texture2D(tNrm, p.zy).xy * 2.0 - 1.0;
-  vec2 ty = texture2D(tNrm, gTop).xy * 2.0 - 1.0;
-  vec2 tz = texture2D(tNrm, p.xy).xy * 2.0 - 1.0;
+  vec3 p = vTPos * vS1.x;
+  float layer = floor(vS0.w + 0.5);
+  vec2 tx = texture(tNrms, vec3(p.zy, layer)).xy * 2.0 - 1.0;
+  vec2 ty = texture(tNrms, vec3(gTop, layer)).xy * 2.0 - 1.0;
+  vec2 tz = texture(tNrms, vec3(p.xy, layer)).xy * 2.0 - 1.0;
   vec3 up = abs(n.x) > abs(n.z) ? vec3(ty.y, 0.0, ty.x) : vec3(ty.x, 0.0, ty.y);
   vec3 d = vec3(0.0, tx.y, tx.x) * gW.x + up * gW.y + vec3(tz.x, tz.y, 0.0) * gW.z;
   normal = normalize((viewMatrix * vec4(normalize(n + d * 0.8), 0.0)).xyz) * (gl_FrontFacing ? 1.0 : -1.0);
 }`);
-  };
-  m.customProgramCacheKey = () => 'townphoto';
-  photoCache.set(name, m);
-  return m;
+    };
+    this.material.customProgramCacheKey = () => 'town';
+  }
+
+  /** The palette row of a colour name, added on first use. */
+  row(name: string, teamColor: string, glow?: string): number {
+    const key = TEAMED.has(name) ? `${name}|${teamColor}` : name;
+    let r = this.rows.get(key);
+    if (r === undefined) {
+      r = this.rows.size;
+      if (r >= PALETTE_ROWS) throw new Error('town palette is full');
+      this.rows.set(key, r);
+      const s = surfaceOf(name, teamColor, glow);
+      this.data.set([s.tint.r, s.tint.g, s.tint.b, s.layer, s.scale, s.gain, s.sat, s.wear, s.rough, s.metal, 0, 0, s.glow.r, s.glow.g, s.glow.b, 0], r * 16);
+      this.palette.needsUpdate = true;
+    }
+    return r;
+  }
 }
 
-const flatCache = new Map<string, MeshStandardMaterial>();
-function flatMaterial(name: string): MeshStandardMaterial {
-  let m = flatCache.get(name);
-  if (!m) {
-    const [color, roughness, metalness, glow] = FLAT[name];
-    m = new MeshStandardMaterial({ color, roughness, metalness, side: DoubleSide });
-    if (glow) (m.emissive = new Color(color)), (m.emissiveIntensity = glow);
-    flatCache.set(name, m);
-  }
-  return m;
+/** Names whose look depends on the owner. */
+const TEAMED = new Set(['cloth', 'awning', 'team', 'glow']);
+/** The castle palette (fortKit, stoneCastle) in town materials, so castle parts can be used in towns. */
+const CASTLE: Record<string, string> = { [STONE]: 'ashlar', [STONE_DARK]: 'ashlarDark', [TRIM]: 'trim', [WOOD]: 'plank', [WOOD_DARK]: 'beam', [CONCRETE]: 'concrete', [DARK]: 'black', [METAL]: 'steelwork' };
+
+/** Is this a surface the town palette knows? (An unknown name would come out white.) */
+export const isSurface = (name: string): boolean => /^#[0-9a-f]{6}$/i.test(name) || TEAMED.has(name) || name in CASTLE || name in PHOTO || name in FLAT || !!plainMaterial(name);
+
+function surfaceOf(name: string, teamColor: string, glow?: string): Surface {
+  name = CASTLE[name] ?? name;
+  if (name === 'team') name = new Color(teamColor).b >= new Color(teamColor).r ? 'slates' : 'tiles';
+  const d = PHOTO[name];
+  if (d) return { tint: new Color(d.tint), layer: LAYERS.indexOf(d.tex), scale: d.scale, gain: d.gain, sat: d.sat ?? 0.5, wear: d.wear ?? 0, rough: d.rough ?? 0.92, metal: d.metal ?? 0, glow: new Color(0) };
+  const plain = (tint: Color, rough: number, metal: number, light = new Color(0)): Surface => ({ tint, layer: 0, scale: 1, gain: 1, sat: 1, wear: 0, rough, metal, glow: light });
+  if (name === 'cloth') return plain(new Color(teamColor), 0.85, 0);
+  // Team cloth a little sun-bleached, for tents and stalls.
+  if (name === 'awning') return plain(new Color(teamColor).lerp(new Color('#e8d9b8'), 0.22), 0.95, 0);
+  if (name === 'glow') return plain(new Color(glow ?? teamColor), 0.6, 0, new Color(glow ?? teamColor).multiplyScalar(2.2));
+  const f = FLAT[name];
+  if (f) return plain(new Color(f[0]), f[1], f[2], new Color(f[0]).multiplyScalar(f[3] ?? 0));
+  const m = plainMaterial(name);
+  if (m) return plain(m.color.clone(), m.roughness, m.metalness, m.emissive.clone().multiplyScalar(m.emissiveIntensity));
+  return plain(new Color(name), 0.9, 0);
 }
+
+/** The photos as one texture array; grey until they have all arrived. */
+function photoArray(suffix: string, colour: boolean): DataArrayTexture {
+  const px = LAYER_PX;
+  const data = new Uint8Array(px * px * 4 * LAYERS.length);
+  for (let i = 0; i < data.length; i += 4) data.set(i < px * px * 4 && colour ? [255, 255, 255, 255] : colour ? [120, 110, 95, 255] : [128, 128, 255, 255], i);
+  const t = new DataArrayTexture(data, px, px, LAYERS.length);
+  t.format = RGBAFormat;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  if (colour) t.colorSpace = SRGBColorSpace;
+  t.needsUpdate = true;
+  const c = document.createElement('canvas');
+  c.width = c.height = px;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  void Promise.all(
+    LAYERS.map(async (name, layer) => {
+      if (layer === 0) return;
+      let src: CanvasImageSource;
+      if (name.startsWith('@')) src = paint(name, !colour);
+      else {
+        const im = new Image();
+        im.src = `./textures/pbr/${name}${suffix}.jpg`;
+        await im.decode();
+        src = im;
+      }
+      // Bottom row first, as WebGL counts.
+      g.setTransform(1, 0, 0, -1, 0, px);
+      g.drawImage(src, 0, 0, px, px);
+      data.set(g.getImageData(0, 0, px, px).data, layer * px * px * 4);
+    }),
+  )
+    .catch((e) => console.warn('town textures failed', e))
+    .then(() => (t.needsUpdate = true));
+  return t;
+}
+
+let surface: TownSurface | null = null;
 
 /** A Kit with the town materials and a movable origin, so whole sub-buildings can be placed and turned. */
 export class TownKit extends Kit {
@@ -271,20 +376,29 @@ export class TownKit extends Kit {
     const p = new Vector3(x, y, z);
     this.smoke.push(this.frame ? p.applyMatrix4(this.frame) : p);
   }
-  protected override material(color: string, set: SurfaceSet, teamColor: string, glow?: string): Material {
-    if (PHOTO[color]) return photoMaterial(color);
-    if (FLAT[color]) return flatMaterial(color);
-    if (color === 'awning') return awning(teamColor);
-    return super.material(color, set, teamColor, glow);
+  /** The surface names used so far. */
+  get surfaces(): string[] {
+    return [...this.parts.keys()];
   }
-}
 
-const awnings = new Map<string, MeshStandardMaterial>();
-/** Team cloth a little sun-bleached, for tents and stalls. */
-function awning(teamColor: string): MeshStandardMaterial {
-  let m = awnings.get(teamColor);
-  if (!m) awnings.set(teamColor, (m = new MeshStandardMaterial({ color: new Color(teamColor).lerp(new Color('#e8d9b8'), 0.22), roughness: 0.95, side: DoubleSide })));
-  return m;
+  /** One mesh for the lot. */
+  override build(_era: number, _team: Team, teamColor: string, glow?: string): Group {
+    surface ??= new TownSurface();
+    const all: BufferGeometry[] = [];
+    for (const [color, list] of this.parts) {
+      const row = surface.row(color, teamColor, glow);
+      for (const geo of list) {
+        geo.setAttribute('surf', new BufferAttribute(new Uint8Array(geo.attributes.position.count).fill(row), 1));
+        all.push(geo);
+      }
+    }
+    const mesh = new Mesh(mergeGeometries(all, false)!, surface.material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const g = new Group();
+    g.add(mesh);
+    return g;
+  }
 }
 
 // ---- Roofs -------------------------------------------------------------------------------------
