@@ -5,7 +5,7 @@
  * edges and one light from the upper left, so it stays crisp at any size or pixel ratio.
  * `glyphCanvas` adds a soft shadow, which lifts the glyph off grass, sand and snow alike.
  */
-export type ToolGlyph = 'axe' | 'pick' | 'basket' | 'sickle' | 'hammer' | 'sack' | 'sword';
+export type ToolGlyph = 'axe' | 'pick' | 'basket' | 'sickle' | 'hammer' | 'sack' | 'sword' | 'guard';
 export type ResourceGlyph = 'wood' | 'food' | 'gold' | 'stone' | 'pop';
 
 export const GLYPH = 24;
@@ -150,6 +150,13 @@ export function drawTool(g: G, tool: ToolGlyph): void {
         shape(g, 'M-4.2 5.4C-4.6 4.6 -4.2 4 -3.6 4.1C-1.6 4.5 1.6 4.5 3.6 4.1C4.2 4 4.6 4.6 4.2 5.4C1.6 5.5 -1.6 5.5 -4.2 5.4Z', BRASS, [-1, 4], [1, 5.8]);
         ball(g, 0, 10.4, 1.1, BRASS);
       });
+      break;
+    case 'guard':
+      // A heater shield: steel rim, blue field in two tones, brass boss.
+      shape(g, 'M12 2.2C14.6 3.7 17.6 4.4 20.4 4.4C20.8 12 18.4 18.2 12 21.8C5.6 18.2 3.2 12 3.6 4.4C6.4 4.4 9.4 3.7 12 2.2Z', STEEL, [5, 3], [18, 20]);
+      shape(g, 'M12 4.3C14.1 5.4 16.4 6 18.6 6.1C18.7 11.9 16.8 16.6 12 19.6C7.2 16.6 5.3 11.9 5.4 6.1C7.6 6 9.9 5.4 12 4.3Z', ['#8fc4f7', '#3f7fd0', '#1f478c'], [6, 5], [17, 19], 0.25);
+      shape(g, 'M12 4.3C14.1 5.4 16.4 6 18.6 6.1C18.7 11.9 16.8 16.6 12 19.6Z', ['rgba(10, 28, 70, 0.28)', 'rgba(10, 28, 70, 0.4)'], [12, 5], [18, 18], 0);
+      ball(g, 12, 11, 2.3, BRASS);
       break;
   }
 }

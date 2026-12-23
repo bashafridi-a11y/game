@@ -22,7 +22,7 @@ const DENSITY = 4;
 
 /** Where the click lands on each icon (its working edge). */
 const HOTSPOT: Record<CursorTool, [number, number]> = {
-  axe: [2, 11], pick: [2, 13], basket: [12, 12], sickle: [3, 10], hammer: [3, 9], sack: [12, 12], sword: [2, 2],
+  axe: [2, 11], pick: [2, 13], basket: [12, 12], sickle: [3, 10], hammer: [3, 9], sack: [12, 12], sword: [2, 2], guard: [12, 12],
 };
 
 const cache = new Map<CursorTool, string>();

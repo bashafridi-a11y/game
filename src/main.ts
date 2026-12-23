@@ -16,6 +16,8 @@ import { SelectionController } from './ui/selection';
 import { Placement } from './ui/placement';
 import { attackLines } from './ui/attackLines';
 import { rallyFlags } from './ui/rally';
+import { guardMarks } from './ui/guard';
+import { canGuard } from './systems/guard';
 import { installOrders } from './ui/orders';
 import { FrontierPanel } from './ui/frontier';
 import { Visibility } from './ui/visibility';
@@ -136,6 +138,27 @@ hud.onAttackMove = () => {
     },
   };
   canvas.style.cursor = cursorCss('sword');
+};
+/** Set while choosing what to guard: own units and buildings under the mouse light up, since they can be chosen. */
+let guardPick: SelectionController['override'] = null;
+hud.onGuard = () => {
+  const done = () => {
+    selection.override = guardPick = null;
+    canvas.style.cursor = '';
+  };
+  selection.override = guardPick = {
+    click: (wx, wy) => {
+      const guards = selection.ownSelected().filter((id) => canGuard(state, id));
+      const under = selection.pick(wx, wy);
+      // An own building or unit is guarded itself; anything else means the spot. A lone unit cannot guard itself.
+      const ward = under !== null && state.c.owner[under] === LOCAL_PLAYER && guards.some((id) => id !== under) ? under : 0;
+      if (guards.length) commands.push({ type: 'guard', player: LOCAL_PLAYER, ids: guards, target: ward, x: wx, y: wy });
+      selection.marker = { x: wx, y: wy, age: 0 };
+      done();
+    },
+    cancel: done,
+  };
+  canvas.style.cursor = cursorCss('guard');
 };
 hud.onStrike = () => {
   selection.override = {
@@ -343,9 +366,16 @@ startLoop({
         canvas.style.cursor = cur;
       }
       if (renderer instanceof Renderer3D) renderer.hoverId = under;
-    } else lastCursor = '?';
+    } else {
+      lastCursor = '?';
+      if (guardPick && selection.override === guardPick && renderer instanceof Renderer3D) {
+        const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
+        const under = input.mouse.inside ? selection.pick(w.x, w.y) : null;
+        renderer.hoverId = under !== null && state.c.owner[under] === LOCAL_PLAYER ? under : null;
+      }
+    }
     tutorial?.update(performance.now());
-    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
+    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), guards: guardMarks(state, selected, LOCAL_PLAYER, { prev, alpha: lastAlpha }), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     saves.afterRender();
     minimapTimer += dt;
     if (minimapTimer > 100) {

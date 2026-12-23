@@ -11,6 +11,7 @@ import { canGather, needsRepair, orderBuild, orderDropOff, orderGather, setIdle 
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 import { proclaim } from './decrees';
+import { canGuard, orderGuard } from './guard';
 
 /** Push units standing on a new building's footprint out to free tiles. */
 function evictUnits(s: GameState, building: EntityId): void {
@@ -34,6 +35,7 @@ function clearOrders(s: GameState, id: EntityId): void {
   delete s.c.mover[id];
   delete s.c.enter[id];
   delete s.c.recall[id];
+  delete s.c.guard[id];
   const w = s.c.worker[id];
   if (w) setIdle(w);
   const cb = s.c.combat[id];
@@ -77,6 +79,15 @@ export function applyCommand(s: GameState, cmd: Command): void {
       for (const id of army) clearOrders(s, id);
       groupMove(s, army, cmd.x, cmd.y, !!cmd.formation);
       for (const id of army) orderAttackMove(s, id, cmd.x, cmd.y);
+      break;
+    }
+    case 'guard': {
+      const ward = cmd.target;
+      if (ward && (s.c.kind[ward] === undefined || s.c.owner[ward] !== cmd.player)) break;
+      if (!ward && !inBounds(s.map, Math.floor(cmd.x), Math.floor(cmd.y))) break;
+      const guards = owned.filter((id) => id !== ward && canGuard(s, id));
+      for (const id of guards) clearOrders(s, id);
+      orderGuard(s, guards, ward, cmd.x, cmd.y);
       break;
     }
     case 'stop':
