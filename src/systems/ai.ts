@@ -25,6 +25,15 @@ import { canClaim } from './frontier';
  */
 /** Soldiers a side wants before it sets money aside for aircraft. */
 const AIR_GUARD = 10;
+/** Enough to pay for either of two things. */
+function dearer(a: Partial<Resources> | null, b: Partial<Resources> | null): Partial<Resources> {
+  const out: Partial<Resources> = {};
+  for (const r of ['food', 'wood', 'gold', 'stone'] as const) {
+    const n = Math.max(a?.[r] ?? 0, b?.[r] ?? 0);
+    if (n) out[r] = n;
+  }
+  return out;
+}
 /** Workers shelter at most this long per raid, and the bell rests this long between raids. */
 const BELL_MAX = 20 * 30;
 const BELL_COOLDOWN = 20 * 60;
@@ -531,7 +540,9 @@ function think(s: GameState, p: number): void {
   // --- The air: flak, fighters over home, bombing raids. Before the other arms, which would spend the gold first.
   // With a fair army on its feet, what the next aircraft (or the airfield) costs is kept back from the cheap troops.
   const wish = airThink(s, p, { home, toFoe: [ex, ey], saving, build });
-  const hold = wish && !saving && lv.research !== 'refits' && army.length >= AIR_GUARD ? wish : {};
+  // --- Navy: a dock, fishing boats and, where the water reaches the enemy, a fleet. It saves up in the same way.
+  const shipWish = navyThink(s, p, { home, workers, saving, foeHome: enemyHome(s, p) });
+  const hold = !saving && lv.research !== 'refits' && army.length >= AIR_GUARD ? dearer(wish, shipWish) : {};
 
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
@@ -640,9 +651,6 @@ function think(s: GameState, p: number): void {
   }
   const grounded = mine(s, p, 'drone').filter((id) => !s.c.survey[id]);
   if (grounded.length) issue(s, { type: 'survey', player: p, ids: grounded });
-
-  // --- Navy: a dock, fishing boats and, where the water reaches the enemy, a fleet.
-  navyThink(s, p, { home, workers, saving, foeHome: enemyHome(s, p) });
 
   // --- Advance eras when the economy can carry it.
   const next = ERAS[pl.era + 1];

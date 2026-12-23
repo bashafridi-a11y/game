@@ -22,6 +22,10 @@ export type Command =
   | { type: 'scan'; player: number; ids: EntityId[]; x: number; y: number }
   /** Recon drones patrol by themselves, looking at whatever nobody has seen lately. */
   | { type: 'survey'; player: number; ids: EntityId[] }
+  /** Submarines go under water, or (`down` false) come up. */
+  | { type: 'dive'; player: number; ids: EntityId[]; down: boolean }
+  /** Aeroplanes make a carrier their base: they circle it, follow it and come back to it. */
+  | { type: 'base'; player: number; ids: EntityId[]; target: EntityId }
   /** Lay a line of wall (or other 1-tile fortification) sites from (x0, y0) to (x1, y1). */
   | { type: 'buildLine'; player: number; ids: EntityId[]; kind: EntityKind; x0: number; y0: number; x1: number; y1: number }
   /** Units walk into a friendly building and shelter there. */

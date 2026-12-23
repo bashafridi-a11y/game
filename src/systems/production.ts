@@ -2,7 +2,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { SIM_DT, populationOf, say, spawn, type EntityId, type GameState, type Resources } from '../engine/state';
 import { canAfford, pay, refund } from '../engine/world';
 import { ERAS, eraName } from '../entities/eras';
-import { factionOf } from '../entities/factions';
+import { displayName, factionOf } from '../entities/factions';
 import { decreeSpeed } from '../entities/decrees';
 import { ADVANCE_TIME, KINDS, SCAN, STRIKE, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
@@ -96,6 +96,12 @@ export function frontTime(s: GameState, building: EntityId): number {
 }
 
 /** Why an item can't be queued right now, or null if it can. */
+/** Does the player own the finished building this kind calls for (if any)? */
+export function hasNeeds(s: GameState, player: number, kind: EntityKind): boolean {
+  const need = KINDS[kind].needs;
+  return !need || s.entities.some((id) => s.c.owner[id] === player && s.c.kind[id] === need && s.c.construction[id] === undefined);
+}
+
 export function blockReason(s: GameState, building: EntityId, item: ProductionItem): string | null {
   const pr = s.c.production[building];
   if (!pr || s.c.construction[building] !== undefined) return 'Not ready';
@@ -119,6 +125,7 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
     if (player.era < era) return `Requires ${ERAS[era].name}`;
   } else if (isUnitItem(item)) {
     if (!unlocked(item, player.era)) return `Requires ${ERAS[KINDS[item].minEra ?? 0].name}`;
+    if (!hasNeeds(s, player.id, item)) return `Requires ${displayName(KINDS[item].needs!, player.era, player.faction)}`;
     if (KINDS[item].maxOne && mine((id) => s.c.kind[id] === item || !!s.c.production[id]?.queue.includes(item))) return 'Only one at a time';
   }
   const cost = itemCost(s, building, item);
@@ -232,7 +239,9 @@ export function productionSystem(s: GameState): void {
       ? nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size / 2, 1, pass, size + 4)[0]
       : nearestFreeTiles(s.map, bp.x + size / 2, bp.y + size + 0.5, 1, pass)[0];
     if (!spot) continue;
-    const unit = spawn(s, item, owner, spot[0] + 0.5, spot[1] + 0.5);
+    // From a carrier an aeroplane takes off along the deck.
+    const deck = !!KINDS[s.c.kind[id]].deck;
+    const unit = spawn(s, item, owner, deck ? bp.x : spot[0] + 0.5, deck ? bp.y : spot[1] + 0.5);
     if (pr.rallyX >= 0) {
       // Workers rallied onto a resource go straight to work.
       const rx = Math.floor(pr.rallyX);
@@ -240,5 +249,6 @@ export function productionSystem(s: GameState): void {
       if (s.c.worker[unit] && inBounds(s.map, rx, ry) && canGather(s, unit, s.map.resource[idx(s.map, rx, ry)])) orderGather(s, unit, rx, ry);
       else groupMove(s, [unit], pr.rallyX, pr.rallyY);
     } else if (item === 'drone') startSurvey(s, unit);
+    else if (KINDS[s.c.kind[id]].deck && KINDS[item].winged) s.c.base[unit] = id;
   }
 }

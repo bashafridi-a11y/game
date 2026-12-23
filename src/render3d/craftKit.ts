@@ -228,7 +228,10 @@ const FRAG_BUMP = `{
   vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
   float det = dot(sx, r1);
   vec3 grad = sign(det) * (dFdx(gRise) * r1 + dFdy(gRise) * r2) * unit;
-  normal = normalize(abs(det) * normal - grad * 0.8);
+  vec3 bent = abs(det) * normal - grad * 0.8;
+  // Edge-on or tiny faces have no slope to read: keep the plain normal rather than divide by zero.
+  float len = length(bent);
+  if (len > 1e-10 && len < 1e10) normal = bent / len;
 }`;
 
 /** Corners get little of the sky and less of the sun's bounce. */

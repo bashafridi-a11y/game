@@ -211,6 +211,15 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
           : era === 4 ? ship('bomb-ketch', 2.0) : era === 5 ? ship('river-monitor', 2.2) : era === 6 ? ship('cruiser', 2.9) : ship('rail-dreadnought', 3.0);
     case 'transport':
       return era <= 2 ? ship('cargo-barge', 1.6) : era === 3 ? ship('troop-cog', 1.75) : era === 4 ? ship('troop-ship', 2.1) : era === 5 ? ship('steam-transport', 2.4) : era === 6 ? ship('landing-craft', 2.0) : ship('hover-lander', 1.8);
+    // The modern fleet (shipsFleet.ts, shipsCarrier.ts). Lengths in tiles.
+    case 'submarine':
+      return ship(`sub-${steelAge(era)}`, 1.7);
+    case 'destroyer':
+      return ship(`escort-${steelAge(era)}`, 1.9);
+    case 'carrier':
+      return ship(`carrier-${steelAge(Math.max(6, era))}`, 3.4);
+    case 'missileship':
+      return ship(`missileship-${steelAge(Math.max(6, era))}`, 2.6);
     case 'unique':
       if (faction === 'ashen') return folk({ dress: { coat: '#7a3420', legs: '#4a2f1e', shirt: '#a05a34', finish: 'hide', hat: 'band', fur: '#5a3a26', skirt: 'team', bareShins: true }, stance: 'heavy', right: 'greataxe' }, false, H * 1.08);
       if (faction === 'tide') return folk({ dress: { coat: '#3d5568', legs: '#2f3d4a', shirt: '#e8e2d0', hat: 'cowl', back: 'satchel', skirt: '#35495a' }, stance: 'throw', right: 'harpoon' });
@@ -235,6 +244,11 @@ function engine(model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true };
 }
 
+/** Which of the three steel navies an era sails. */
+function steelAge(era: number): string {
+  return era <= 5 ? 'industrial' : era === 6 ? 'modern' : 'nuclear';
+}
+
 function ship(model: string, len: number): UnitSpec {
   return { ride: `proc/${model}`, rideLen: len, rideYaw: FACE_Z, team: true, float: true };
 }
@@ -253,7 +267,7 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone', 'submarine', 'destroyer', 'carrier', 'missileship'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {

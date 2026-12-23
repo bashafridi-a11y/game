@@ -21,6 +21,7 @@ const FRAG = `varying vec2 vP;
 uniform vec2 uHull;
 uniform float uWay, uTime, uSeed;
 float h(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+float sq(float x) { return x * x; } // a negative number to a power is undefined on some graphics chips
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main() {
   float L = uHull.x, B = uHull.y;
@@ -33,15 +34,15 @@ void main() {
   float off = side - wide;
   // Foam line where the sea meets the plating.
   float end = smoothstep(-0.05, 0.02, a) * (1.0 - smoothstep(0.98, 1.05, a));
-  float lap = exp(-pow(max(off, 0.0) / 0.035, 2.0)) * end * (0.22 + 0.2 * sin(uTime * 1.3 + vP.x * 7.0 + uSeed));
+  float lap = exp(-sq(max(off, 0.0) / 0.035)) * end * (0.22 + 0.2 * sin(uTime * 1.3 + vP.x * 7.0 + uSeed));
   // Bow wave folding outward and running aft.
   float run = clamp(a, 0.0, 1.2);
-  float bow = exp(-pow((off - run * 0.16) / (0.025 + run * 0.07), 2.0)) * smoothstep(-0.03, 0.05, a) * exp(-run * 1.5);
+  float bow = exp(-sq((off - run * 0.16) / (0.025 + run * 0.07))) * smoothstep(-0.03, 0.05, a) * exp(-run * 1.5);
   // Churned water astern.
   float back = max(a - 0.93, 0.0);
-  float churn = smoothstep(0.0, 0.05, back) * exp(-back * 1.9) * exp(-pow(side / (B * 0.62 + back * 0.16), 2.0) * 1.6);
+  float churn = smoothstep(0.0, 0.05, back) * exp(-back * 1.9) * exp(-sq(side / (B * 0.62 + back * 0.16)) * 1.6);
   // The arms of the wake.
-  float arm = exp(-pow((side - B * 0.5 - max(a, 0.0) * L * 0.42) / (0.03 + a * 0.05), 2.0)) * smoothstep(0.25, 0.6, a) * exp(-a * 0.95) * 0.55;
+  float arm = exp(-sq((side - B * 0.5 - max(a, 0.0) * L * 0.42) / (0.03 + max(a, 0.0) * 0.05))) * smoothstep(0.25, 0.6, a) * exp(-a * 0.95) * 0.55;
   float way = smoothstep(0.02, 0.9, uWay);
   float foam = lap * smoothstep(0.35, 0.65, lace) + way * (bow * smoothstep(0.18, 0.6, lace + bow * 0.35) * 1.1 + churn * smoothstep(0.25, 0.7, lace + churn * 0.35) + arm * smoothstep(0.35, 0.75, lace));
   float edge = 1.0 - smoothstep(0.85, 1.0, max((L - vP.x) / (L * 5.0), side / (L * 1.6)));

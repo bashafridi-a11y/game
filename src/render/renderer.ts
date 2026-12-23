@@ -214,13 +214,17 @@ export class Renderer {
     const shots: Shot[] = [];
     const seen = new Map<EntityId, Remains>();
     const fires: Array<[number, number, number, number, number]> = [];
+    for (const m of s.missiles) {
+      if (m.start > s.tick || (vis.fog && vis.fog[Math.floor(m.y) * s.map.width + Math.floor(m.x)] !== 2)) continue;
+      shots.push({ x0: m.x0, y0: m.y0, x1: m.x, y1: m.y, t: Math.min(1, (s.tick + interp.alpha - m.start) / (m.impact - m.start)), style: KINDS[m.kind].missile?.under ? 'bullet' : 'rocket', alt: 0, alt1: 0 });
+    }
     for (const id of s.entities) {
       if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
       const kind = s.c.kind[id];
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
       const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
-      if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal || KINDS[kind].winged)) {
+      if (cb && !KINDS[kind].missile && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal || KINDS[kind].winged)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {

@@ -61,6 +61,9 @@ import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
 import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
+import { Missiles3D } from './missiles3d';
+import { underwater } from '../engine/depth';
+import { diveShade } from './diveShade';
 import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
 import { SoftFog } from '../render/fog';
@@ -103,6 +106,9 @@ type OverlayState = {
 };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
 
+/** Share of a submarine's height above the water that goes under when it dives. */
+const DIVE_DEPTH = 0.72;
+
 interface Ent {
   key: string;
   obj: Group;
@@ -130,6 +136,10 @@ interface Ent {
   z: number;
   /** Out of the player's sight: kept, not drawn. */
   hidden: boolean;
+  /** Submarine: how far down it is, 0 (surface) to 1. */
+  dive?: number;
+  /** Its dark shape seen through the water while it is down. */
+  shade?: Mesh;
   /** Flyers: eased ground height under them, roll and pitch. */
   air?: { y: number; bank: number; pitch: number };
   /** Ships: the white water round the hull. */
@@ -328,6 +338,7 @@ export class Renderer3D {
   private tmp = new Vector3();
   private tmpQ = new Quaternion();
   private fx3 = new Effects3D();
+  private missiles = new Missiles3D();
   /** Shots whose impact effect has played (shooter id : shot tick). */
   private impacts = new Set<string>();
   private blastsSeen = new Set<string>();
@@ -399,13 +410,16 @@ export class Renderer3D {
       this.composer.addPass(this.gtao);
     }
     this.bloom = new UnrealBloomPass(new Vector2(512, 512), 0.14, 0.5, 0.95);
+    // One broken pixel (not a number, or absurdly bright) would spread through the blur over half the screen: tame it.
+    const glow = this.bloom.materialHighPassFilter;
+    glow.fragmentShader = glow.fragmentShader.replace(/(vec4 texel = [^;]+;)/, '$1\n float sum = dot(texel, vec4(1.0));\n if (isnan(sum) || isinf(sum)) texel = vec4(0.0);\n texel = min(texel, vec4(40.0));');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new ShaderPass(GradeShader));
     this.composer.addPass(new OutputPass());
     this.smaa = new SMAAPass();
     this.composer.addPass(this.smaa);
 
-    this.scene.add(this.fx3.root);
+    this.scene.add(this.fx3.root, this.missiles.root);
     registerNavy(this.assets);
     registerAir(this.assets);
     registerArms(this.assets);
@@ -621,7 +635,7 @@ export class Renderer3D {
       const sel = selected.has(id);
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
-      if (cb && (def.attack!.range >= 2 || def.heal || def.winged)) {
+      if (cb && !def.missile && (def.attack!.range >= 2 || def.heal || def.winged)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
@@ -836,7 +850,7 @@ export class Renderer3D {
         const a = (e.air ??= { y: gy(ix, iz), bank: 0, pitch: 0 });
         a.y += (gy(ix, iz) - a.y) * (1 - Math.exp(-dt / 0.5));
       }
-      const uy = def.flying ? e.air!.y : def.naval ? 0.02 : gy(ix, iz);
+      const uy = def.flying ? e.air!.y : def.naval ? 0.02 - this.sink(s, e, id, dt) : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
       // Off screen: neither drawn nor animated.
       const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
@@ -905,7 +919,7 @@ export class Renderer3D {
       }
       if (moving) {
         const heavy = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry';
-        if (!def.flying && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
+        if (!def.flying && !def.naval && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
       }
       let tool: Tool3 = 'none';
       if (w) {
@@ -938,7 +952,13 @@ export class Renderer3D {
           e.mu.lean?.(e.mo.yaw, e.air.bank, e.air.pitch);
         }
         if (def.naval && onScreen) {
-          e.wake?.update(moving ? e.mo.speed / def.speed : 0, dt);
+          if (e.wake) {
+            // A dived submarine leaves only the thin trail of its periscope.
+            const down = e.dive ?? 0;
+            e.wake.update(moving ? (e.mo.speed / def.speed) * (1 - 0.7 * down) : 0, dt);
+            e.wake.mesh.visible = moving || down < 0.5;
+            e.wake.mesh.position.y = 0.04 + down * e.height * DIVE_DEPTH;
+          }
           // Funnels smoke, thicker under way; a badly hit ship burns.
           for (const f of e.mu.funnels) if (Math.random() < dt * (moving ? 5 : 1.2)) {
             f.getWorldPosition(this.tmp);
@@ -1117,6 +1137,7 @@ export class Renderer3D {
     }
     if (this.impacts.size > 4000) this.impacts.clear();
     this.fx3.projectiles(shots3);
+    this.missiles.update(s, interp.alpha, dt, this.fx3, gy, (x, y) => !vis.fog || vis.fog[Math.floor(y) * s.map.width + Math.floor(x)] === 2);
     this.fx3.update(dt);
 
     // Camera and the sun's shadow frustum follow the view.
@@ -1192,6 +1213,24 @@ export class Renderer3D {
       for (const m of Array.isArray(mat) ? mat : mat ? [mat] : [])
         for (const v of Object.values(m)) if (v instanceof Texture && v.image) this.gl.initTexture(v);
     });
+  }
+
+  /** How far below its waterline a ship sits: submarines slide under and up again, only the periscope staying out. */
+  private sink(s: GameState, e: Ent, id: EntityId, dt: number): number {
+    if (!s.c.sub[id]) return 0;
+    const want = underwater(s, id) ? 1 : 0;
+    e.dive = e.dive === undefined ? want : e.dive + Math.max(-dt / 1.6, Math.min(dt / 1.6, want - e.dive));
+    const k = e.dive * e.dive * (3 - 2 * e.dive);
+    const depth = k * e.height * DIVE_DEPTH;
+    e.ring.position.y = 0.03 + depth;
+    if (k > 0 && !e.shade) e.obj.add((e.shade = diveShade()));
+    if (e.shade) {
+      e.shade.visible = k > 0.05;
+      e.shade.position.y = 0.02 + depth;
+      e.shade.rotation.y = e.mo.yaw;
+      e.shade.scale.set(1.9, 1, 0.5);
+    }
+    return depth;
   }
 
   /** Selection ring (with a quick pop when it appears), hover ring, and the flash on an order's target. */

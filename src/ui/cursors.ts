@@ -51,7 +51,7 @@ export function cursorCanvas(tool: CursorTool, size: number): HTMLCanvasElement 
 export function contextTool(s: GameState, own: EntityId[], player: number, target: EntityId | null, wx: number, wy: number, tileVisible: boolean): CursorTool | null {
   if (!own.length) return null;
   const workers = own.filter((id) => s.c.worker[id]);
-  const fighters = own.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
+  const fighters = own.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0 && !(target !== null && KINDS[s.c.kind[id]].seaOnly && !KINDS[s.c.kind[target]].naval && !KINDS[s.c.kind[target]].coastal));
   if (target !== null) {
     if (s.c.owner[target] !== player) return fighters.length ? 'sword' : null;
     if (!workers.length || !KINDS[s.c.kind[target]].isBuilding) return null;

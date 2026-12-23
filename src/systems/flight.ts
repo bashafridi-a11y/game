@@ -33,6 +33,15 @@ export function ahead(s: GameState, id: EntityId, x: number, y: number): boolean
   return Math.abs(angleTo(flightOf(s, id).h, Math.atan2(y - p.y, x - p.x))) < 0.9;
 }
 
+/** The carrier an aeroplane is based on, while it floats. */
+export function carrierOf(s: GameState, id: EntityId): EntityId {
+  const b = s.c.base[id];
+  if (b === undefined) return 0;
+  if (alive(s, b)) return b;
+  delete s.c.base[id];
+  return 0;
+}
+
 /** Fly one aeroplane for one tick. */
 export function fly(s: GameState, id: EntityId): void {
   const def = KINDS[s.c.kind[id]];
@@ -69,6 +78,12 @@ export function fly(s: GameState, id: EntityId): void {
   } else {
     // Circle: along the tangent, leaning in when too far out and out when too close.
     f.out = false;
+    const ship = carrierOf(s, id);
+    if (ship) {
+      // Based on a carrier: circle it wherever it goes.
+      f.ax = s.c.position[ship].x;
+      f.ay = s.c.position[ship].y;
+    }
     const dx = p.x - f.ax;
     const dy = p.y - f.ay;
     const d = Math.hypot(dx, dy);
@@ -84,16 +99,19 @@ export function fly(s: GameState, id: EntityId): void {
   p.y = Math.max(0.5, Math.min(height - 0.5, p.y + Math.sin(f.h) * speed * SIM_DT));
 }
 
-/** Ground crews: damaged aircraft near a finished airfield of their own are patched up. */
+/** Ground crews: damaged aircraft near a finished airfield or a carrier of their own are patched up. */
 export function mendAircraft(s: GameState): void {
   let fields: EntityId[] | undefined;
   for (const id of s.entities) {
     if (!KINDS[s.c.kind[id]].flying) continue;
     const max = maxHpFor(s, id);
     if (s.c.health[id] >= max || s.tick - (s.c.vet[id]?.hitAt ?? -MEND_CALM) < MEND_CALM) continue;
-    fields ??= s.entities.filter((b) => s.c.kind[b] === 'airfield' && s.c.construction[b] === undefined);
+    fields ??= s.entities.filter((b) => (s.c.kind[b] === 'airfield' || KINDS[s.c.kind[b]].deck) && s.c.construction[b] === undefined);
     const p = s.c.position[id];
-    const half = KINDS.airfield.size / 2;
-    if (fields.some((b) => s.c.owner[b] === s.c.owner[id] && Math.hypot(s.c.position[b].x + half - p.x, s.c.position[b].y + half - p.y) <= MEND_RANGE)) s.c.health[id] = Math.min(max, s.c.health[id] + max * MEND_RATE * SIM_DT);
+    const near = (b: EntityId) => {
+      const half = KINDS[s.c.kind[b]].isBuilding ? KINDS.airfield.size / 2 : 0;
+      return Math.hypot(s.c.position[b].x + half - p.x, s.c.position[b].y + half - p.y) <= MEND_RANGE;
+    };
+    if (fields.some((b) => s.c.owner[b] === s.c.owner[id] && near(b))) s.c.health[id] = Math.min(max, s.c.health[id] + max * MEND_RATE * SIM_DT);
   }
 }
