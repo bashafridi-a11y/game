@@ -575,7 +575,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'riverlands',
     lands: [{ side: 'enemy', biome: Biome.Desert, reach: 1 }],
     landNote: 'A narrow strait with the Ottoman camp on the green shore, and the Dominion’s walls on the sand beyond.',
-    seed: 8171,
+    seed: 8173,
     people: 'ottoman',
     enemy: 'sun',
     hero: 'orhan',
