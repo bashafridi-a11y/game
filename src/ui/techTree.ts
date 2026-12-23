@@ -1,5 +1,6 @@
 import type { GameState, Player, Resources } from '../engine/state';
 import type { ChapterDef } from '../entities/campaign';
+import { chapterIndex } from '../entities/campaignTech';
 import { eraLock, kindLock, lockText, researchLock } from '../systems/unlocks';
 import { lockBadge } from './lockBadge';
 import { unitEra } from '../engine/stats';
@@ -233,7 +234,11 @@ export function openTechTree(): void {
   const sealed = (item: TreeItem, row: TreeRow): ChapterDef | null => {
     if (!mine() || !source) return null;
     const s = source.state;
-    if (item.type === 'kind') return kindLock(s, item.kind) ?? eraLock(s, item.era);
+    if (item.type === 'kind') {
+      // A later version needs its era as well as the unit itself: whichever comes last.
+      const [a, b] = [kindLock(s, item.kind), eraLock(s, item.era)];
+      return a && b ? (chapterIndex(a.id) > chapterIndex(b.id) ? a : b) : a ?? b;
+    }
     return kindLock(s, row.building) ?? (item.type === 'research' ? researchLock(s, item.era) : null);
   };
   const status = (item: TreeItem, row: TreeRow, pl: Player): string => {

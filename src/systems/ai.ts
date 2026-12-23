@@ -4,7 +4,7 @@ import { RESOURCE_NAME } from '../engine/resources';
 import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
 import { TOWER_KINDS, isStronghold } from '../entities/defences';
-import type { EraDef } from '../entities/eras';
+import { ERAS } from '../entities/eras';
 import { available, nextEra } from './unlocks';
 import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, isUnitItem, kindDef as kindDefOf, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
@@ -198,8 +198,8 @@ function enemyDir(s: GameState, p: number, home: [number, number]): [number, num
  * What the AI wants in the bank: the next era's cost plus a running budget
  * for soldiers and buildings that grows with the era.
  */
-function goalOf(era: number, to: EraDef | null): Record<ResourceName, number> {
-  const next = to?.advanceCost ?? { food: 0, wood: 0, gold: 0, stone: 0 };
+function goalOf(era: number): Record<ResourceName, number> {
+  const next = ERAS[era + 1]?.advanceCost ?? { food: 0, wood: 0, gold: 0, stone: 0 };
   return {
     food: next.food + 250 + 60 * era,
     wood: next.wood + 200 + 40 * era,
@@ -329,7 +329,7 @@ function think(s: GameState, p: number): void {
   // Rebalance: every few thinks, move one gatherer from the resource with the
   // most to spare to the one furthest short of the next goal (era, army, buildings).
   if (lv.rebalance && ai.thinkCount % lv.rebalance === 0 && workers.length >= 8) {
-    const goal = goalOf(pl.era, nextEra(s, p));
+    const goal = goalOf(pl.era);
     const names = Object.keys(onRes) as ResourceName[];
     // Target share of gatherers: mostly by what's missing, a little by the goal itself.
     const weight = (k: ResourceName) => Math.max(0, goal[k] - res[k]) + goal[k] * 0.15;
@@ -365,7 +365,7 @@ function think(s: GameState, p: number): void {
     if (job.task !== 'idle') continue;
     const base = pl.era >= 2 ? { food: 0.4, wood: 0.28, gold: 0.22, stone: 0.1 } : SPLIT;
     // Lean away from resources we're already sitting on.
-    const need = nextEra(s, p)?.advanceCost ?? { food: 0, wood: 0, gold: 0, stone: 0 };
+    const need = ERAS[pl.era + 1]?.advanceCost ?? { food: 0, wood: 0, gold: 0, stone: 0 };
     const split = { ...base };
     for (const k of Object.keys(split) as ResourceName[]) if (res[k] > Math.max(400, need[k] + 150)) split[k] *= 0.3;
     const order = (Object.keys(split) as ResourceName[]).sort((a, b) => onRes[a] - split[a] * total - (onRes[b] - split[b] * total));
@@ -527,9 +527,13 @@ function think(s: GameState, p: number): void {
   }
 
   // Save up for the next era once a small guard exists (unless under attack).
-  const ahead = nextEra(s, p);
+  // At a story chapter's ceiling the same sum is still put by, once, and the army stays
+  // near the size it has while saving, so the enemy does not turn the price of an era into soldiers.
+  const beyond = nextEra(s, p) ? null : ERAS[pl.era + 1];
+  const ahead = nextEra(s, p) ?? (beyond && !canAfford(res, beyond.advanceCost) ? beyond : null);
   // A big enough army saves even while a few workers are missing, so several barracks cannot eat the next era.
   const guard = Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize));
+  const armyCap = beyond ? Math.min(lv.armyCap, Math.ceil(guard * 1.5)) : lv.armyCap;
   const saving = !!ahead && army.length >= guard && (workers.length >= Math.min(workerTarget, 10 + pl.era + lv.advanceSlack) || army.length >= guard * 2);
 
   // --- Strongholds, out of spare stone only (Easy sticks to plain towers): one
@@ -607,7 +611,7 @@ function think(s: GameState, p: number): void {
   }
   for (const b of producers) {
     if (saving) break;
-    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= (s.c.kind[b] === 'airfield' ? 1 : 2) || popQ >= pop.max - (workers.length < workerTarget ? 3 : 1) || army.length >= lv.armyCap) continue;
+    if (s.c.construction[b] !== undefined || s.c.production[b].queue.length >= (s.c.kind[b] === 'airfield' ? 1 : 2) || popQ >= pop.max - (workers.length < workerTarget ? 3 : 1) || army.length >= armyCap) continue;
     const opts = roster(b);
     if (!opts.length) continue;
     let item = opts[(ai.thinkCount + b) % opts.length];
