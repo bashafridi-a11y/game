@@ -452,8 +452,8 @@ export class Scatter {
             const bz = y + 0.5 + dy * inset + (dx ? along - 0.5 : 0);
             const lie = (px: number, pz: number) => land.height(px, pz);
             if (below && roll < 0.6) stones(bx, bz, 0.14 + h3 * 0.16, 2 + Math.floor(h1 * 3), biome === Biome.Desert, lie);
-            else if (!below && roll < 0.35) stones(bx, bz, 0.12 + h3 * 0.1, 1 + Math.floor(h1 * 3), biome === Biome.Desert, lie);
-            else if (!below && roll < 0.6 && (biome === Biome.Temperate || biome === Biome.Jungle)) place(pickOf(SHRUBS, h2), bx, bz, 0.2 + h1 * 0.14, h3 * 6.283, tint, 1, lie(bx, bz) - 0.02);
+            else if (!below && roll < 0.45) stones(bx, bz, 0.12 + h3 * 0.1, 1 + Math.floor(h1 * 3), biome === Biome.Desert, lie);
+            else if (!below && roll < 0.75 && (biome === Biome.Temperate || biome === Biome.Jungle)) place(pickOf(SHRUBS, h2), bx, bz, 0.2 + h1 * 0.14, h3 * 6.283, tint, 1, lie(bx, bz) - 0.02);
           }
         } else if (m.terrain[i] === Terrain.Shore && !blocked.has(i)) {
           const roll = hash2(x, y, 33);

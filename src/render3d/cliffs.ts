@@ -60,7 +60,7 @@ export function makeLand(m: TileMap, seed: number): Land {
   /** Turn an even slope (t from foot to lip) into a stepped rock face. */
   const carve = (t: number, x: number, z: number): number => {
     const foot = 0.04 + 0.34 * n1(x * 1.3, z * 1.3);
-    const lip = 0.96 - 0.3 * n2(x * 1.1 + 9, z * 1.1);
+    const lip = 0.98 - 0.42 * n2(x * 1.1 + 9, z * 1.1);
     const u = Math.min(1, Math.max(0, (t - foot) / (lip - foot)));
     const mid = 4 * u * (1 - u);
     const w = Math.min(1, Math.max(0, u + (n1(x * 2.1 + 5, z * 2.1) - 0.5) * 0.4 * mid));
@@ -82,19 +82,19 @@ export function makeLand(m: TileMap, seed: number): Land {
       // On a tile border any of the tiles sharing it may be rock.
       const near = rock(tx, ty) || (px === tx && rock(tx - 1, ty)) || (pz === ty && rock(tx, ty - 1)) || (px === tx && pz === ty && rock(tx - 1, ty - 1));
       if (!near) return h * HSTEP;
-      const base = Math.floor(h / 2 + 1e-6) * 2;
-      let t = Math.max(0, (h - base) / 2);
-      // The sim's rims run in tile-sized stairs: soften the face between foot and lip into flowing lines.
-      if (t > 0) {
-        let sum = h * 2;
-        for (const [dx, dz] of RING) sum += surfaceHeight(m, px + dx, pz + dz);
-        const soft = Math.min(1, Math.max(0, (sum / (RING.length + 2) - base) / 2));
-        t += (soft - t) * smooth(0, 0.6, 4 * t * (1 - t));
-      }
+      // The sim's rims run in tile-sized stairs: soften them into flowing lines, but only between foot
+      // and lip and deep inside the rock, so the ground still meets every walkable tile exactly.
+      const deep = blend(inner, px, pz);
+      const part = h / 2 - Math.floor(h / 2);
+      let sum = h * 2;
+      for (const [dx, dz] of RING) sum += surfaceHeight(m, px + dx, pz + dz);
+      const soft = h + (sum / (RING.length + 2) - h) * Math.max(smooth(0, 0.6, 4 * part * (1 - part)), 0.7 * smooth(0, 0.5, deep));
+      const base = Math.floor(soft / 2 + 1e-6) * 2;
+      const t = Math.max(0, (soft - base) / 2);
       const s = smooth(0, 0.4, blend(free, px, pz));
       let y = h + s * (base + carve(t, x, z) * 2 - h);
       // Solid rock at one level (tops, sealed-off pockets) is a low broken crag, not a lawn.
-      y += smooth(0.3, 1, blend(inner, px, pz)) * s * (0.1 + 0.55 * n1(x * 1.7 + 30, z * 1.7)) * (1 - 2 * t) ** 2;
+      y += smooth(0.3, 1, deep) * s * (0.08 + 0.42 * n1(x * 1.7 + 30, z * 1.7)) * (t < 0.5 ? 1 - smooth(0.1, 0.4, t) : smooth(0.5, 0.75, t));
       return y * HSTEP;
     },
   };

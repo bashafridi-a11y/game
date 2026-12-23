@@ -7,8 +7,8 @@ import { noiseField } from './groundFields';
  * bridge or through a ford can be seen at a glance.
  */
 export interface Tracks {
-  /** Smoothed centre lines in tile units, with half width in tiles. */
-  lines: Array<{ pts: Array<[number, number]>; half: number }>;
+  /** Smoothed centre lines in tile units, with half width in tiles. `fades`: peters out in the open at its far end. */
+  lines: Array<{ pts: Array<[number, number]>; half: number; fades: boolean }>;
   /** 1 on the crown of a road falling to 0 at its verge. */
   at(x: number, y: number): number;
 }
@@ -124,9 +124,9 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
   }
   const lines: Tracks['lines'] = [];
   const onRoad = new Uint8Array(n);
-  const lay = (path: number[] | null, half: number) => {
+  const lay = (path: number[] | null, half: number, fades = false) => {
     if (!path || path.length < 3) return;
-    lines.push({ pts: curve(path.map((i) => [(i % m.width) + 0.5, Math.floor(i / m.width) + 0.5])), half });
+    lines.push({ pts: curve(path.map((i) => [(i % m.width) + 0.5, Math.floor(i / m.width) + 0.5])), half, fades });
     // Later roads would rather join this one than run beside it.
     for (const i of path) if (!onRoad[i]) (onRoad[i] = 1), (cost[i] *= 0.3);
   };
@@ -155,15 +155,16 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
     const mine = new Set(g);
     const path = route(m, cost, roads(), (i) => mine.has(i));
     if (!path) continue;
-    const from = m.elev[path[0]] >> 1;
+    // Cross the ramp to the side the road did not come from, and never wander back round by it: on to
+    // the next road there if one is near, else a few steps out into the open.
     const foot = path[path.length - 1];
     const base = m.elev[foot];
-    // Cross the ramp to whichever side the road did not come from.
-    const came = path.length > 1 ? m.elev[path[path.length - 2]] : from * 2;
-    const seen = new Set(path);
-    const over = route(m, cost, [foot], (i) => !mine.has(i) && !seen.has(i) && (came < base ? m.elev[i] > base : m.elev[i] < base) && steps(m, i, foot) >= 5) ??
-      route(m, cost, [foot], (i) => !mine.has(i) && !seen.has(i) && (came < base ? m.elev[i] > base : m.elev[i] < base));
-    lay(over ? [...path, ...over.slice(1)] : path, TRACK);
+    const rising = path.length > 1 ? m.elev[path[path.length - 2]] < base : m.elev[foot] < 2;
+    const beyond = (i: number) => (rising ? m.elev[i] > base : m.elev[i] < base);
+    const ahead = cost.map((c, i) => (mine.has(i) || beyond(i) ? c : Infinity));
+    const join = route(m, ahead, [foot], (i) => beyond(i) && onRoad[i] === 1);
+    const over = join && join.length < 16 ? join : (route(m, ahead, [foot], (i) => beyond(i) && steps(m, i, foot) >= 5) ?? route(m, ahead, [foot], beyond));
+    lay(over ? [...path, ...over.slice(1)] : path, TRACK, over !== join);
   }
   // Out to the mines.
   for (const g of groups(m, (i) => m.resource[i] === ResourceKind.Gold || m.resource[i] === ResourceKind.Stone)) {
@@ -184,7 +185,8 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
   const W = m.width * RES;
   const H = m.height * RES;
   const f = new Float32Array(W * H);
-  for (const l of lines)
+  for (const l of lines) {
+    const [ex, ey] = l.pts[l.pts.length - 1];
     for (let k = 0; k < l.pts.length - 1; k++) {
       const [ax, ay] = l.pts[k];
       const [bx, by] = l.pts[k + 1];
@@ -195,10 +197,12 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
           const x = (px + 0.5) / RES;
           const y = (py + 0.5) / RES;
           const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2));
-          const v = 1 - Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t) / r;
+          let v = 1 - Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t) / r;
+          if (l.fades) v *= Math.min(1, Math.hypot(x - ex, y - ey) / 2.5);
           if (v > f[py * W + px]) f[py * W + px] = v;
         }
     }
+  }
   return {
     lines,
     at(x, y) {

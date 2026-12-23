@@ -30,11 +30,15 @@ vec4 nc = texture2D(uNoise, vWXZ * 0.23);
 float edge = ${SHORELINE} + (nc.r - 0.5) * 0.07 + sin(uTime * 0.8 + nc.g * 14.0) * 0.007;
 float into = s2.r - edge;
 if (into < 0.0) discard;
-float shallow = 1.0 - smoothstep(0.02, 0.6, into);
+// Fords stay shallow all the way over.
+float ford = smoothstep(0.25, 0.5, into) * (1.0 - smoothstep(0.05, 0.4, s2.g));
+float shallow = max(1.0 - smoothstep(0.02, 0.6, into), ford);
 float deep = s2.g * s2.g;
 vec3 c = mix(vec3(0.018, 0.092, 0.115), vec3(0.055, 0.2, 0.19), shallow);
-c = mix(c, vec3(0.007, 0.036, 0.068), deep);
-c *= 0.82 + 0.4 * na.g;
+c = mix(c, vec3(0.01, 0.055, 0.094), deep);
+// Broad patches of darker and lighter water, and pale crests where small waves meet.
+c *= 0.62 + 0.8 * na.g;
+c += vec3(0.03, 0.065, 0.07) * smoothstep(0.55, 0.72, nb.r * 0.55 + nc.g * 0.45) * (0.4 + 0.6 * na.r);
 float a = mix(mix(0.9, 0.34, shallow), 0.97, deep) * smoothstep(0.0, 0.012, into);
 // Foam: a lace line at the edge, and thinner lines rolling in behind it.
 float lace = smoothstep(0.42, 0.66, nb.r * 0.6 + nb.g * 0.4 + (na.r - 0.5) * 0.35);
@@ -42,15 +46,17 @@ float roll = smoothstep(0.86, 1.0, sin(into * 58.0 + uTime * 0.9 + nc.r * 7.0));
 gFoam = exp(-into * into / 0.0009) * (0.45 + 0.55 * lace);
 gFoam = max(gFoam, roll * lace * (1.0 - smoothstep(0.04, 0.24, into)) * 0.6);
 // Fords and narrows: broken water over the stones.
-gFoam = max(gFoam, smoothstep(0.3, 0.5, into) * (1.0 - smoothstep(0.1, 0.45, s2.g)) * smoothstep(0.55, 0.72, nb.g * 0.5 + nc.g * 0.5) * 0.55);
+gFoam = max(gFoam, ford * smoothstep(0.56, 0.7, nb.g * 0.45 + nc.g * 0.55) * 0.5);
 gFoam *= 1.0 - cold;
 c = mix(c, vec3(0.62, 0.7, 0.7), gFoam);
 a = max(a, gFoam * 0.92);
 // Ice shelves along frozen shores, breaking into floes.
-float shelf = 0.3 * cold + (nc.g - 0.5) * 0.5 * cold;
-float crack = smoothstep(0.0, 0.035, abs(texture2D(uNoise, vWXZ * 0.19 + 0.4).r - 0.5));
-gIce = cold * (1.0 - smoothstep(shelf - 0.012, shelf + 0.012, into)) * mix(0.35, 1.0, crack);
-c = mix(c, mix(vec3(0.3, 0.46, 0.56), vec3(0.6, 0.7, 0.77), clamp(1.0 - into * 3.2 + (nb.g - 0.5) * 0.5, 0.0, 1.0)), gIce);
+float shelf = cold * (0.2 + (na.g - 0.5) * 0.35 + (nc.g - 0.5) * 0.12);
+float seam = abs(texture2D(uNoise, vWXZ * 0.055 + 0.4).r - 0.5);
+float crack = smoothstep(0.004, 0.014, seam);
+gIce = cold * (1.0 - smoothstep(shelf - 0.01, shelf + 0.01, into)) * mix(0.3, 1.0, crack);
+// Milky and snow-dusted by the bank, thin and dark toward open water.
+c = mix(c, mix(vec3(0.12, 0.24, 0.32), vec3(0.4, 0.47, 0.54), smoothstep(0.16, 0.0, into - (nc.r - 0.5) * 0.14)), gIce);
 a = mix(a, 0.94, gIce);
 vec2 off = max(max(-vWXZ, vWXZ - uMapSize), 0.0);
 c *= mix(1.0, 0.16, smoothstep(0.0, 6.0, max(off.x, off.y)));

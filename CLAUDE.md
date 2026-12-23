@@ -239,9 +239,17 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
 - `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
   pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
-- `terrain3d.ts`: textured ground (splat maps baked from the map blend grass, forest floor, sand,
-  gravel, jungle, desert, snow, trodden ramps and triplanar cliff rock by slope), a subdivided
-  height mesh (`vertexHeight × HSTEP`, `height.ts`), animated water surface (fords are shallow water).
+- `terrain3d.ts`: textured ground. Splat maps baked from the map blend grass, forest floor, sand, gravel, jungle, desert,
+  snow and roads; in the shader `hb()` thresholds each soft weight by fine noise and the photo's grain, so edges are crisp
+  (never fade two grounds with a plain `mix`). Photos are read with `textureGrad`, so each climate is only sampled where it lies.
+  High ground is tinted paler and slopes show worn treads, so up and down read at a glance.
+  - `cliffs.ts` (pure, tested): the drawn height. Walkable ground is exactly `groundY`; only cliff tiles are carved (ledges,
+    wandering foot and lip). `landMesh` uses a fine grid on cliff tiles and fans elsewhere, meeting point for point.
+  - `tracks.ts` (pure, tested): worn roads joining towns, mines and ramps; looks only, no effect on movement.
+  - `groundFields.ts`: noise and the `meadow` fields (bare, lush, dry, bloom) shared by the shader maps and the planting.
+  - `water3d.ts`: clear shallows, deep water, foam, fords (kept shallow) and ice shelves in the snow.
+  - `meadowPlants.ts`: wild flowers, reeds and dry tufts as solid coloured shapes. Catalog names like `ph/fern_02@1` pick one
+    mesh out of a scanned set; placing a whole set shows its display rows.
   Everything placed on the ground uses `groundY(map, x, y)`; `cam.liftAt` lifts picking and overlays.
 - `fort3d.ts`: procedural walls, gates and towers per era (palisade → stone → concrete → force wall),
   joined to neighbours by an 8-way mask, re-skinned with `realSurface`; also wooden bridges.

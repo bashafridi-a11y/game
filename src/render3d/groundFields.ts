@@ -48,7 +48,7 @@ export function meadow(seed: number): Meadow {
   const c = noiseField(seed + 404);
   const lush = (x: number, y: number) => smooth(0.45, 0.68, b(x * 0.13 + 3, y * 0.13 + 5) * 0.75 + c(x * 0.45, y * 0.45) * 0.25);
   return {
-    bare: (x, y) => smooth(0.66, 0.8, a(x * 0.17 + 7, y * 0.17) * 0.7 + c(x * 0.6 + 9, y * 0.6) * 0.3),
+    bare: (x, y) => smooth(0.68, 0.86, a(x * 0.31 + 7, y * 0.31) * 0.6 + c(x * 0.8 + 9, y * 0.8) * 0.4),
     lush,
     dry: (x, y) => smooth(0.52, 0.78, a(x * 0.1 + 2, y * 0.1 + 9) * 0.75 + c(x * 0.5 + 31, y * 0.5) * 0.25),
     bloom: (x, y) => smooth(0.6, 0.78, c(x * 0.21 + 17, y * 0.21 + 40)) * (0.35 + 0.65 * lush(x, y)),

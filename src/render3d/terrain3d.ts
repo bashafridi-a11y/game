@@ -336,7 +336,7 @@ if (mild > 0.004) {
   c = mix(c, straw, hb(sp3.a, g1 * 0.5 + blade * 0.5, 0.45) * 0.62);
   c = mix(c, moss, hb(clamp(nz.g * 1.9 - 0.62, 0.0, 1.0), g1, 0.3) * 0.5);
   c *= mix(0.84, 1.12, nz.r) * mix(0.9, 1.08, sp4.b);
-  c = mix(c, earth, hb(sp4.a, g1 * 0.45 + (1.0 - blade) * 0.55, 0.2) * 0.85);
+  c = mix(c, earth, hb(sp4.a * 0.72, g1 * 0.45 + (1.0 - blade) * 0.55, 0.3) * 0.72);
   c = mix(c, mix(earth * 0.62, moss, 0.3), hb(sp.r, g1, 0.28) * 0.88);
   col = mix(col, c, mild);
 }
@@ -349,7 +349,7 @@ if (steamy > 0.004) {
 }
 if (arid > 0.004) {
   // Dunes: pale crests, warm troughs, hard cracked flats and gravel between them.
-  vec3 c = mix(photo(6.0, 0.22), photoR(6.0, 0.07), 0.5) * mix(vec3(0.9, 0.7, 0.5), vec3(1.04, 0.92, 0.74), smoothstep(0.1, 0.65, sp4.b));
+  vec3 c = mix(photo(6.0, 0.22), photoR(6.0, 0.07), 0.5) * mix(vec3(0.72, 0.52, 0.35), vec3(0.98, 0.86, 0.69), smoothstep(0.08, 0.6, sp4.b));
   c *= mix(0.9, 1.06, nz.r);
   vec3 pan = photo(7.0, 0.36) * vec3(1.02, 0.84, 0.66);
   c = mix(c, pan, hb(sp3.a * 0.85, g1, 0.25) * 0.85);
@@ -360,10 +360,10 @@ if (arid > 0.004) {
 float lies = 0.0;
 if (snowy > 0.004) {
   // Snow: blue hollows, wind-polished crests, frozen turf where the wind has swept it thin.
-  vec3 c = mix(vec3(0.5, 0.6, 0.76), vec3(0.76, 0.79, 0.83), smoothstep(0.12, 0.7, sp4.b + (nf.r - 0.5) * 0.25));
+  vec3 c = mix(vec3(0.27, 0.36, 0.52), vec3(0.5, 0.525, 0.56), smoothstep(0.1, 0.72, sp4.b + (nf.r - 0.5) * 0.25));
   c *= 0.94 + 0.12 * nf.g;
   vec3 turf = mix(cd * vec3(1.15, 1.12, 1.05), photo(9.0, 0.35) * vec3(0.75, 0.62, 0.42), 0.55);
-  float thin = clamp(sp4.a * 0.75 + sp.r * 0.45 + sp.b * 0.5 - 0.08, 0.0, 1.0);
+  float thin = clamp(sp4.a * 0.68 + sp.r * 0.45 + sp.b * 0.5 - 0.08, 0.0, 1.0);
   float swept = hb(thin, g1 * 0.4 + g2 * 0.6, 0.16);
   c = mix(c, turf, swept * 0.72);
   lies = hb(snowy, g1, 0.2);
@@ -384,6 +384,10 @@ if (bank > 0.004) {
   col = mix(col, worn, bank * hb(0.62, g1 * 0.5 + g2 * 0.5, 0.3) * 0.75);
   col *= 1.0 - bank * tread * 0.3;
 }
+// Rubble at the foot of cliffs.
+float scree = smoothstep(0.35, 0.8, sp2.a);
+col = mix(col, mix(cp, cd * 1.5, 0.5) * mix(vec3(0.72, 0.72, 0.7), vec3(1.05, 0.86, 0.64), arid), hb(scree * 0.72, stones * 0.5 + g1 * 0.5, 0.15) * (1.0 - lies * 0.45));
+
 // Roads: packed earth with two wheel ruts, a grassy crown and a ragged verge.
 float way = sp2.b;
 if (way > 0.004) {
@@ -399,9 +403,6 @@ if (way > 0.004) {
   road = mix(road, col, crown * 0.6);
   col = mix(col, road, bed * 0.92);
 }
-// Rubble at the foot of cliffs.
-float scree = smoothstep(0.35, 0.8, sp2.a);
-col = mix(col, mix(cp, cd * 1.5, 0.5) * mix(vec3(0.72, 0.72, 0.7), vec3(1.05, 0.86, 0.64), arid), hb(scree * 0.72, stones * 0.5 + g1 * 0.5, 0.15) * (1.0 - lies * 0.45));
 
 // The shore: dry sand (mud in the jungle, dark shingle in the north), a wet margin, then the bed.
 vec3 beach = mix(photo(3.0, 0.55) * vec3(0.98, 0.86, 0.66), photoR(6.0, 0.2) * vec3(0.72, 0.58, 0.42), 0.45);
@@ -432,7 +433,7 @@ if (gCliff > 0.003) {
 // Past the edge of the map the land falls into shade.
 vec2 off = max(max(-gP, gP - uMapSize), 0.0);
 col *= mix(1.0, 0.16, smoothstep(0.0, 6.0, max(off.x, off.y)));
-gRelief = vec3((sp4.rg * 2.0 - 1.0) * (1.0 - smoothstep(0.1, 0.4, way) * 0.6) * (1.0 - smoothstep(0.2, 0.4, into)), arid * (1.0 - sandy) * (1.0 - gCliff) * (1.0 - hb(sp3.a * 0.85, g1, 0.25)) * (1.0 - smoothstep(0.1, 0.3, way)) * (0.4 + 0.6 * nz.g));
+gRelief = vec3((sp4.rg * 2.0 - 1.0) * (1.0 + arid * 1.1 + snowy * 0.5) * (1.0 - smoothstep(0.1, 0.4, way) * 0.6) * (1.0 - smoothstep(0.2, 0.4, into)), arid * (1.0 - sandy) * (1.0 - gCliff) * (1.0 - hb(sp3.a * 0.85, g1, 0.25)) * (1.0 - smoothstep(0.1, 0.3, way)) * (0.4 + 0.6 * nz.g));
 diffuseColor.rgb *= col;`;
 
 const GROUND_NORMAL = `{
