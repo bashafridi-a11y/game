@@ -172,29 +172,30 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
         return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, hover: era >= 7 ? 0.1 : 0 };
+      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: -FACE_Z, hover: era >= 7 ? 0.1 : 0 };
     case 'siege':
       return pick<UnitSpec>([
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
-        { ride: 'vehicles/siege-trebuchet', rideLen: 1.3, real: true },
-        { ride: 'ph/cannon_01', rideLen: 1.1, rideYaw: FACE_Z },
-        { ride: 'ph/cannon_01', rideLen: 1.3, rideYaw: FACE_Z },
-        { ride: 'real/uaz', rideLen: 1.3, rideYaw: FACE_Z, rack: true },
+        engine('proc/catapult', 1.2),
+        engine('proc/catapult', 1.2),
+        engine('proc/catapult', 1.2),
+        engine('proc/trebuchet', 1.35),
+        engine('proc/fieldcannon', 1.15),
+        engine('proc/howitzer', 1.55),
+        engine('proc/rockettruck', 1.45),
+        engine('proc/railcrawler', 1.45),
       ], era);
     case 'tank':
-      return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7, rideYaw: FACE_Z }
+      return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7 }
         : { ride: 'real/t12', rideLen: 1.5, rideYaw: FACE_Z };
-    // Gunships, aeroplanes and flak carriers: procedural models (air3d.ts), and the CC0 heavy bombers.
+    // Every aircraft (air3d.ts), flak carrier, gun and siege engine (arms3d.ts) is a procedural model.
     case 'aircraft':
       return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.35 : 1.6);
     case 'fighter':
       return era <= 5 ? flyer(kind, 'proc/biplane', 1.25) : era === 6 ? flyer(kind, 'proc/interceptor', 1.55) : flyer(kind, 'proc/arrowhead', 1.5);
     case 'bomber':
-      return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'real/bomber', 2.2) : flyer(kind, 'real/stealth', 2.3);
+      return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
     case 'flaktrack':
-      return { ride: era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', rideLen: era <= 5 ? 1.3 : 1.35, rideYaw: FACE_Z, team: true };
+      return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', era <= 5 ? 1.35 : 1.4);
     case 'drone':
       return flyer(kind, era >= 7 ? 'proc/drone-disc' : 'proc/drone', 0.92);
     // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
@@ -204,7 +205,7 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
     case 'warship':
       return era <= 2 ? ship('proc/galley', 1.5) : era === 3 ? ship('real/ship-sail', 1.5) : era === 4 ? ship('real/ship-frigate', 1.8) : era === 5 ? ship('real/ship-ironclad', 1.9) : ship('proc/destroyer', 2.1);
     case 'siegeship':
-      return era <= 3 ? { ...ship('proc/galley', 1.6), deck: { model: era <= 2 ? 'vehicles/siege-catapult' : 'vehicles/siege-trebuchet', len: 0.45, y: 0.14 } }
+      return era <= 3 ? { ...ship('proc/galley', 1.6), deck: { model: era <= 2 ? 'proc/catapult' : 'proc/trebuchet', len: 0.45, y: 0.14 } }
         : era === 4 ? ship('real/ship-frigate', 1.9) : era === 5 ? ship('real/ship-ironclad', 2.0) : ship('proc/cruiser', 2.3);
     case 'transport':
       return era <= 4 ? ship('real/ship-sail', 1.6) : ship('real/ship-transport', 2.2);
@@ -225,6 +226,11 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
 
 function flyer(kind: EntityKind, model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, hover: flightAlt(kind) };
+}
+
+/** A gun, siege engine or flak carrier from arms3d.ts. */
+function engine(model: string, len: number): UnitSpec {
+  return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true };
 }
 
 function ship(model: string, len: number): UnitSpec {
@@ -250,14 +256,15 @@ export function allModels(): string[] {
       for (const k of units) {
         for (const v of [0, 2]) {
           const u = unitSpec(k, era, f, v);
-          if (!u.ride.startsWith('proc/')) out.add(u.ride);
-          if (u.deck) out.add(u.deck.model);
+          for (const m of [u.ride, u.deck?.model]) if (m && !m.startsWith('proc/')) out.add(m);
         }
       }
     }
   }
   for (const n of NATURE_MODELS) out.add(n);
   for (const n of ['real/deer', 'real/horse-bay', 'real/horse-chestnut', 'real/horse-grey', 'real/bison', 'real/caribou', 'real/fox']) out.add(n);
+  // Parked in a workshop yard (works3d.ts).
+  out.add('real/uaz');
   // What lies at the caches (frontier3d.ts).
   for (const n of ['hex/sack', 'hex/tent', 'ph/wooden_crate_01', 'ph/wine_barrel_01', 'ph/stone_fire_pit']) out.add(n);
   out.add('real/fish-tuna');

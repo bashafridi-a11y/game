@@ -16,6 +16,7 @@ import { isStronghold } from '../entities/defences';
 import type { EntityKind } from '../entities/types';
 import type { Team } from './catalog';
 import { CONCRETE, DARK, Kit, METAL, STONE, STONE_DARK, WOOD, WOOD_DARK } from './fortKit';
+import { towerGun, type TowerGun } from './arms3d';
 import { castle, dressTower, specialTower } from './castle3d';
 import { HSTEP } from './height';
 
@@ -303,18 +304,19 @@ function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed
   let muzzle = 1;
   let mount = 0;
   let flame: number | undefined;
+  let gun: TowerGun | undefined;
   if (kind === 'wall') wall(k, era, mask, seed);
   else if (kind === 'gate') {
     gate(k, era, mask);
     height = 1.5;
-  } else if (kind === 'castle') ({ height, muzzle, mount = 0 } = castle(k, w, era, level));
+  } else if (kind === 'castle') ({ height, muzzle, mount = 0, gun } = castle(k, w, era, level));
   else {
     const top = dressTower(k, eraStyle(era), level);
     if (kind === 'tower') {
       height = tower(k, era);
       muzzle = height * 0.72;
       if (level >= 3 && era <= 4) k.ball('gold', 0, height + 0.02, 0, 0.07);
-    } else ({ height, muzzle, mount = 0, flame } = specialTower(k, w, kind, era, level));
+    } else ({ height, muzzle, mount = 0, flame, gun } = specialTower(k, w, kind, era, level));
     height += top;
     muzzle += top;
     mount += top;
@@ -325,8 +327,9 @@ function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed
   const rise = new Group();
   rise.add(k.build(era, team, teamColor));
   let turret: Group | undefined;
-  if (!w.empty) {
+  if (!w.empty || gun) {
     turret = w.build(era, team, teamColor);
+    if (gun) turret.add(towerGun(gun, era, level, teamColor));
     turret.position.y = mount;
     rise.add(turret);
   }

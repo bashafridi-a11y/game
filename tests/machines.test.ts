@@ -1,0 +1,50 @@
+import { Mesh, type BufferGeometry, type Object3D } from 'three';
+import { describe, expect, it } from 'vitest';
+import { KINDS, type EntityKind } from '../src/entities/types';
+import { registerAir } from '../src/render3d/air3d';
+import { registerArms, towerGun } from '../src/render3d/arms3d';
+import type { Assets } from '../src/render3d/assets';
+import { unitSpec } from '../src/render3d/catalog';
+import { hasTrim, makeTrim } from '../src/render3d/trims3d';
+
+const MACHINES: EntityKind[] = ['siege', 'tank', 'flaktrack', 'fighter', 'bomber', 'aircraft'];
+
+/** Every vertex must be a real number: one bad ring or angle would make the whole craft vanish. */
+function sound(o: Object3D): number {
+  let n = 0;
+  o.traverse((c) => {
+    if (!(c instanceof Mesh)) return;
+    const p = (c.geometry as BufferGeometry).attributes.position.array;
+    for (let i = 0; i < p.length; i++) if (!Number.isFinite(p[i])) throw new Error(`bad vertex ${i} in ${c.name}`);
+    n += p.length / 3;
+  });
+  return n;
+}
+
+describe('aircraft, guns and vehicles', () => {
+  const models = new Map<string, Object3D>();
+  const assets = { register: (name: string, o: Object3D) => { models.set(name, o); } } as unknown as Assets;
+  registerAir(assets);
+  registerArms(assets);
+
+  for (const kind of MACHINES) {
+    it(`has a sound model of the ${kind} in every era, with parts for each upgrade and rank`, () => {
+      for (let era = KINDS[kind].minEra ?? 0; era < 8; era++) {
+        const { ride } = unitSpec(kind, era, 'ashen', 0) as { ride: string };
+        if (ride.startsWith('proc/')) expect(sound(models.get(ride)!), ride).toBeGreaterThan(300);
+        expect(hasTrim(ride), ride).toBe(true);
+        const sizes = [[1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3]].map(([gear, rank]) => sound(makeTrim(ride, era, gear, rank, '#3f6fb0')!));
+        for (let i = 1; i < sizes.length; i++) expect(sizes[i], `${ride} step ${i}`).toBeGreaterThan(sizes[i - 1]);
+      }
+    });
+  }
+
+  it('arms every tower at every level', () => {
+    for (const [kind, first] of [['flak', 5], ['bombard', 3], ['castle', 3]] as const) {
+      for (let era = first; era < 8; era++) for (let level = 1; level <= 3; level++) {
+        const gun = towerGun(kind, era, level, '#3f6fb0');
+        if (gun) expect(sound((gun as unknown as { root?: Object3D }).root ?? (gun as unknown as Object3D)), `${kind} ${era}`).toBeGreaterThan(100);
+      }
+    }
+  });
+});

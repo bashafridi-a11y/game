@@ -71,6 +71,7 @@ import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
 import { allModels, teamOf } from './catalog';
 import { makePier, registerNavy } from './navy3d';
 import { registerAir } from './air3d';
+import { registerArms } from './arms3d';
 import { registerRecon } from './recon3d';
 import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
@@ -392,6 +393,7 @@ export class Renderer3D {
     this.scene.add(this.fx3.root);
     registerNavy(this.assets);
     registerAir(this.assets);
+    registerArms(this.assets);
     registerRecon(this.assets);
     void this.assets.load(allModels());
   }

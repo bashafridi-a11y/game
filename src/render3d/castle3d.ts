@@ -1,3 +1,4 @@
+import type { TowerGun } from './arms3d';
 import { CylinderGeometry, Euler, SphereGeometry, Vector3 } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
@@ -17,6 +18,8 @@ export interface Works {
   muzzle: number;
   mount?: number;
   flame?: number;
+  /** A gun from arms3d.ts turning on the mount. */
+  gun?: TowerGun;
 }
 
 const TAU = Math.PI * 2;
@@ -118,14 +121,13 @@ export function dressTower(k: Kit, style: number, level: number): number {
 
 export function specialTower(k: Kit, w: Kit, kind: EntityKind, era: number, level: number): Works {
   if (kind === 'repeater') return repeater(k, w, era, level);
-  if (kind === 'bombard') return bombard(k, w, era, level);
-  if (kind === 'flak') return flak(k, w, era, level);
+  if (kind === 'bombard') return bombard(k, era);
+  if (kind === 'flak') return flak(k, era);
   return fireTower(k, w, era, level);
 }
 
 /** Anti-aircraft battery: long guns in a sandbagged pit, rockets on a launcher, or a pulse lance. */
-function flak(k: Kit, w: Kit, era: number, level: number): Works {
-  const extra = level >= 3;
+function flak(k: Kit, era: number): Works {
   if (era <= 5) {
     // Gun pit: concrete ring, sandbag breastwork, ready ammunition round the inside.
     k.cyl(CONCRETE, 0, 0, 0, 0.92, 0.98, 0.16, 28);
@@ -141,23 +143,10 @@ function flak(k: Kit, w: Kit, era: number, level: number): Works {
     }
     k.cyl('iron', 0, 0.16, 0, 0.34, 0.4, 0.12, 20);
     for (let i = 0; i < 4; i++) k.box('iron', Math.cos(i * Q * 2) * 0.42, 0.16, Math.sin(i * Q * 2) * 0.42, 0.4, 0.05, 0.1, -i * Q * 2);
-    const pitch = 0.95;
-    w.cyl('olive', 0, 0, 0, 0.2, 0.28, 0.24, 16);
-    for (const s of [-1, 1]) w.box('olive', -0.04, 0.2, s * (extra ? 0.23 : 0.15), 0.26, 0.42, 0.05);
-    for (const z of extra ? [-0.1, 0.1] : [0]) {
-      w.tube('olive', -0.24, 0.24, z, 0.62, 0.085, 0.075, pitch);
-      w.tube('iron', 0.05, 0.65, z, 1.05, 0.045, 0.03, pitch);
-      w.tube('iron', 0.61, 1.435, z, 0.1, 0.045, 0.05, pitch);
-      w.tube('olive', -0.1, 0.55, z, 0.45, 0.03, 0.03, pitch);
-    }
-    w.box('olive', 0.27, 0.2, extra ? 0.32 : 0.26, 0.04, 0.42, 0.22);
-    w.box('olive', 0.27, 0.2, extra ? -0.32 : -0.26, 0.04, 0.42, 0.22);
-    w.box('cloth', 0.292, 0.3, extra ? 0.32 : 0.26, 0.012, 0.14, 0.16);
-    w.cyl('bronze', -0.12, 0.42, 0.34, 0.02, 0.02, 0.18, 8);
     // Range finder and the crew's shell table.
     k.tube('olive', -0.55, 0.52, 0.42, 0.36, 0.03, 0.03, 0, 0.7);
     k.cyl('iron', -0.42, 0.16, 0.31, 0.015, 0.05, 0.36, 8);
-    return { height: 1.7, muzzle: 1.3, mount: 0.28 };
+    return { height: 1.9, muzzle: 1.6, mount: 0.17, gun: 'flak' };
   }
   // Later: a hardened pad with a blast ring, control cabin and search radar.
   k.cyl(CONCRETE, 0, 0, 0, 0.93, 1.0, 0.2, 8, Math.PI / 8);
@@ -171,50 +160,25 @@ function flak(k: Kit, w: Kit, era: number, level: number): Works {
     k.box(DARK, -0.44, 0.36, -0.62, 0.012, 0.1, 0.24);
     k.cyl('iron', -0.72, 0.56, -0.62, 0.02, 0.02, 0.42, 6);
     k.add(new CylinderGeometry(0.24, 0.24, 0.16, 14, 1, true, -0.8, 1.6), 'olive', new Vector3(-0.78, 1.02, -0.7), new Euler(0, 0.8, 0));
+    for (let i = 0; i < 5; i++) {
+      const a = i * 0.4;
+      k.box('iron', -0.78 + Math.sin(a) * 0.245, 0.93, -0.7 + Math.cos(a) * 0.245, 0.012, 0.18, 0.012);
+    }
+    k.tube('iron', -0.72, 0.96, -0.62, 0.3, 0.012, 0.008, 0.25, -Q);
     for (const [x, z] of [[0.68, -0.6], [-0.62, 0.66]]) {
       k.box('olive', x, 0.2, z, 0.42, 0.14, 0.2);
       k.box('cloth', x, 0.34, z, 0.44, 0.012, 0.1);
     }
-    w.cyl('olive', 0, 0, 0, 0.34, 0.42, 0.18, 20);
-    for (const s of [-1, 1]) w.box('olive', -0.06, 0.18, s * 0.16, 0.26, 0.4, 0.05);
-    const pitch = 0.75;
-    const [c, n] = [Math.cos(pitch), Math.sin(pitch)];
-    const rows = extra ? 2 : 1;
-    for (let r = 0; r < rows; r++) for (const z of level >= 2 ? [-0.36, -0.13, 0.13, 0.36] : [-0.25, 0.25]) {
-      const x = -0.4 - n * r * 0.24;
-      const y = 0.32 + c * r * 0.24;
-      w.tube('olive', x, y, z, 1.0, 0.1, 0.1, pitch);
-      w.tube(DARK, x + c, y + n, z, 0.015, 0.088, 0.088, pitch);
-      w.tube('#e4e0d4', x + c * 0.88, y + n * 0.88, z, 0.3, 0.06, 0.008, pitch);
-    }
-    w.box('cloth', -0.1, 0.42, 0.2, 0.24, 0.12, 0.02);
-    return { height: 1.55, muzzle: 1.05, mount: 0.34 };
+    return { height: 1.7, muzzle: 1.3, mount: 0.34, gun: 'flak' };
   }
-  k.cyl('glow', 0, 0.34, 0, 0.6, 0.6, 0.025, 32);
+  k.cyl('glow', 0, 0.34, 0, 0.62, 0.62, 0.015, 40);
+  k.cyl('iron', 0, 0.34, 0, 0.59, 0.6, 0.03, 40);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + Q;
     k.box('iron', Math.cos(a) * 0.76, 0.2, Math.sin(a) * 0.76, 0.2, 0.46, 0.16, -a);
     k.box('glow', Math.cos(a) * 0.87, 0.3, Math.sin(a) * 0.87, 0.02, 0.24, 0.06, -a);
   }
-  const pitch = 1.0;
-  const [c, n] = [Math.cos(pitch), Math.sin(pitch)];
-  w.cyl('iron', 0, 0, 0, 0.36, 0.46, 0.2, 28);
-  for (const s of [-1, 1]) w.box(CONCRETE, -0.04, 0.16, s * 0.27, 0.34, 0.46, 0.09);
-  w.tube('iron', -0.22 * c, 0.5 - 0.3 * n, 0, 0.62, 0.2, 0.16, pitch);
-  // The lance: rails round a glowing core, stepped in rings.
-  w.tube('glow', 0.05, 0.62, 0, 1.15, 0.035, 0.02, pitch);
-  const rails = extra ? 4 : 3;
-  for (let i = 0; i < rails; i++) {
-    const a = (i / rails) * TAU + 0.5;
-    const [u, z] = [Math.cos(a) * 0.12, Math.sin(a) * 0.12];
-    w.tube('iron', 0.02 - n * u, 0.6 + c * u, z, 1.15, 0.035, 0.018, pitch);
-  }
-  for (let i = 0; i < 2 + level; i++) {
-    const t = 0.18 + i * 0.2;
-    w.tube(i % 2 ? 'iron' : CONCRETE, 0.05 + c * t, 0.62 + n * t, 0, 0.05, 0.19 - i * 0.02, 0.19 - i * 0.02, pitch);
-  }
-  w.box('cloth', -0.04, 0.3, 0.32, 0.22, 0.2, 0.015);
-  return { height: 1.95, muzzle: 1.5, mount: 0.36 };
+  return { height: 2.0, muzzle: 1.6, mount: 0.36, gun: 'flak' };
 }
 
 /** A slim square tower with an open fighting deck and a fast-shooting engine on it. */
@@ -341,7 +305,7 @@ function repeater(k: Kit, w: Kit, era: number, level: number): Works {
 }
 
 /** A squat, massive tower built to carry one great engine. */
-function bombard(k: Kit, w: Kit, era: number, level: number): Works {
+function bombard(k: Kit, era: number): Works {
   const style = eraStyle(era);
   let top: number;
   if (style <= 1) {
@@ -357,7 +321,9 @@ function bombard(k: Kit, w: Kit, era: number, level: number): Works {
       k.box(STONE_DARK, Math.cos(a) * 0.86, 0, Math.sin(a) * 0.86, 0.22, 0.85, 0.2, -a);
       k.box(DARK, Math.cos(a + 0.52) * 0.81, 0.86, Math.sin(a + 0.52) * 0.81, 0.06, 0.2, 0.06, -a - 0.52);
     }
-    k.box(WOOD_DARK, 0.62, 0.02, 0.66, 0.1, 0.5, 0.3, Q);
+    k.box(STONE_DARK, 0.655, 0, 0.655, 0.1, 0.62, 0.42, -Q);
+    k.box(WOOD_DARK, 0.68, 0, 0.68, 0.1, 0.5, 0.28, -Q);
+    for (const y of [0.12, 0.36]) k.box('iron', 0.684, y, 0.684, 0.1, 0.03, 0.29, -Q);
     top += 0.08;
     // Shot piled ready behind the parapet.
     for (const [x, z] of [[-0.55, 0.3], [-0.42, 0.42], [-0.6, 0.12]]) k.ball(era === 4 ? 'iron' : STONE, x, top + 0.07, z, 0.08);
@@ -365,68 +331,37 @@ function bombard(k: Kit, w: Kit, era: number, level: number): Works {
     top = 0.95;
     k.cyl(CONCRETE, 0, 0, 0, 0.88, 1.0, 0.5, 8, Math.PI / 8);
     k.cyl(CONCRETE, 0, 0.5, 0, 0.8, 0.84, 0.35, 8, Math.PI / 8);
-    k.cyl('iron', 0, 0.85, 0, 0.74, 0.78, 0.1, 24);
+    k.cyl(CONCRETE, 0, 0.85, 0, 0.78, 0.82, 0.1, 32);
+    k.cyl('iron', 0, 0.94, 0, 0.6, 0.62, 0.02, 32);
+    // Guard rail round the deck, access ladder, blast door, vision slits, vents.
+    for (let i = 0; i < 16; i++) {
+      const [a, b] = [(i / 16) * TAU, ((i + 1) / 16) * TAU];
+      k.cyl('iron', Math.cos(a) * 0.75, 0.95, Math.sin(a) * 0.75, 0.009, 0.009, 0.15, 5);
+      const [dx, dz] = [(Math.cos(b) - Math.cos(a)) * 0.75, (Math.sin(b) - Math.sin(a)) * 0.75];
+      for (const y of [1.02, 1.1]) k.tube('iron', Math.cos(a) * 0.75, y, Math.sin(a) * 0.75, Math.hypot(dx, dz), 0.007, 0.007, 0, Math.atan2(-dz, dx));
+    }
+    for (const s of [0, 1]) for (const u of [-0.42, 0.42]) {
+      const c = 0.8;
+      const [x, z] = s ? [u, c] : [c, u];
+      k.box(DARK, x, 0.62, z, s ? 0.2 : 0.05, 0.05, s ? 0.05 : 0.2);
+      k.box(CONCRETE, x, 0.68, z, s ? 0.26 : 0.12, 0.03, s ? 0.12 : 0.26);
+    }
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU + Q;
       k.box(CONCRETE, Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9, 0.24, 0.72, 0.3, -a);
       if (era >= 7) k.box('glow', Math.cos(a) * 1.0, 0.3, Math.sin(a) * 1.0, 0.06, 0.3, 0.08, -a);
     }
     if (era >= 7) k.cyl('glow', 0, 0.62, 0, 0.83, 0.84, 0.05, 24);
-    k.box('cloth', 0.93, 0.15, 0, 0.06, 0.24, 0.26);
-    k.box('cloth', 0, 0.15, 0.93, 0.26, 0.24, 0.06);
+    k.box('iron', 0.95, 0.02, 0, 0.05, 0.4, 0.26);
+    k.box(DARK, 0.972, 0.28, 0, 0.012, 0.05, 0.12);
+    for (const u of [-0.09, 0.09]) k.box('olive', 0.975, 0.06, u, 0.015, 0.3, 0.02);
+    k.box(CONCRETE, 0.95, 0.42, 0, 0.16, 0.05, 0.36);
+    for (const s of [-1, 1]) k.box('iron', s * 0.09, 0, 0.965, 0.02, 0.95, 0.02);
+    for (let i = 0; i < 9; i++) k.box('iron', 0, 0.08 + i * 0.1, 0.965, 0.18, 0.014, 0.014);
+    k.box('cloth', 0.965, 0.5, 0, 0.012, 0.15, 0.3);
   }
 
-  const big = 1 + (level - 1) * 0.1;
-  if (era <= 3) {
-    // Mangonel: a frame, a wound rope bundle and a long arm with its bucket.
-    for (const s of [-1, 1]) {
-      w.box(WOOD_DARK, 0, 0.04, s * 0.27, 1.15, 0.12, 0.1);
-      w.box(WOOD, 0.12, 0.16, s * 0.27, 0.1, 0.55 * big, 0.09);
-      w.tube(WOOD, -0.42, 0.14, s * 0.27, 0.72, 0.035, 0.035, 0.72);
-    }
-    w.box(WOOD_DARK, 0.12, 0.16 + 0.55 * big, 0, 0.14, 0.12, 0.66);
-    w.tube('#c8b080', -0.02, 0.2, 0.27, 0.54, 0.08, 0.08, 0, Math.PI / 2);
-    w.tube(WOOD, -0.02, 0.2, 0, 0.98 * big, 0.055, 0.04, Math.PI - 0.62);
-    w.ball(STONE, -0.8 * big, 0.88 * big - 0.05, 0, 0.13);
-    w.cyl('iron', -0.8 * big, 0.68 * big, 0, 0.15, 0.08, 0.1, 12);
-    w.tube('iron', -0.45, 0.22, 0.34, 0.68, 0.03, 0.03, 0, Math.PI / 2);
-  } else if (era === 4) {
-    w.box(WOOD, -0.18, 0.1, 0, 0.8, 0.2, 0.36);
-    for (const s of [-1, 1]) for (const x of [-0.42, 0.08]) w.tube(WOOD_DARK, x, 0.13, s * 0.19, 0.08, 0.13, 0.13, 0, s * -Math.PI / 2);
-    w.tube('bronze', -0.5, 0.36, 0, 1.45 * big, 0.17 * big, 0.12 * big, 0.12);
-    for (const t of [0.05, 0.5, 0.95]) w.tube('bronze', -0.5 + t * 1.4 * big, 0.36 + t * 0.17, 0, 0.07, 0.19 * big - t * 0.045, 0.19 * big - t * 0.045, 0.12);
-    w.ball('bronze', -0.56, 0.35, 0, 0.08);
-  } else if (era === 5) {
-    w.cyl('iron', 0, 0, 0, 0.42, 0.5, 0.12, 20);
-    for (const s of [-1, 1]) w.box('olive', -0.05, 0.12, s * 0.24, 0.6, 0.36, 0.06);
-    w.tube('iron', -0.4, 0.3, 0, 1.45 * big, 0.17 * big, 0.12 * big, 0.42);
-    w.tube('olive', -0.3, 0.48, 0, 0.75, 0.06, 0.06, 0.42);
-    w.box('olive', 0.2, 0.16, 0, 0.05, 0.6, 0.86);
-  } else if (era === 6) {
-    w.cyl('olive', 0, 0, 0, 0.36, 0.45, 0.16, 20);
-    for (const s of [-1, 1]) w.box('olive', -0.1, 0.16, s * 0.4, 0.34, 0.3, 0.07);
-    const rows = level >= 3 ? 3 : 2;
-    const c = Math.cos(0.42);
-    const n = Math.sin(0.42);
-    for (let r = 0; r < rows; r++) for (let i = 0; i < 3; i++) {
-      const up = 0.24 + r * 0.22;
-      const x = -0.42 - n * r * 0.22;
-      const z = (i - 1) * 0.22;
-      w.tube('olive', x, up, z, 0.98, 0.105, 0.105, 0.42);
-      w.tube(DARK, x + c * 0.97, up + n * 0.97, z, 0.02, 0.09, 0.09, 0.42);
-      w.tube('#d9d5ca', x + c * 0.9, up + n * 0.9, z, 0.18, 0.07, 0.01, 0.42);
-    }
-  } else {
-    w.cyl('iron', 0, 0, 0, 0.42, 0.5, 0.16, 24);
-    w.box('iron', -0.32, 0.16, 0, 0.5, 0.36, 0.5);
-    for (const s of [-1, 1]) {
-      w.tube('iron', -0.2, 0.36, s * 0.13, 1.5 * big, 0.075, 0.05, 0.12);
-      w.tube('glow', -0.05, 0.38, s * 0.045, 1.25 * big, 0.02, 0.02, 0.12);
-    }
-    for (let i = 0; i < 4; i++) w.tube('iron', 0.1 + i * 0.28, 0.4 + i * 0.034, 0.2, 0.4, 0.03, 0.03, 0, Math.PI / 2);
-    w.ball('glow', -0.45, 0.58, 0, 0.12);
-  }
-  return { height: top + 1.05, muzzle: top + 0.5, mount: top };
+  return { height: top + 1.05, muzzle: top + 0.5, mount: top, gun: 'bombard' };
 }
 
 /** Dark hexagonal tower crowned by an open fire (later: fuel tanks and a flame projector). */
@@ -515,7 +450,7 @@ function fireTower(k: Kit, w: Kit, era: number, level: number): Works {
 
 /** The castle (4x4 tiles): curtain walls, corner towers, gatehouse and keep, by era and level. */
 export function castle(k: Kit, w: Kit, era: number, level: number): Works {
-  return eraStyle(era) === 2 ? fortress(k, w, era, level) : stoneCastle(k, w, era, level);
+  return eraStyle(era) === 2 ? fortress(k, w, era, level) : stoneCastle(k, era, level);
 }
 
 /** Handrail on thin posts from (ax, az) to (bx, bz), axis-aligned. */

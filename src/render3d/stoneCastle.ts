@@ -489,7 +489,7 @@ function bastion(k: Kit, sx: number, sz: number, W: number, h: number, level: nu
   for (let i = 0; i < 3; i++) k.ball('iron', x - Math.cos(a) * 0.3 + (i - 1) * 0.06, h + 0.17, z - Math.sin(a) * 0.3, 0.035);
 }
 
-export function stoneCastle(k: Kit, w: Kit, era: number, level: number): Works {
+export function stoneCastle(k: Kit, era: number, level: number): Works {
   const guns = era >= 4;
   const gilded = level >= 3;
   const W = 1.46;
@@ -535,14 +535,6 @@ export function stoneCastle(k: Kit, w: Kit, era: number, level: number): Works {
   // The great bronze gun turns on a stone platform; its pivot is the castle's centre.
   k.cyl(STONE, 0, kh, 0, 0.36, 0.38, 0.14, 24);
   k.cyl('iron', 0, kh + 0.14, 0, 0.33, 0.33, 0.02, 24);
-  w.box(WOOD, -0.1, 0.02, 0, 0.66, 0.16, 0.3);
-  w.tube('bronze', -0.42, 0.27, 0, 1.1, 0.135, 0.095, 0.12);
-  w.ball('bronze', -0.45, 0.265, 0, 0.09);
-  for (const [t, r] of [[0.02, 0.15], [0.35, 0.135], [0.7, 0.12], [1.05, 0.125]]) w.tube(gilded ? 'gold' : 'bronze', -0.42 + t * 0.993, 0.27 + t * 0.12, 0, 0.045, r, r, 0.12);
-  for (const s of [-1, 1]) for (const x of [-0.32, 0.12]) {
-    w.tube(WOOD_DARK, x, 0.1, s * 0.15, 0.06, 0.11, 0.11, 0, s * -Math.PI / 2);
-    w.tube('iron', x, 0.1, s * 0.2, 0.025, 0.04, 0.04, 0, s * -Math.PI / 2);
-  }
   flag(k, at - 0.4, kh, at - 0.3, 1.1, 0.46);
-  return { height, muzzle: kh + 0.42, mount: kh + 0.16 };
+  return { height, muzzle: kh + 0.42, mount: kh + 0.16, gun: 'castle' };
 }
