@@ -1,7 +1,8 @@
 import { flightAlt, type EntityKind } from '../entities/types';
 import { eraStyle } from '../entities/eras';
-import type { Dress, FolkSpec } from './folk';
-import type { Weapon } from './props';
+import type { Dress, FolkSpec, Hat } from './folk';
+import { CHAMPIONS, LOOKS, WAR_ENGINES } from './nations3d';
+import type { Offhand, Weapon } from './props';
 import type { Tack } from './gear';
 
 /**
@@ -86,6 +87,12 @@ export interface UnitSpec {
   tint?: string;
   /** Closed helmet with a glowing visor over the rig's own headgear. */
   visor?: boolean;
+  /** Headgear of the nation, over the sculpted figure's own. */
+  hat?: Hat;
+  /** Uniform dye of the nation: baked colours pulled halfway toward it. */
+  dye?: string;
+  /** Rider: a bow in the left hand. */
+  bow?: Offhand;
   /** Dress as at least this rank (heroes and elite riders). */
   minRank?: number;
   /** Fit the ride model to this height (whole rigged figures, e.g. foot soldiers) instead of rideLen. */
@@ -130,7 +137,32 @@ function gatherer(era: number, woman: boolean): UnitSpec {
   return folk({ dress, stance: 'worker' }, woman && era < 6);
 }
 
+/** The nation's own soldiers, or undefined where it uses the common look. */
+function nationSpec(kind: EntityKind, era: number, faction: string): UnitSpec | undefined {
+  const champion = CHAMPIONS[faction]?.[kind];
+  if (champion) {
+    if ('folk' in champion) return folk(champion.folk, champion.woman, H * champion.size);
+    if ('rig' in champion) return { ...rig(champion.rig, H * champion.size), hat: champion.hat, dye: champion.dye };
+    const { rider, len, hat, dye, tack, bow, minRank } = champion;
+    return { ride: `real/${rider}`, rideLen: len, rideYaw: FACE_Z, team: true, hat, dye, tack, bow, minRank };
+  }
+  const look = LOOKS[faction];
+  if (!look) return undefined;
+  const dressed = kind === 'melee' || kind === 'ranged' ? look[kind][era] : undefined;
+  if (dressed) return folk(dressed);
+  const hat = kind === 'melee' || kind === 'ranged' ? look.hats?.[era] : kind === 'cavalry' ? look.riderHats?.[era] : undefined;
+  if (!hat) return undefined;
+  const base = commonSpec(kind, era, '');
+  // The crusader's surcoat bears a cross: other nations ride in their own gear on an armoured horse.
+  if (base.ride === 'real/rider-crusader') return { ...base, ride: 'real/rider-warrior', tack: 'shabraque', hat, dye: look.dye };
+  return { ...base, hat, dye: look.dye };
+}
+
 export function unitSpec(kind: EntityKind, era: number, faction: string, variant = 0): UnitSpec {
+  return nationSpec(kind, era, faction) ?? commonSpec(kind, era, faction, variant);
+}
+
+function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0): UnitSpec {
   switch (kind) {
     case 'worker':
       return gatherer(era, variant % 3 === 2);
@@ -186,6 +218,8 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         engine('proc/rockettruck', 1.65),
         engine('proc/railcrawler', 1.65),
       ], era);
+    case 'signature':
+      return warEngine(faction, era);
     case 'tank':
       return engine(era <= 5 ? 'proc/mediumtank' : era === 6 ? 'proc/battletank' : 'proc/coiltank', era <= 5 ? 1.7 : 1.9);
     // Every aircraft (air3d.ts), flak carrier, gun and siege engine (arms3d.ts) is a procedural model.
@@ -248,6 +282,13 @@ function engine(model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true };
 }
 
+/** The shape a nation's war engine takes in each age (engines3d.ts): horse-drawn cart, iron-tyred carriage, crawler, hover-age crawler. */
+function warEngine(faction: string, era: number): UnitSpec {
+  const weapon = WAR_ENGINES[faction] ?? 'bolt';
+  const age = era <= 3 ? 'cart' : era === 4 ? 'carriage' : era <= 6 ? 'crawler' : 'nova';
+  return engine(`proc/${weapon}-${age}`, (weapon === 'bombard' ? 1.25 : 1) * [1.35, 1.4, 1.75, 1.8][['cart', 'carriage', 'crawler', 'nova'].indexOf(age)]);
+}
+
 /** Which of the three steel navies an era sails. */
 function steelAge(era: number): string {
   return era <= 5 ? 'industrial' : era === 6 ? 'modern' : 'nuclear';
@@ -271,8 +312,8 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'salvotruck', 'missiletruck', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone', 'submarine', 'destroyer', 'carrier', 'missileship'];
-    for (const f of ['ashen', 'tide', 'sun', 'iron']) {
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'signature', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'salvotruck', 'missiletruck', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone', 'submarine', 'destroyer', 'carrier', 'missileship'];
+    for (const f of Object.keys(LOOKS)) {
       for (const k of units) {
         for (const v of [0, 2]) {
           const u = unitSpec(k, era, f, v);

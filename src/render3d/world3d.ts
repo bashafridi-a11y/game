@@ -82,6 +82,7 @@ import { makeWake, type Wake } from './wake';
 import { makePier } from './yard3d';
 import { registerAir } from './air3d';
 import { registerArms } from './arms3d';
+import { registerEngines } from './engines3d';
 import { registerLaunchers } from './launchers3d';
 import { inkWidth } from './craftKit';
 import { registerVehicles } from './vehicles3d';
@@ -435,6 +436,7 @@ export class Renderer3D {
     registerAir(this.assets);
     registerArms(this.assets);
     registerLaunchers(this.assets);
+    registerEngines(this.assets);
     registerVehicles(this.assets);
     registerRecon(this.assets);
     void this.assets.load(allModels());

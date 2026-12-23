@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, RepeatWrapping,
-  Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, TorusGeometry, type BufferGeometry, type Material, type Object3D,
+  BoxGeometry, CanvasTexture, CatmullRomCurve3, ConeGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, RepeatWrapping,
+  Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material, type Object3D,
 } from 'three';
 import { pbrTex } from './pbr';
 
@@ -10,9 +10,11 @@ import { pbrTex } from './pbr';
  * folk.ts and models3d.ts can aim them with one direction.
  */
 export type Weapon =
-  | 'club' | 'spear' | 'pike' | 'harpoon' | 'greataxe' | 'sword' | 'crossbow' | 'staff' | 'wrench' | 'sling' | 'bomb';
+  | 'club' | 'spear' | 'pike' | 'harpoon' | 'greataxe' | 'sword' | 'crossbow' | 'staff' | 'wrench' | 'sling' | 'bomb'
+  // Arms of the nations (nations3d.ts).
+  | 'gladius' | 'pilum' | 'saif' | 'kilij' | 'khopesh' | 'mace' | 'gurz' | 'waraxe' | 'trident' | 'halberd' | 'daggeraxe' | 'glaive' | 'firelance' | 'repeater';
 export type Tool = 'axe' | 'pick' | 'hammer' | 'basket' | 'hoe';
-export type Offhand = 'shield_round' | 'shield_kite' | 'bow';
+export type Offhand = 'shield_round' | 'shield_kite' | 'bow' | 'scutum' | 'wickershield' | 'kalkan' | 'compbow';
 
 // --- Props: weapons, tools, helmets (metres, built along +Y from the grip) ---
 
@@ -84,6 +86,105 @@ function axeHead(size: number): BufferGeometry {
   const g = new ExtrudeGeometry(o, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 1, curveSegments: 5 });
   // Outline x becomes +Z (the edge), outline y stays up, the thickness lies across.
   return g.translate(0, 0, -0.06).rotateY(-Math.PI / 2).scale(size, size, size);
+}
+
+/**
+ * A single-edged blade cut from a flat outline: `centre(u)` bends its spine (toward +Z), `width(u)` is
+ * how broad it is, u running 0 (guard) to 1 (tip). The edge faces +Z.
+ */
+function curvedBlade(len: number, y0: number, centre: (u: number) => number, width: (u: number) => number): BufferGeometry {
+  const o = new Shape();
+  const n = 14;
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const [x, y] = [centre(u) + width(u) * 0.62, y0 + len * u];
+    if (i) o.lineTo(x, y);
+    else o.moveTo(x, y);
+  }
+  for (let i = n; i >= 0; i--) o.lineTo(centre(i / n) - width(i / n) * 0.38, y0 + (len * i) / n - 0.001);
+  o.closePath();
+  return new ExtrudeGeometry(o, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1 }).translate(0, 0, -0.004).rotateY(-Math.PI / 2);
+}
+/** Narrows to a point over the last part of the blade. */
+const toTip = (u: number, from = 0.82): number => (u < from ? 1 : Math.sqrt(Math.max(0.0004, 1 - (u - from) / (1 - from))));
+
+const teamCloth = new Map<string, MeshStandardMaterial>();
+function clothOf(team: string): MeshStandardMaterial {
+  let m = teamCloth.get(team);
+  if (!m) teamCloth.set(team, (m = new MeshStandardMaterial({ color: team, roughness: 0.9, side: DoubleSide })));
+  return m;
+}
+
+/** Painted faces of the nations' shields, `scutum` (gold rays from the boss) and `kalkan` (rings of wound cane). */
+function nationFace(kind: 'scutum' | 'kalkan', team: string): CanvasTexture {
+  const key = `${kind}|${team}`;
+  const hit = shieldTex.get(key);
+  if (hit) return hit;
+  const W = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = W;
+  const g = c.getContext('2d')!;
+  g.fillStyle = team;
+  g.fillRect(0, 0, W, W);
+  if (kind === 'scutum') {
+    g.strokeStyle = '#e8c45a';
+    g.lineWidth = 7;
+    g.strokeRect(5, 5, W - 10, W - 10);
+    g.fillStyle = '#e8c45a';
+    // Rays from the boss and a barb at each corner.
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8;
+      g.beginPath();
+      g.moveTo(64 + Math.cos(a - 0.22) * 18, 64 + Math.sin(a - 0.22) * 18);
+      g.lineTo(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50);
+      g.lineTo(64 + Math.cos(a + 0.22) * 18, 64 + Math.sin(a + 0.22) * 18);
+      g.fill();
+    }
+  } else {
+    // A cylinder's cap maps the disc straight on: rings round the middle.
+    for (let r = 60; r > 6; r -= 9) {
+      g.strokeStyle = r % 18 === 6 ? '#efe2b8' : 'rgba(0,0,0,0.28)';
+      g.lineWidth = r % 18 === 6 ? 4 : 2;
+      g.beginPath();
+      g.arc(64, 64, r, 0, Math.PI * 2);
+      g.stroke();
+    }
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      g.strokeStyle = 'rgba(0,0,0,0.12)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(64, 64);
+      g.lineTo(64 + Math.cos(a) * 64, 64 + Math.sin(a) * 64);
+      g.stroke();
+    }
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  shieldTex.set(key, t);
+  return t;
+}
+
+/** A tall shield bent round the body: `half` the angle it spans each way on a cylinder of radius `r`. */
+function tallShield(kind: 'scutum' | 'wickershield', team: string): Object3D {
+  const M = mats();
+  const wicker = kind === 'wickershield';
+  const [r, half, h] = wicker ? [0.75, 0.38, 1.02] : [0.42, 0.72, 0.98];
+  const g = new Group();
+  const face = wicker ? M.wicker : new MeshStandardMaterial({ map: nationFace('scutum', team), roughness: 0.6, side: DoubleSide });
+  const bent = (rr: number, hh: number, m: Material, y = 0) => part(new CylinderGeometry(rr, rr, hh, 14, 1, true, -half, half * 2), m, 0, y);
+  const edge = wicker ? M.wood : M.brass;
+  g.add(bent(r, h, face), bent(r - 0.014, h, M.wood));
+  for (const s of [-1, 1]) {
+    const rim = part(new TorusGeometry(r, 0.014, 5, 16, half * 2).rotateX(Math.PI / 2).rotateY(-Math.PI / 2 + half), edge, 0, (s * h) / 2);
+    g.add(rim, part(new CylinderGeometry(0.014, 0.014, h, 5), edge, Math.sin(half) * r * s, 0, Math.cos(half) * r));
+  }
+  if (wicker) for (const y of [-0.26, 0.26]) g.add(bent(r + 0.008, 0.11, clothOf(team), y));
+  else g.add(part(new BoxGeometry(0.035, h * 0.8, 0.02), M.brass, 0, 0, r + 0.006), part(new SphereGeometry(0.085, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), M.brass, 0, 0, r));
+  g.position.set(0, wicker ? 0.05 : -0.04, 0.1 - r);
+  const wrap = new Group();
+  wrap.add(g);
+  return wrap;
 }
 
 const shieldTex = new Map<string, CanvasTexture>();
@@ -254,6 +355,99 @@ export function makeProp(kind: Weapon | Tool | Offhand, team: string): Object3D 
       arc.position.z = -R;
       const y = Math.sin(half) * R, z = Math.cos(half) * R - R;
       g.add(arc, part(new CylinderGeometry(0.004, 0.004, y * 2, 4), M.cloth, 0, 0, z), part(new CylinderGeometry(0.024, 0.024, 0.13, 8), M.leather));
+      break;
+    }
+    case 'gladius': {
+      // Short, broad and straight, with a wooden ball grip.
+      g.add(part(new CylinderGeometry(0.018, 0.018, 0.13, 7), M.leather), part(new SphereGeometry(0.036, 8, 6), M.wood, 0, -0.09), part(new BoxGeometry(0.05, 0.045, 0.11), M.wood, 0, 0.08));
+      const blade = part(new CylinderGeometry(0.042, 0.046, 0.46, 4, 1).rotateY(Math.PI / 4), M.steel, 0, 0.33);
+      const tip = part(new ConeGeometry(0.042, 0.13, 4).rotateY(Math.PI / 4), M.steel, 0, 0.625);
+      blade.scale.x = tip.scale.x = 0.25;
+      g.add(blade, tip);
+      break;
+    }
+    case 'pilum':
+      // Half ash, half thin iron, with the weight at the joint.
+      g.add(shaft(1.15, 0.019, 0.55), part(new CylinderGeometry(0.009, 0.011, 0.62, 6), M.dark, 0, 0.9), part(new SphereGeometry(0.045, 8, 6), M.dark, 0, 0.6), leaf(0.12, 0.024, 1.2));
+      break;
+    case 'saif':
+    case 'kilij':
+    case 'khopesh': {
+      g.add(part(new CylinderGeometry(0.017, 0.017, 0.14, 7), M.leather), part(new SphereGeometry(0.028, 8, 6), M.brass, 0, -0.085, -0.012), part(new BoxGeometry(0.026, 0.024, 0.2), M.brass, 0, 0.08));
+      const shape: [number, (u: number) => number, (u: number) => number] =
+        kind === 'saif' ? [0.86, (u) => -0.24 * u * u, (u) => 0.062 * toTip(u, 0.7)]
+          : kind === 'kilij' ? [0.78, (u) => -0.3 * Math.pow(u, 2.2), (u) => (0.056 + 0.055 * Math.max(0, Math.min(1, (u - 0.55) / 0.12))) * toTip(u, 0.8)]
+            : [0.72, (u) => (u < 0.38 ? 0 : 0.17 * Math.sin(((u - 0.38) / 0.62) * Math.PI)), (u) => (u < 0.38 ? 0.05 : 0.082) * toTip(u, 0.9)];
+      g.add(part(curvedBlade(shape[0], 0.09, shape[1], shape[2]), kind === 'khopesh' ? M.brass : M.steel));
+      break;
+    }
+    case 'mace':
+    case 'gurz': {
+      const big = kind === 'gurz';
+      const [y, r] = big ? [0.92, 0.12] : [0.56, 0.062];
+      g.add(shaft(big ? 1.3 : 0.7, 0.02, big ? 0.4 : 0.14, big ? M.dark : M.wood), part(new SphereGeometry(r, 12, 8), big ? M.brass : M.steel, 0, y));
+      for (let i = 0; i < 6; i++) {
+        const f = part(new BoxGeometry(0.014, r * 2.4, r * 1.2), big ? M.brass : M.steel, Math.sin((i * Math.PI) / 3) * r, y, Math.cos((i * Math.PI) / 3) * r);
+        f.rotation.y = (i * Math.PI) / 3;
+        g.add(f);
+      }
+      break;
+    }
+    case 'waraxe':
+      g.add(shaft(0.85, 0.02, 0.2), part(axeHead(0.29), M.steel, 0, 0.56), leaf(0.1, 0.022, 0.64));
+      break;
+    case 'trident':
+      g.add(shaft(1.75, 0.018, 0.75), part(new BoxGeometry(0.26, 0.03, 0.03), M.steel, 0, 1.0), leaf(0.36, 0.034, 1.0));
+      for (const s of [-1, 1]) g.add(part(new CylinderGeometry(0.012, 0.014, 0.16, 5), M.steel, s * 0.12, 1.08), leaf(0.17, 0.032, 1.15).translateX(s * 0.12));
+      break;
+    case 'halberd': {
+      const beak = part(new ConeGeometry(0.03, 0.2, 4), M.steel, 0, 1.12, -0.12, -Math.PI / 2);
+      g.add(shaft(2.0, 0.019, 0.8), part(axeHead(0.32), M.steel, 0, 1.1), beak, leaf(0.34, 0.03, 1.18));
+      break;
+    }
+    case 'daggeraxe': {
+      const blade = part(new ConeGeometry(0.05, 0.36, 4), M.brass, 0, 1.06, 0.2, Math.PI / 2);
+      blade.scale.x = 0.3;
+      g.add(shaft(1.95, 0.018, 0.75), blade, part(new BoxGeometry(0.02, 0.07, 0.12), M.brass, 0, 1.06, -0.06), leaf(0.24, 0.036, 1.18, M.brass));
+      g.add(part(new ConeGeometry(0.035, 0.14, 7), clothOf(team), 0, 0.93));
+      break;
+    }
+    case 'glaive':
+      // A broad curved blade on a long shaft, a tuft in the owner's colour below it.
+      g.add(shaft(1.75, 0.02, 0.72), part(new CylinderGeometry(0.032, 0.024, 0.09, 8), M.brass, 0, 1.02));
+      g.add(part(curvedBlade(0.6, 1.05, (u) => -0.16 * u * u, (u) => (0.085 + 0.05 * Math.sin(u * 2.6)) * toTip(u, 0.72)), M.steel));
+      g.add(part(new ConeGeometry(0.05, 0.2, 8), clothOf(team), 0, 0.92));
+      break;
+    case 'firelance': {
+      g.add(shaft(2.1, 0.019, 0.8), leaf(0.24, 0.036, 1.3));
+      // The bamboo tube lashed under the spearhead, its mouth still glowing.
+      g.add(part(new CylinderGeometry(0.046, 0.04, 0.52, 9), new MeshStandardMaterial({ color: '#c9a35c', roughness: 0.7 }), 0, 1.04, 0.055));
+      for (const y of [0.84, 1.02, 1.2]) g.add(part(new CylinderGeometry(0.05, 0.05, 0.03, 9), y === 1.02 ? clothOf(team) : M.leather, 0, y, 0.055));
+      g.add(part(new SphereGeometry(0.036, 8, 6), new MeshStandardMaterial({ color: '#ff9a3a', emissive: '#ff6a10', emissiveIntensity: 1.6 }), 0, 1.31, 0.055));
+      break;
+    }
+    case 'repeater': {
+      // Lies along +Y like the crossbow: a deep stock, the bolt box on top and its cocking lever.
+      g.add(part(new BoxGeometry(0.055, 0.66, 0.07), M.wood, 0, 0.12), part(new BoxGeometry(0.07, 0.34, 0.15), M.wood, 0, 0.22, 0.1), part(new BoxGeometry(0.076, 0.05, 0.155), clothOf(team), 0, 0.3, 0.1));
+      g.add(part(new CylinderGeometry(0.012, 0.012, 0.42, 6), M.dark, 0, 0.06, 0.2, 0.9));
+      for (const s of [-1, 1]) g.add(part(new BoxGeometry(0.34, 0.034, 0.026), M.wood, s * 0.16, 0.42, 0.02, 0, -s * 0.22));
+      break;
+    }
+    case 'compbow': {
+      // Short, recurved and horn-tipped; the string runs on the -Z side.
+      const half: Array<[number, number]> = [[0, 0], [0.16, 0.045], [0.34, -0.02], [0.47, -0.13], [0.55, -0.17], [0.62, -0.13]];
+      const pts = [...half.slice(1).reverse().map(([y, z]) => new Vector3(0, -y, z)), ...half.map(([y, z]) => new Vector3(0, y, z))];
+      g.add(part(new TubeGeometry(new CatmullRomCurve3(pts), 30, 0.019, 6), M.wood), part(new CylinderGeometry(0.004, 0.004, 1.14, 4), M.cloth, 0, 0, -0.165));
+      g.add(part(new CylinderGeometry(0.027, 0.027, 0.13, 8), clothOf(team)));
+      for (const s of [-1, 1]) g.add(part(new SphereGeometry(0.024, 6, 5), M.brass, 0, s * 0.62, -0.13));
+      break;
+    }
+    case 'scutum': return tallShield('scutum', team);
+    case 'wickershield': return tallShield('wickershield', team);
+    case 'kalkan': {
+      const paint = new MeshStandardMaterial({ map: nationFace('kalkan', team), roughness: 0.75 });
+      const dish = part(new CylinderGeometry(0.2, 0.3, 0.05, 24).rotateX(Math.PI / 2), paint, 0, 0, 0.09);
+      g.add(dish, part(new TorusGeometry(0.3, 0.014, 5, 24), M.brass, 0, 0, 0.066), part(new SphereGeometry(0.09, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), M.brass, 0, 0, 0.11));
       break;
     }
     case 'shield_round': return shield('round', team);
