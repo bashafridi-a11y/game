@@ -722,33 +722,12 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
     return wall + roofH + (era === 4 ? 0.4 : 0.1);
   }
   const nuclear = era >= 7;
-  const skin = era === 5 ? 'brick' : nuclear ? WHITE : CONCRETE;
+  const skin = nuclear ? WHITE : CONCRETE;
   if (era === 5) {
-    // Gun works: brick bays under a saw-tooth roof, two tall stacks.
-    f.box(skin, -0.1, 0, -0.62, 2.5, 0.85, 1.5);
-    f.box(TRIM, -0.1, 0.83, -0.62, 2.54, 0.045, 1.54);
-    for (let i = 0; i < 4; i++) {
-      const x = -1.04 + i * 0.625;
-      f.put('roof', slab([[-0.31, 0], [0.31, 0], [0.31, 0.38]], 1.48), x, 0.87, -0.62);
-      f.box('glass', x + 0.312, 0.92, -0.62, 0.012, 0.27, 1.3);
-      for (let n = 0; n < 6; n++) f.box('iron', x + 0.318, 0.9, -1.22 + n * 0.24, 0.016, 0.33, 0.018);
-    }
-    const front = new Spot(k, -0.1, 0.13);
-    archway(front, TRIM, 0, 0, 0, 0.78, 0.76, 0.05);
-    archway(front, DARK, 0, 0, 0.02, 0.68, 0.71, 0.045);
-    for (const x of [-0.95, -0.62, 0.62, 0.95]) {
-      archway(front, TRIM, x, 0.2, 0, 0.24, 0.46, 0.035);
-      archway(front, 'glass', x, 0.23, 0.01, 0.19, 0.4, 0.035);
-    }
-    const side = new Spot(k, 1.15, -0.62, Math.PI / 2);
-    for (const x of [-0.45, 0, 0.45]) {
-      archway(side, TRIM, x, 0.2, 0, 0.24, 0.46, 0.035);
-      archway(side, 'glass', x, 0.23, 0.01, 0.19, 0.4, 0.035);
-    }
-    roundStack(f, 'brick', -1.18, -1.2, 0.17, 2.35);
-    roundStack(f, 'brick', -0.72, -1.25, 0.14, 2.0);
-    banner(front, 0, 0.9, 0.06, 0.3, 0.32);
-  } else {
+    gunFoundry(f, props);
+    return 1.75;
+  }
+  {
     // Assembly hall with a barrel roof and a lit doorway.
     const h = new Spot(k, -0.2, -0.6);
     h.box(skin, 0, 0, 0, 2.2, 0.7, 1.5);
@@ -771,18 +750,7 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
     for (let i = 0; i < 5; i++) h.box(skin, -0.95 + i * 0.475, 0, 0.77, 0.07, 0.72, 0.06);
   }
   f.box('tarmac', 0.1, 0, 0.8, 2.6, 0.016, 1.2);
-  if (era === 5) {
-    props.push(['proc/howitzer', 0.75, 0.016, 0.72, 1.1, 0.4 + Math.PI / 2]);
-    for (let i = 0; i < 6; i++) {
-      f.cyl('bronze', -1.05 + i * 0.12, 0.016, 0.75, 0.04, 0.042, 0.2, 12);
-      f.put('iron', new CylinderGeometry(0.004, 0.04, 0.11, 12), -1.05 + i * 0.12, 0.27, 0.75);
-    }
-    // Travelling crane with a barrel on the hook.
-    for (const x of [-0.6, 0.35]) lattice(f, 'iron', x, 1.15, 0, 0.95, 0.2, 0.7, 4);
-    f.box('iron', -0.12, 0.94, 1.15, 1.2, 0.07, 0.1);
-    f.bar('iron', [-0.12, 0.94, 1.15], [-0.12, 0.56, 1.15], 0.008);
-    f.put('iron', new CylinderGeometry(0.045, 0.075, 0.62, 14), -0.12, 0.5, 1.15, 0, 0, Math.PI / 2);
-  } else if (era === 6) {
+  if (era === 6) {
     // Rockets on their trolleys and a loading gantry.
     for (const [z, x] of [[0.55, -0.35], [0.98, 0.0]]) {
       f.box('olive', x, 0.1, z, 1.2, 0.05, 0.2);
@@ -807,7 +775,75 @@ function workshop(k: WorksKit, era: number, props: Prop[]): number {
     }
   }
   pennant(f, -1.4, 1.4, 1.25, 2);
-  return era === 5 ? 1.6 : 1.3;
+  return 1.3;
+}
+
+/**
+ * Industrial Era gun foundry: a tall olive casting hall, a fat blast furnace and one huge gun in
+ * the yard. It must never pass for the Motor Works (townModern.ts), which has the red brick,
+ * the saw-tooth roof and the pair of slim chimneys.
+ */
+function gunFoundry(f: Spot, props: Prop[]): void {
+  const k = f.k;
+  f.box('tarmac', 0, 0, 0, 2.86, 0.02, 2.86);
+  // Casting hall, gable to the yard, with a glazed lantern along the ridge.
+  const [L, W, wall, rise] = [1.75, 1.5, 0.98, 0.42];
+  const [cx, cz] = [-0.6, -0.5];
+  const h = new Spot(k, cx, cz, Math.PI / 2);
+  h.box('ashlar', 0, 0, 0, L + 0.04, 0.26, W + 0.04);
+  h.box('sheetGreen', 0, 0, 0, L, wall, W);
+  gableEnds(h, 'sheetGreen', wall, L, W, rise);
+  gableRoof(h, 'roof', wall, L, W, rise, 0.05, 0.08);
+  h.box('glass', 0, wall + rise - 0.1, 0, L - 0.4, 0.24, 0.36);
+  for (let i = 0; i <= 6; i++) h.box('iron', -(L - 0.4) / 2 + (i * (L - 0.4)) / 6, wall + rise - 0.1, 0, 0.025, 0.24, 0.38);
+  h.box('roof', 0, wall + rise + 0.14, 0, L - 0.28, 0.05, 0.5);
+  const front = new Spot(k, cx, cz + L / 2);
+  const side = new Spot(k, cx + W / 2, cz, Math.PI / 2);
+  for (const x of [-0.72, -0.44, 0.44, 0.72]) front.box('steel', x, 0, 0.012, 0.05, wall, 0.05);
+  for (let i = 0; i <= 5; i++) side.box('steel', -L / 2 + 0.03 + (i * (L - 0.06)) / 5, 0, 0.012, 0.05, wall, 0.05);
+  // The tapping floor glows through the great door.
+  front.box('steel', 0, 0, 0.01, 0.84, 0.8, 0.05);
+  front.box(DARK, 0, 0, 0.02, 0.74, 0.74, 0.05);
+  front.box('fire', 0, 0.02, 0.03, 0.5, 0.16, 0.04);
+  front.box('cloth', 0, 0.82, 0.03, 1.4, 0.13, 0.03);
+  for (const x of [-0.52, -0.17, 0.17, 0.52]) window(side, x, 0.42, 0.012, 0.2, 0.32, 'steel');
+  // Blast furnace: hooped iron belly on a stone hearth, open fire at the throat, charging hoist.
+  const [bx, bz] = [0.78, -0.82];
+  f.cyl('ashlar', bx, 0, bz, 0.5, 0.56, 0.24, 20);
+  f.put('steelwork', new LatheGeometry([[0.36, 0], [0.45, 0.4], [0.43, 0.62], [0.27, 1.25], [0.33, 1.36], [0.27, 1.36], [0.2, 1.25]].map(([r, y]) => new Vector2(r, y)), 28), bx, 0.24, bz);
+  for (const [r, y] of [[0.405, 0.42], [0.455, 0.64], [0.44, 0.84], [0.375, 1.06], [0.32, 1.26]]) f.put('iron', new TorusGeometry(r, 0.018, 6, 28), bx, y, bz, Math.PI / 2);
+  f.cyl('fire', bx, 1.5, bz, 0.25, 0.25, 0.03, 20);
+  for (const e of [0.3, 1.25]) {
+    f.box(DARK, bx + Math.cos(e) * 0.5, 0.02, bz + Math.sin(e) * 0.5, 0.12, 0.2, 0.22, -e);
+    f.box('fire', bx + Math.cos(e) * 0.535, 0.03, bz + Math.sin(e) * 0.535, 0.08, 0.12, 0.13, -e);
+  }
+  for (const s of [-0.06, 0.06]) f.bar('iron', [1.36, 0.02, 0.06 + s], [bx + 0.16, 1.62, bz + 0.16 + s], 0.016);
+  for (let i = 1; i < 10; i++) {
+    const t = i / 10;
+    const [x, y, z] = [1.36 + (bx + 0.16 - 1.36) * t, 0.02 + 1.6 * t, 0.06 + (bz + 0.1) * t];
+    f.bar('iron', [x, y, z - 0.06], [x, y, z + 0.06], 0.009, 5);
+  }
+  f.bar('steelwork', [bx - 0.24, 1.42, bz], [cx + 0.4, 1.2, bz], 0.06, 12);
+  k.smokeAt(bx, 1.68, bz);
+  // The gun: larger than life on a turntable, barrel raised over the yard.
+  const gun = new Spot(k, 0.16, 0.86, 0.16);
+  gun.cyl('concrete', 0, 0, 0, 0.42, 0.46, 0.1, 28);
+  gun.cyl('iron', 0, 0.1, 0, 0.34, 0.36, 0.06, 28);
+  for (const s of [1, -1]) gun.put('olive', slab([[-0.3, 0], [0.26, 0], [0.1, 0.42], [-0.1, 0.42]], 0.06), 0, 0.16, s * 0.17);
+  const lift = 0.5;
+  const at = (d: number): [number, number, number] => [Math.cos(lift) * d, 0.52 + Math.sin(lift) * d, 0];
+  const barrel = new LatheGeometry([[0, -0.36], [0.13, -0.36], [0.15, -0.3], [0.15, 0.2], [0.115, 0.24], [0.105, 0.62], [0.08, 0.66], [0.066, 1.18], [0.088, 1.2], [0.088, 1.3], [0.05, 1.3], [0.045, 1.1]].map(([r, y]) => new Vector2(r, y)), 20);
+  gun.put('steelwork', barrel, 0, 0.52, 0, 0, 0, lift - Math.PI / 2);
+  gun.bar('cloth', at(0.4), at(0.52), 0.118, 20);
+  gun.bar('iron', [0, 0.52, -0.23], [0, 0.52, 0.23], 0.06, 12);
+  // Great shells standing ready, and a finished field gun waiting for its crew.
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) {
+    const [x, z] = [-1.14 + i * 0.17, 1.02 + j * 0.18];
+    f.cyl('bronze', x, 0.02, z, 0.062, 0.066, 0.24, 14);
+    f.put('boxRed', new CylinderGeometry(0.008, 0.06, 0.16, 14), x, 0.34, z);
+  }
+  props.push(['proc/howitzer', 1.0, 0.02, 0.42, 0.7, 0.2 + Math.PI / 2]);
+  pennant(f, -1.36, 1.36, 1.25, 2);
 }
 
 // ---------------------------------------------------------------- academy

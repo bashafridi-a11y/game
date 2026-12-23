@@ -418,13 +418,8 @@ function industrial(k: TownKit, kind: string, v: number): boolean {
       for (const z of [-0.58, -0.25, 0.14]) k.tube('black', -1.24, 0.24, z, 0.03, 0.178, 0.178, 0, -PI / 2);
       k.tube('steelwork', -1.24, 0.4, -0.3, 0.55, 0.035, 0.035, PI / 2 - 0.01);
       k.tube('steelwork', -1.24, 0.92, -0.3, 0.36, 0.035, 0.035);
-      // A chassis and engine crates in the yard.
-      k.within(0.12, 0.035, 1.18, 0, () => {
-        k.box('black', 0, 0.08, 0, 0.62, 0.035, 0.16);
-        k.box('boxRed', 0.18, 0.11, 0, 0.22, 0.11, 0.15);
-        k.box('steelwork', 0.3, 0.1, 0, 0.02, 0.13, 0.16);
-        for (const a of [-0.2, 0.2]) for (const b of [-1, 1]) k.add(new TorusGeometry(0.058, 0.02, 7, 16), 'black', new Vector3(a, 0.078, b * 0.115));
-      });
+      // A new landship on show and engine crates in the yard: vehicles are made here, not guns.
+      k.within(0.22, 0, 1.19, 0, () => parkedTank(k, 0, 0, 0), 1.5);
       crate(k, -0.72, 1.18, 0.2, 0.2, 0.035);
       crate(k, -0.46, 1.24, 0.16, 0.7, 0.035);
       drums(k, 0.86, 1.14, 3);
