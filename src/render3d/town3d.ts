@@ -1,5 +1,6 @@
 import { Box3, Group, type Object3D, type Vector3 } from 'three';
 import type { EntityKind } from '../entities/types';
+import { drawAirport } from './airport3d';
 import type { Team } from './catalog';
 import { classicTown } from './townClassic';
 import { earlyTown } from './townEarly';
@@ -30,6 +31,7 @@ const cache = new Map<string, TownModel | null>();
 
 /** Draw a building into the kit; false when towns have no design for the kind. */
 export function drawTown(k: TownKit, kind: EntityKind, era: number, v: number, team: Team): boolean {
+  if (kind === 'airfield') return drawAirport(k, era);
   return era <= 2 ? earlyTown(k, kind, era, v) : era <= 4 ? classicTown(k, kind, era, v, team === 'blue') : modernTown(k, kind, era, v);
 }
 

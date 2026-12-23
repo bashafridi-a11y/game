@@ -14,6 +14,7 @@ import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 import { proclaim } from './decrees';
 import { startSurvey } from './recon';
+import { airportOf, assignBay } from './airport';
 import { canGuard, orderGuard } from './guard';
 
 /** Push units standing on a new building's footprint out to free tiles. */
@@ -42,6 +43,7 @@ function clearOrders(s: GameState, id: EntityId): void {
   delete s.c.recall[id];
   delete s.c.survey[id];
   delete s.c.guard[id];
+  if (s.c.berth[id]) s.c.berth[id].due = false;
   const w = s.c.worker[id];
   if (w) setIdle(w);
   const cb = s.c.combat[id];
@@ -70,7 +72,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'move':
       for (const id of owned) {
         clearOrders(s, id);
-        delete s.c.base[id]; // sent somewhere for good
+        if (!airportOf(s, id)) delete s.c.base[id]; // away from its carrier for good (an airport keeps its bay)
       }
       groupMove(s, owned, cmd.x, cmd.y, !!cmd.formation);
       // Moving units ignore enemies until they arrive.
@@ -113,6 +115,14 @@ export function applyCommand(s: GameState, cmd: Command): void {
       for (const id of owned) if (s.c.sub[id]) s.c.sub[id].up = !cmd.down;
       break;
     case 'base':
+      if (s.c.kind[cmd.target] === 'airfield') {
+        for (const id of owned) {
+          if (!assignBay(s, id, cmd.target)) continue;
+          clearOrders(s, id);
+          s.c.berth[id].due = true;
+        }
+        break;
+      }
       if (s.c.kind[cmd.target] === undefined || !KINDS[s.c.kind[cmd.target]].deck || s.c.owner[cmd.target] !== cmd.player) break;
       for (const id of owned) {
         if (!KINDS[s.c.kind[id]].winged) continue;

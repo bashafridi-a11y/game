@@ -1,4 +1,6 @@
 import type { CommandQueue } from '../engine/commands';
+import { bayCount } from '../entities/airport';
+import { airportOf, basedAt } from '../systems/airport';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { SURFACE_SIGHT, garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
 import { hiddenFrom, sonarOf } from '../engine/depth';
@@ -58,7 +60,7 @@ const MILITARY: [EntityKind, number, string][] = [
   ['stable', 0, 'trains and upgrades cavalry'],
   ['workshop', 1, 'builds and upgrades siege weapons'],
   ['factory', 3, 'builds and upgrades armoured vehicles, flak vehicles that shoot down aircraft, rocket launchers and long-range missile trucks'],
-  ['airfield', 4, 'fighters to rule the sky, bombers to wreck towns, gunships for the front; mends aircraft that circle nearby'],
+  ['airfield', 4, 'fighters to rule the sky, bombers to wreck towns, gunships for the front. A bay for each: 4 aircraft, 6 in the Modern Era, 8 in the Nuclear Era. They come back to land after an attack and are mended'],
   ['silo', 5, 'charges and launches area strikes'],
   ['satstation', 6, 'flies recon drones and scans any spot on the map from orbit'],
 ];
@@ -66,7 +68,7 @@ const MILITARY: [EntityKind, number, string][] = [
 const SHIP_BLURB: Partial<Record<EntityKind, string>> = {
   submarine: 'Travels unseen under water and torpedoes ships and docks. Destroyers, warships, docks and drones can find it; firing gives it away',
   destroyer: 'Fast escort: hears submarines from afar and sinks them with depth charges; also shoots at aircraft',
-  carrier: 'A floating airfield: builds fighters and bombers that circle it, follow it and mend beside it. Unarmed: give it an escort',
+  carrier: 'A floating airport: builds fighters and bombers that circle it, follow it and mend beside it. Unarmed: give it an escort',
   missileship: 'Homing missiles with the longest reach of all, but needs others to see the target. Helpless up close',
 };
 const MILITARY_SLOT = 11;
@@ -294,7 +296,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.base[id]}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.kind[id] === 'airfield' ? basedAt(s, id).map((o) => s.c.berth[o]?.phase) : `${s.c.base[id]}${s.c.berth[id]?.phase}`}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -750,7 +752,13 @@ export class Hud {
         const wing = s.entities.filter((o) => s.c.base[o] === id).length;
         this.status.append(el('div', 'status-stats', `Aircraft based here: ${wing}`));
       }
-      if (s.c.base[id]) this.status.append(el('div', 'status-stats', 'Based on a carrier'));
+      if (kind === 'airfield' && s.c.construction[id] === undefined) {
+        const wing = basedAt(s, id);
+        this.status.append(el('div', 'status-stats', `Bays taken ${wing.length} / ${bayCount(owner.era)} · in their bays: ${wing.filter((o) => s.c.berth[o]?.phase === 'parked').length}`));
+      }
+      const berth = airportOf(s, id) ? s.c.berth[id] : undefined;
+      if (berth) this.status.append(el('div', 'status-stats', { air: 'In the air', home: 'Returning to the airport', land: 'Landing', taxi: 'Landing', parked: 'Ready in its bay', roll: 'Taking off' }[berth.phase]));
+      else if (s.c.base[id]) this.status.append(el('div', 'status-stats', 'Based on a carrier'));
       if (kind === 'satstation' && pr) this.status.append(el('div', 'status-stats', `Scans ready: ${pr.ready}`));
       if (kind === 'silo' && pr) this.status.append(el('div', 'status-stats', `Strikes ready: ${pr.ready}`));
       if (pr && pr.queue.length) {

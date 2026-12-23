@@ -1,4 +1,5 @@
 import {
+  Box3,
   AgXToneMapping,
   EquirectangularReflectionMapping,
   PMREMGenerator,
@@ -52,6 +53,8 @@ import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
 import { defOf, type EntityId, type GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
+import { AIRPORT_KINDS } from '../entities/airport';
+import { airportOf, bayAt } from '../systems/airport';
 import { KINDS, STRIKE, flightAlt, isSiege, isVehicle, type EntityKind } from '../entities/types';
 import { dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
 import { DIG, gunsWhenDug } from '../entities/digin';
@@ -89,6 +92,7 @@ import { registerVehicles } from './vehicles3d';
 import { registerRecon } from './recon3d';
 import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
+import { paving } from './airport3d';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
 import { Nature } from './nature';
 import { PictureBooth } from './pictures';
@@ -150,8 +154,10 @@ interface Ent {
   dive?: number;
   /** Its dark shape seen through the water while it is down. */
   shade?: Mesh;
-  /** Flyers: eased ground height under them, roll and pitch. */
-  air?: { y: number; bank: number; pitch: number };
+  /** Flyers: eased ground height under them, roll and pitch, and how high they are (0 on the ground, 1 at full height). */
+  air?: { y: number; bank: number; pitch: number; up: number };
+  /** Aircraft that live at an airport: their share of full size when parked, so that they fit their bay. */
+  parked?: number;
   /** Ships: the white water round the hull. */
   wake?: Wake;
 }
@@ -164,6 +170,8 @@ interface Heed {
   until: number;
 }
 const HEED_MS = 180;
+/** Longest an aircraft may be, nose to tail or wing to wing, to stand in its bay (tiles). */
+const BAY_ROOM = 1.12;
 /** Colours of the click marker and the target's ring, by what was ordered. */
 const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', guard: '#7dc8ff', rally: '#7dc8ff' };
 
@@ -176,7 +184,7 @@ interface Dying {
   /** Ground height where it fell. */
   y0?: number;
   /** Shot-down aircraft: height, drift and heading at the moment it was hit. */
-  fall?: { alt: number; vx: number; vz: number; yaw: number; crashed: boolean };
+  fall?: { ground: number; alt: number; vx: number; vz: number; yaw: number; crashed: boolean };
   /** Sinking ships: heading and hull length. */
   sink?: { yaw: number; len: number };
 }
@@ -349,6 +357,7 @@ export class Renderer3D {
   private dying: Dying[] = [];
   private tmp = new Vector3();
   private tmpQ = new Quaternion();
+  private box = new Box3();
   private fx3 = new Effects3D();
   private missiles = new Missiles3D();
   /** Shots whose impact effect has played (shooter id : shot tick). */
@@ -881,6 +890,10 @@ export class Renderer3D {
         e.kind = kind;
         // Flyers wear their ring in the air, where the pointer meets them.
         if (def.flying) e.ring.position.y = flightAlt(kind) - 0.06;
+        if (e.mu && AIRPORT_KINDS.includes(kind)) {
+          this.box.setFromObject(e.mu.body).getSize(this.tmp);
+          e.parked = Math.min(1, BAY_ROOM / Math.max(this.tmp.x, this.tmp.z));
+        }
         e.ringAt = ringAt;
         e.cover = cover;
         this.ents.set(id, e);
@@ -900,12 +913,23 @@ export class Renderer3D {
       follow(e.mo, sx, sz, !!mover?.path.length || !!def.winged, dt);
       const ix = (e.x = e.mo.x);
       const iz = (e.z = e.mo.z);
+      let air = 0;
       if (def.flying) {
         // Aircraft ride over hills smoothly instead of hugging every step.
-        const a = (e.air ??= { y: gy(ix, iz), bank: 0, pitch: 0 });
+        const berth = s.c.berth[id];
+        const a = (e.air ??= { y: gy(ix, iz), bank: 0, pitch: 0, up: berth?.alt ?? 1 });
         a.y += (gy(ix, iz) - a.y) * (1 - Math.exp(-dt / 0.5));
+        // The stand-ins shown while models load only hover.
+        a.up += (((e.mu && berth?.alt) ?? 1) - a.up) * (1 - Math.exp(-dt / 0.08));
+        // At the airport it comes down to the ground, and is drawn small enough for its bay.
+        const k = (e.parked ?? 1) + (1 - (e.parked ?? 1)) * a.up;
+        const alt = flightAlt(kind);
+        air = a.y + alt * (a.up - k) + (berth && berth.bay >= 0 ? paving(owner.era) * (1 - a.up) : 0);
+        e.obj.children[0].scale.setScalar(k);
+        e.ring.position.y = alt * k - 0.06 + 0.14 * (1 - a.up);
+        e.mu?.throttle(berth && (berth.phase === 'parked' || berth.phase === 'taxi') ? (berth.phase === 'taxi' ? 0.4 : 0) : 1);
       }
-      const uy = def.flying ? e.air!.y : def.naval ? 0.02 - this.sink(s, e, id, dt) : gy(ix, iz);
+      const uy = def.flying ? air : def.naval ? 0.02 - this.sink(s, e, id, dt) : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
       // Off screen: neither drawn nor animated.
       const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
@@ -960,6 +984,9 @@ export class Renderer3D {
       if (flight) {
         face = null; // an aeroplane points where it flies
         turnTo(e.mo, -flight.h, 0.07, dt);
+      } else if (s.c.berth[id]?.phase === 'parked' && airportOf(s, id)) {
+        face = null; // gunships settle square in their bay
+        turnTo(e.mo, -bayAt(s, airportOf(s, id), s.c.berth[id].bay).h, 0.25, dt);
       }
       const machine = isVehicle(kind) || !!def.flying || !!def.naval;
       if (face) {
@@ -1001,9 +1028,10 @@ export class Renderer3D {
           // Lean into turns; gunships dip the nose to gather way.
           const rate = Math.atan2(Math.sin(e.mo.yaw - yaw0), Math.cos(e.mo.yaw - yaw0)) / dt;
           const ease = 1 - Math.exp(-dt / 0.25);
-          const airship = kind === 'bomber' && era <= 5;
-          e.air.bank += (Math.max(-0.75, Math.min(0.75, -rate * (airship ? 0.06 : def.winged ? 0.34 : 0.12))) - e.air.bank) * ease;
-          e.air.pitch += ((def.winged ? 0 : -0.16 * Math.min(1, e.mo.speed / def.speed)) - e.air.pitch) * ease;
+          // Wheels on the ground keep it level; it raises its nose to climb out and to touch down.
+          const free = Math.max(0, e.air.up * 2 - 1);
+          e.air.bank += (Math.max(-0.75, Math.min(0.75, -rate * (def.winged ? 0.34 : 0.12))) * free - e.air.bank) * ease;
+          e.air.pitch += ((def.winged ? 0.9 * e.air.up * (1 - e.air.up) : -0.16 * free * Math.min(1, e.mo.speed / def.speed)) - e.air.pitch) * ease;
           e.mu.lean?.(e.mo.yaw, e.air.bank, e.air.pitch);
         }
         if (def.naval && onScreen) {
@@ -1026,7 +1054,7 @@ export class Renderer3D {
             if (hpRatio < 0.25) this.fx3.emit('fire', bx, 0.2, bz, 1, 0.9);
           }
         }
-        if (def.flying && hpRatio < 0.5 && Math.random() < dt * (hpRatio < 0.25 ? 16 : 7)) this.fx3.emit(hpRatio < 0.25 ? 'blacksmoke' : 'smoke', ix, uy + flightAlt(kind) + 0.2, iz, 1, 0.5);
+        if (def.flying && hpRatio < 0.5 && Math.random() < dt * (hpRatio < 0.25 ? 16 : 7)) this.fx3.emit(hpRatio < 0.25 ? 'blacksmoke' : 'smoke', ix, e.air!.y + flightAlt(kind) * e.air!.up + 0.2, iz, 1, 0.5);
       } else {
         e.rig!.body.rotation.y = e.mo.yaw;
         // Each unit gets its own phase so a crowd does not move in lockstep.
@@ -1037,7 +1065,7 @@ export class Renderer3D {
       const carry = w && w.carry > 0 && w.carryKind ? w.carryKind : undefined;
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
-        const top = project(ix, uy + e.height + 0.1, iz);
+        const top = project(ix, (e.air ? e.air.y + flightAlt(kind) * (e.air.up - 1) : uy) + e.height + 0.1, iz);
         const big = isVehicle(kind) || kind === 'cavalry' || !!def.winged;
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing, group });
       }
@@ -1067,12 +1095,12 @@ export class Renderer3D {
         if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
       });
       e.obj.visible = true;
-      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y, fall: e.air && !e.building ? { alt: flightAlt(e.kind), vx: Math.cos(e.mo.yaw) * e.mo.speed, vz: -Math.sin(e.mo.yaw) * e.mo.speed, yaw: e.mo.yaw, crashed: false } : undefined, sink: e.mu?.hull && !e.building ? { yaw: e.mo.yaw, len: e.mu.hull.len } : undefined });
+      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y, fall: e.air && !e.building ? { ground: e.air.y, alt: flightAlt(e.kind) * e.air.up, vx: Math.cos(e.mo.yaw) * e.mo.speed, vz: -Math.sin(e.mo.yaw) * e.mo.speed, yaw: e.mo.yaw, crashed: false } : undefined, sink: e.mu?.hull && !e.building ? { yaw: e.mo.yaw, len: e.mu.hull.len } : undefined });
       if (e.wake) {
         e.wake.mesh.visible = false;
         this.fx3.explode(e.x, e.z, 0.8, 0.15);
       }
-      if (e.air) this.fx3.explode(e.x, e.z, 0.45, e.obj.position.y + flightAlt(e.kind));
+      if (e.air) this.fx3.explode(e.x, e.z, 0.45, e.air.y + flightAlt(e.kind) * e.air.up);
       e.xray?.show(false);
       e.mu?.die();
       const ey = gy(e.x, e.z);
@@ -1133,8 +1161,8 @@ export class Renderer3D {
           d.mu.update('idle', dtMs, 'none');
           d.mu.lean?.(f.yaw + d.spin * age * 1.4, d.spin * age * 1.9, -0.7 * down);
           const ground = gy(d.obj.position.x, d.obj.position.z);
-          const y = d.y0! + f.alt * (1 - down * down);
-          d.obj.position.y = y - f.alt;
+          const y = f.ground + f.alt * (1 - down * down);
+          d.obj.position.y = d.y0! - f.alt * down * down;
           if (Math.random() < dt * 30) this.fx3.emit('blacksmoke', d.obj.position.x, y + 0.15, d.obj.position.z, 1, 0.7);
           if (Math.random() < dt * 20) this.fx3.emit('fire', d.obj.position.x, y + 0.1, d.obj.position.z, 1, 0.8);
           if (down >= 1 || y <= ground) {

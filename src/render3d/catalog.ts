@@ -226,9 +226,9 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
     case 'aircraft':
       return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.55 : 1.85);
     case 'fighter':
-      return era <= 5 ? flyer(kind, 'proc/biplane', 1.5) : era === 6 ? flyer(kind, 'proc/interceptor', 1.8) : flyer(kind, 'proc/arrowhead', 1.75);
+      return era <= 5 ? flyer(kind, 'proc/pursuit', 1.5) : era === 6 ? flyer(kind, 'proc/interceptor', 1.8) : flyer(kind, 'proc/arrowhead', 1.75);
     case 'bomber':
-      return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
+      return era <= 5 ? flyer(kind, 'proc/twinbomber', 2.2) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
     case 'flaktrack':
       return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', 1.6);
     case 'salvotruck':

@@ -51,6 +51,8 @@ export interface ModelUnit {
   die: () => void;
   /** Flyers: tip the craft about its own middle (after `update`). `bank` rolls into a turn, `pitch` raises the nose. */
   lean?: (yaw: number, bank: number, pitch: number) => void;
+  /** How fast propellers, rotors and radars turn, 0 to 1. */
+  throttle: (k: number) => void;
 }
 
 const hulls = new Map<string, Waterline>();
@@ -394,6 +396,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   let beat = Math.random() * 6;
   const mounted = !gait && /rider-|horse/.test(spec.ride);
   let dead = false;
+  let power = 1;
   // Random phase so crowds do not move in lockstep.
   const offset = Math.random() * 2;
   let first = true;
@@ -413,13 +416,16 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       body.rotation.set(bank, yaw, pitch, 'YXZ');
       body.position.add(swung.copy(pivot).applyEuler(body.rotation).negate().add(pivot));
     } : undefined,
+    throttle(k) {
+      power = k;
+    },
     update(anim, dt, tool, load = null, speed = 0) {
       const s = dt / 1000;
       const stride = anim === 'walk' ? gaitFor(speed, mounted) : { rate: 1, reach: 1 };
       if (!dead) {
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
-        for (const [o, axis, rate] of spinners) o.rotation[axis] += rate * s;
-        for (const r of rotors) r.rotation.y += s * 34;
+        for (const [o, axis, rate] of spinners) o.rotation[axis] += rate * s * power;
+        for (const r of rotors) r.rotation.y += s * 34 * power;
         if (oars.length) {
           pull += ((anim === 'walk' ? 1 : 0) - pull) * (1 - Math.exp(-s / 0.35));
           beat += s * 3.6;

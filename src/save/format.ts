@@ -1,4 +1,5 @@
 import { createGame, deserialize, serialize, type GameState } from '../engine/state';
+import { buildableTerrain, inBounds } from '../engine/map';
 import { ERAS } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
 import { KINDS } from '../entities/types';
@@ -137,6 +138,7 @@ export function normalizeState(s: GameState): GameState {
     mr[k] = ArrayBuffer.isView(v) ? new (v.constructor as new (n: number) => ArrayBufferView)(n) : k === 'type' ? 'greenvale' : structuredClone(v);
   }
   const comps = s.c as unknown as Raw;
+  if (comps.berth === undefined) growAirports(s);
   for (const k of Object.keys(tpl.c)) comps[k] ??= {};
   s.players.forEach((p, i) => fillMissing(p as unknown as Raw, (tpl.players[i] ?? tpl.players[0]) as unknown as Raw));
   const aiTpl = Object.values(tpl.ai)[0] as unknown as Raw | undefined;
@@ -152,6 +154,24 @@ export function normalizeState(s: GameState): GameState {
     if (KINDS[s.c.kind[id]]?.trains && !s.c.production[id]) s.c.production[id] = { queue: [], progress: 0, ready: 0, rallyX: -1, rallyY: -1 };
   }
   return s;
+}
+
+/** Airfields used to be 3 tiles wide: put the larger airport where it fits round the old one. */
+function growAirports(s: GameState): void {
+  const { width, occupant, resource, elev, terrain } = s.map;
+  for (const id of s.entities) {
+    if (s.c.kind[id] !== 'airfield') continue;
+    const p = s.c.position[id];
+    const tiles = (x: number, y: number) => Array.from({ length: 25 }, (_, k) => [x + (k % 5), y + Math.floor(k / 5)]).filter(([tx, ty]) => inBounds(s.map, tx, ty)).map(([tx, ty]) => ty * width + tx);
+    const level = elev[p.y * width + p.x];
+    const good = (x: number, y: number) => tiles(x, y).filter((i) => (occupant[i] === 0 || occupant[i] === id) && resource[i] === 0 && elev[i] === level && buildableTerrain(terrain[i])).length;
+    let best = [p.x, p.y];
+    for (const y of [p.y - 1, p.y - 2, p.y]) for (const x of [p.x - 1, p.x - 2, p.x]) if (good(x, y) > good(best[0], best[1])) best = [x, y];
+    p.x = best[0];
+    p.y = best[1];
+    // Where neighbours stand too close they keep their ground.
+    for (const i of tiles(p.x, p.y)) if (occupant[i] === 0) occupant[i] = id;
+  }
 }
 
 function fillMissing(target: Raw, tpl: Raw): void {

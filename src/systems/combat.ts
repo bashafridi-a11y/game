@@ -9,6 +9,7 @@ import { ABILITIES, MAX_RANK, RANKS, TOP_RANK_RECHARGE, XP, rankForXp, type Abil
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, keepHealthRatio, levelOf, maxHpFor, rangeFor, unitEra } from '../engine/stats';
 import { displayName, factionOf } from '../entities/factions';
 import { orderPath, passFor } from './movement';
+import { airborne, grounded, homeward } from './airport';
 import { ahead } from './flight';
 import { throughCover } from './digin';
 import { launch, salvo } from './missiles';
@@ -69,6 +70,7 @@ function isEnemy(s: GameState, a: EntityId, b: EntityId): boolean {
 /** Can `a` hit `b` at all? Only anti-air attackers reach aircraft; healers don't fight. */
 export function canHit(s: GameState, a: EntityId, b: EntityId): boolean {
   if (s.c.inside[b] !== undefined) return false; // sheltering: hit the building instead
+  if (grounded(s, b)) return false; // standing in its bay: hit the airport instead
   const da = defOf(s, a);
   if (da.heal) return false;
   if (KINDS[s.c.kind[b]].flying ? !da.antiAir : da.airOnly) return false;
@@ -468,7 +470,7 @@ export function combatSystem(s: GameState): void {
     const w = s.c.worker[id];
     const busyWorker = w && w.task !== 'idle';
     // Look for trouble.
-    if (!cb.target && !cb.passive && !busyWorker && (s.tick + id) % SCAN_EVERY === 0) {
+    if (!cb.target && !cb.passive && !busyWorker && !homeward(s, id) && (s.tick + id) % SCAN_EVERY === 0) {
       const guard = s.c.guard[id];
       const idleOrAm = !s.c.mover[id] || cb.amX >= 0 || !!guard;
       if (!mobile) cb.target = scan(s, id, reach);
@@ -497,7 +499,7 @@ export function combatSystem(s: GameState): void {
       const tp = s.c.position[target];
       const td = KINDS[s.c.kind[target]];
       // An aeroplane's guns point forward; bombs fall wherever it is over.
-      if (cb.cooldown <= 0 && (!def.winged || def.attack!.range < 2 || ahead(s, id, tp.x + (td.isBuilding ? td.size / 2 : 0), tp.y + (td.isBuilding ? td.size / 2 : 0)))) {
+      if (cb.cooldown <= 0 && airborne(s, id) && (!def.winged || def.attack!.range < 2 || ahead(s, id, tp.x + (td.isBuilding ? td.size / 2 : 0), tp.y + (td.isBuilding ? td.size / 2 : 0)))) {
         cb.cooldown = cooldownTicks(s, id);
         cb.lastShot = s.tick;
         cb.shotX = tp.x + (td.isBuilding ? td.size / 2 : 0);

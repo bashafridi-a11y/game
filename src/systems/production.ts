@@ -13,6 +13,7 @@ import type { Player } from '../engine/state';
 import { groupMove, passableFn, sailableFn } from './movement';
 import { canGather, orderGather } from './economy';
 import { startSurvey } from './recon';
+import { baysFree, parkNew } from './airport';
 import { idx, inBounds } from '../engine/map';
 
 export const MAX_QUEUE = 5;
@@ -126,6 +127,7 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
   } else if (isUnitItem(item)) {
     if (!unlocked(item, player.era)) return `Requires ${ERAS[KINDS[item].minEra ?? 0].name}`;
     if (!hasNeeds(s, player.id, item)) return `Requires ${displayName(KINDS[item].needs!, player.era, player.faction)}`;
+    if (s.c.kind[building] === 'airfield' && baysFree(s, building) <= 0) return 'Every bay is taken: build another airport';
     if (KINDS[item].maxOne && mine((id) => s.c.kind[id] === item || !!s.c.production[id]?.queue.includes(item))) return 'Only one at a time';
   }
   const cost = itemCost(s, building, item);
@@ -242,6 +244,7 @@ export function productionSystem(s: GameState): void {
     // From a carrier an aeroplane takes off along the deck.
     const deck = !!KINDS[s.c.kind[id]].deck;
     const unit = spawn(s, item, owner, deck ? bp.x : spot[0] + 0.5, deck ? bp.y : spot[1] + 0.5);
+    if (s.c.kind[id] === 'airfield') parkNew(s, unit, id);
     if (pr.rallyX >= 0) {
       // Workers rallied onto a resource go straight to work.
       const rx = Math.floor(pr.rallyX);
