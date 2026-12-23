@@ -1,6 +1,7 @@
-import { CHAPTERS, SPEAKERS, chapterById, CAMPAIGN, type ChapterDef } from '../entities/campaign';
+import { CHAPTERS, SPEAKERS, chapterById, CAMPAIGN } from '../entities/campaign';
 import { TOWER_KINDS } from '../entities/defences';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
+import { factionOf } from '../entities/factions';
 import { KINDS, unlocked, type EntityKind } from '../entities/types';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState } from '../engine/state';
@@ -8,7 +9,7 @@ import { maxHpFor } from '../engine/stats';
 import { findSpot } from './ai';
 import { applyCommand } from './commands';
 import { passableFn } from './movement';
-import { nearestResource } from '../engine/world';
+import { canPlace, nearestResource } from '../engine/world';
 import { ResourceKind } from '../engine/map';
 
 /**
@@ -58,7 +59,7 @@ function standing(s: GameState, p: number): EntityId[] {
 const aliveIn = (s: GameState, ids: EntityId[] | undefined) => (ids ?? []).filter((id) => s.c.kind[id] !== undefined);
 const level = (m: MissionState) => m.vars.level ?? DEFAULT_DIFFICULTY;
 /** Enemy force multiplier by difficulty. */
-const scale = (m: MissionState) => [0.7, 1, 1.35][level(m)] ?? 1;
+const scale = (m: MissionState) => [0.7, 1, 1.35, 1.6][level(m)] ?? 1;
 const n = (m: MissionState, base: number) => Math.max(1, Math.round(base * scale(m)));
 
 function centre(s: GameState, id: EntityId): { x: number; y: number } {
@@ -163,19 +164,56 @@ function along(a: { x: number; y: number }, b: { x: number; y: number }, t: numb
   return { x: a.x + dx * t - (dy / len) * side, y: a.y + dy * t + (dx / len) * side };
 }
 
+/** Raise a line of wall square across the road from a to b at t, between two sideways offsets; skips tiles that can't take it. */
+function wallAcross(s: GameState, owner: number, a: { x: number; y: number }, b: { x: number; y: number }, t: number, from: number, to: number): EntityId[] {
+  const ids: EntityId[] = [];
+  for (let side = from; side <= to; side++) {
+    const p = along(a, b, t, side);
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.y);
+    if (canPlace(s, 'wall', x, y)) ids.push(spawn(s, 'wall', owner, x, y));
+  }
+  return ids;
+}
+
 /** How many of `ids` stand within r tiles of a point. */
 function near(s: GameState, ids: EntityId[], x: number, y: number, r: number): number {
   return ids.filter((id) => !isBuilding(s, id) && Math.hypot(s.c.position[id].x - x, s.c.position[id].y - y) < r).length;
 }
 
-/** Locks: the turret is down, then soldiers hold the ground with no enemy near for 30 s. */
-const lockCheck = (i: number) => (s: GameState, m: MissionState) => {
+/** Locks and wells: the turret is down, then soldiers hold the ground with no enemy near for `need` seconds. */
+const lockCheck = (i: number, need = 30) => (s: GameState, m: MissionState) => {
   if (aliveIn(s, m.groups[`lock${i}`]).length) return undefined;
   const x = m.vars[`lock${i}x`];
   const y = m.vars[`lock${i}y`];
   if (near(s, armyOf(s, P), x, y, 7) > 0 && near(s, armyOf(s, E), x, y, 8) === 0) m.vars[`hold${i}`] += 1;
-  return m.vars[`hold${i}`] >= 30 ? GOAL.done : undefined;
+  return m.vars[`hold${i}`] >= need ? GOAL.done : undefined;
 };
+
+/** The Romans finish their next road fort: a tower and its guards, nearer the village each time. */
+function roadFort(s: GameState, m: MissionState): EntityId | null {
+  const steps = [0.72, 0.6, 0.5, 0.4, 0.3];
+  const i = m.vars.fort;
+  if (i >= steps.length) {
+    // Out of road: rebuild on the old sites, further from the village.
+    m.vars.fort = 0;
+    return roadFort(s, m);
+  }
+  m.vars.fort = i + 1;
+  m.vars.nextFort = s.tick + ([4.5, 3.5, 3, 2.5][level(m)] ?? 3.5) * MIN;
+  const at = along(home(s, P), home(s, E), steps[i], i % 2 ? -3 : 3);
+  const id = place(s, 'tower', E, at.x, at.y, 1, 8);
+  if (id === null) return null;
+  m.groups.forts.push(id);
+  const c = centre(s, id);
+  squad(s, E, c.x, c.y, [['melee', n(m, 2)], ['ranged', n(m, 1)]]);
+  return id;
+}
+
+/** The finished tower guarding ruined stretch `i` of the Beacon Wall, if there is one. */
+function beaconAt(s: GameState, m: MissionState, i: number): EntityId | undefined {
+  return TOWER_KINDS.flatMap((k) => built(s, P, k)).find((id) => Math.hypot(centre(s, id).x - m.vars[`b${i}x`], centre(s, id).y - m.vars[`b${i}y`]) < 7);
+}
 
 // --- Chapter scripts --------------------------------------------------------------
 
@@ -763,11 +801,18 @@ const SCRIPTS: Record<string, Script> = {
         if (w === 4) line(s, 'odo', 'This is the Great Push, Marshal. Pushing is the whole idea.');
         if (w === 7) line(s, 'odo', 'Why is the town still THERE?');
       }
-      once(s, m, 'reinforce', s.tick >= 6 * MIN, () => {
-        const h = home(s, P);
-        squad(s, P, h.x - 5, h.y - 5, [['tank', 3], ['melee', 4]]);
-        line(s, 'corin', 'Armour from the river cities, early! Halfway to dawn, everyone!');
-      });
+      // The friends of the road answer the Marshal's call through the night.
+      const relief = (id: string, at: number, kinds: Array<[EntityKind, number]>, who: keyof typeof SPEAKERS, text: string) =>
+        once(s, m, id, s.tick >= at * MIN, () => {
+          const h = home(s, P);
+          squad(s, P, h.x - 5, h.y - 5, kinds);
+          line(s, who, text);
+        });
+      relief('romans', 3, [['melee', 4]], 'livia', 'Tribune Livia Varro, Roman engineers. My ancestor built you a road. I thought I had better use it.');
+      relief('persians', 4.5, [['ranged', 3]], 'roshan', 'Persian column reporting. We would have been faster, but we stopped at all four relay stations. Tradition.');
+      relief('reinforce', 6, [['tank', 3]], 'aylin', 'Major Demir, Ottoman armour. Halfway to dawn, Marshal, and we have brought the big guns. We always bring the big guns.');
+      relief('chinese', 7.5, [['salvotruck', 1]], 'shen', 'Colonel Shen Bao. We saw your signal and lit ours. Rocket battery ready.');
+      relief('saracens', 9, [['fighter', 1]], 'farid', 'Farid Zahir, one aeroplane, slightly on fire. Where would you like me?');
       once(s, m, 'dawn', isDone(m, 'dawn'), () => line(s, 'corin', 'Sunrise. Look at that. River banners on every road. We held.'));
     },
   },
@@ -788,7 +833,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.silo = silo !== null ? [silo] : [];
       for (const k of ['tower', 'tower', 'tower', 'barracks', 'factory', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
       squad(s, E, e.x - 6, e.y - 6, [['melee', n(m, 6)], ['ranged', n(m, 4)], ['tank', n(m, 3)]]);
-      m.vars['timer:silo'] = [18, 15, 13][level(m)] * MIN;
+      m.vars['timer:silo'] = ([18, 15, 13, 12][level(m)] ?? 15) * MIN;
     },
     checks: {
       silo: (s, m) => (allDead('silo')(s, m) ?? (s.tick >= m.vars['timer:silo'] ? GOAL.failed : undefined)),
@@ -797,10 +842,306 @@ const SCRIPTS: Record<string, Script> = {
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'ilse', 'Not this time. Every unit we have, aimed at that silo. We do not need to win the war. We need to win the next few minutes.'));
       once(s, m, 'odo', secs(s) >= 30, () => line(s, 'odo', 'The Doomsday Silo is a very persuasive argument, Director. I suggest you start agreeing with it.'));
+      once(s, m, 'friends', s.tick >= 3 * MIN, () => {
+        const h = home(s, P);
+        squad(s, P, h.x - 5, h.y - 5, [['melee', 3], ['tank', 1], ['salvotruck', 1]]);
+        line(s, 'shen', 'Hollowmere, this is Shen Bao, with friends from five nations. The beacons are lit. We are behind you.');
+        line(s, 'ilse', 'Romans, Persians, Chinese, Saracens, Ottomans. The whole road came.');
+      });
       const left = timeLeft(s, 'silo') ?? 0;
       once(s, m, 'five', left <= 5 * MIN, () => line(s, 'scout', 'Five minutes on the silo clock, Director.'));
       once(s, m, 'one', left <= MIN, () => line(s, 'ilse', 'One minute. Everything we have, NOW.'));
       once(s, m, 'fired', m.goals.silo === GOAL.failed, () => line(s, 'odo', 'Launch confirmed. I did warn you. Persuasively.'));
+    },
+  },
+
+  kingsroad: {
+    setup(s, m) {
+      setEra(s, P, 2);
+      setEra(s, E, 2);
+      s.players[P].resources = { wood: 400, food: 600, gold: 450, stone: 200 };
+      const h = home(s, P);
+      const e = clearStart(s, E);
+      squad(s, P, h.x + 3, h.y + 3, [['worker', 4]]);
+      for (const k of ['barracks', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 9);
+      m.groups.courier = squad(s, P, h.x + 5, h.y + 5, [['cavalry', 1]]);
+      squad(s, P, h.x + 6, h.y + 6, [['melee', 4], ['ranged', 3]]);
+      m.groups.stations = [];
+      for (const [i, t, side] of [[1, 0.25, 6], [2, 0.48, -6], [3, 0.72, 6], [4, 0.95, 0]] as Array<[number, number, number]>) {
+        const at = along(h, e, t, side);
+        const id = place(s, 'storehouse', P, at.x, at.y, 1, 10);
+        const c = id !== null ? centre(s, id) : at;
+        if (id !== null) m.groups.stations.push(id);
+        m.vars[`s${i}x`] = c.x;
+        m.vars[`s${i}y`] = c.y;
+      }
+      m.vars.stop = 0;
+      m.groups.camps = [];
+      for (const [i, t, side] of [[1, 0.42, 14], [2, 0.66, -14]] as Array<[number, number, number]>) {
+        const at = along(h, e, t, side);
+        for (const k of ['barracks', 'tower'] as EntityKind[]) {
+          const id = place(s, k, E, at.x, at.y, 1, 10);
+          if (id !== null) m.groups.camps.push(id);
+        }
+        m.vars[`c${i}x`] = at.x;
+        m.vars[`c${i}y`] = at.y;
+        squad(s, E, at.x, at.y, [['melee', n(m, 3)], ['ranged', n(m, 1)]]);
+      }
+    },
+    checks: {
+      riders: (s, m) => (own(s, P, 'cavalry').filter((id) => !m.groups.courier.includes(id)).length >= 4 ? GOAL.done : undefined),
+      ride: (_s, m) => (m.vars.stop >= 4 ? GOAL.done : undefined),
+      camps: allDead('camps'),
+      courier: (s, m) => (aliveIn(s, m.groups.courier).length === 0 ? GOAL.failed : undefined),
+      hearth,
+    },
+    events(s, m) {
+      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'parvaneh', 'My breakfast is here and my letters are not. Riders, please. Four will do. Good ones.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Riders are trained at the Stables. Dara is the lone horseman waiting by the palace. Keep Dara at home until the escort is ready.'));
+      once(s, m, 'go', isDone(m, 'riders'), () => {
+        line(s, 'dara', 'Letter packed, horse fed. Four relay stations, in order, and I do not stop for tea.');
+        line(s, 'maro', 'The relay stations are the storehouses strung out along the road. Send the escort ahead of Dara, and stop close to each one.');
+        reveal(m, 'ride');
+      });
+      const [courier] = aliveIn(s, m.groups.courier);
+      const next = m.vars.stop + 1;
+      if (courier === undefined || m.goals.ride !== GOAL.open || next > 4 || near(s, [courier], m.vars[`s${next}x`], m.vars[`s${next}y`], 5) === 0) {
+        // Dara is still between stations.
+      } else {
+        m.vars.stop = next;
+        s.c.health[courier] = maxHpFor(s, courier); // a fresh horse
+        if (next === 1) line(s, 'dara', 'First station! Fresh horse, thank you, goodbye!');
+        if (next === 2) {
+          squad(s, P, m.vars.s2x, m.vars.s2y, [['cavalry', 2]]);
+          line(s, 'dara', 'Second station! Two of the station riders are coming along. They heard about the robbers and got bored of waiting.');
+        }
+        if (next === 3) line(s, 'dara', 'Third station! I can see the end of the road. I can also see dust.');
+        // The robbers ride for the courier after the first and third stations.
+        if (next === 1 || next === 3) {
+          const c = next === 1 ? 1 : 2;
+          attackMove(s, E, squad(s, E, m.vars[`c${c}x`], m.vars[`c${c}y`], [['cavalry', n(m, 1 + c)], ['melee', n(m, 2)]]), centre(s, courier));
+          line(s, 'scout', 'Dominion robbers, riding for the courier!');
+        }
+      }
+      once(s, m, 'arrived', isDone(m, 'ride'), () => {
+        line(s, 'dara', 'Delivered! Signed for! Somebody hold this horse, and somebody else hold me.');
+        line(s, 'parvaneh', 'Good. Now nobody robs the next one. Two camps, one on each side of the road. Burn them.');
+        reveal(m, 'camps');
+      });
+      once(s, m, 'saffira', secs(s) >= 90, () => line(s, 'saffira', 'I am not robbing the road. I am taxing it, quickly, at night.'));
+    },
+  },
+
+  eagle: {
+    ai: true,
+    aiOffset: -1,
+    setup(s, m) {
+      setEra(s, P, 2);
+      setEra(s, E, 2);
+      s.players[P].resources = { wood: 600, food: 600, gold: 350, stone: 400 };
+      const h = home(s, P);
+      const e = home(s, E);
+      squad(s, P, h.x + 3, h.y + 3, [['worker', 6]]);
+      for (const k of ['barracks', 'house', 'house', 'storehouse'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 10);
+      squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 4], ['cavalry', 2], ['siege', 1]]);
+      for (const k of ['barracks', 'house', 'house', 'tower'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
+      m.groups.fortress = own(s, E, 'capital');
+      m.groups.forts = [];
+      m.vars.fort = 0;
+      m.vars.nextFort = 0;
+      roadFort(s, m);
+    },
+    checks: {
+      forts: (s, m) => (m.groups.forts.length - aliveIn(s, m.groups.forts).length >= 3 ? GOAL.done : undefined),
+      mile: (s, m) => (aliveIn(s, m.groups.forts).length >= 3 ? GOAL.failed : undefined),
+      fortress: allDead('fortress'),
+      hearth,
+    },
+    events(s, m) {
+      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'mirren', 'It is a lovely road. I would like it to stop. Knock down the forts as fast as they build them, and hit the nearest one first.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Each road fort is a tower with a few legionaries round it. A new one goes up every few minutes, closer each time. Siege engines bring them down fastest.'));
+      once(s, m, 'varro', secs(s) >= 50, () => line(s, 'varro', 'Citizens of the future province! The road is on schedule. Please keep your goats off it.'));
+      if (m.goals.forts === GOAL.open && s.tick >= m.vars.nextFort) {
+        const id = roadFort(s, m);
+        if (id !== null) line(s, 'scout', 'The Romans have finished another road fort!');
+      }
+      const down = m.groups.forts.length - aliveIn(s, m.groups.forts).length;
+      once(s, m, 'first', down >= 1, () => line(s, 'varro', 'That fort had a plaque on it. The plaque had my NAME on it.'));
+      once(s, m, 'mile', m.goals.mile === GOAL.failed, () => line(s, 'mirren', 'Three forts at once? At this rate we will wake up with a governor.'));
+      once(s, m, 'stopped', isDone(m, 'forts'), () => {
+        line(s, 'mirren', 'The hammering has stopped. Listen to that. Now for the legion’s fortress, before they find more nails.');
+        reveal(m, 'fortress');
+      });
+    },
+  },
+
+  beacons: {
+    setup(s, m) {
+      setEra(s, P, 3);
+      setEra(s, E, 3);
+      s.players[P].resources = { wood: 700, food: 600, gold: 500, stone: 600 };
+      const h = home(s, P);
+      const e = home(s, E);
+      squad(s, P, h.x + 3, h.y + 3, [['worker', 7]]);
+      for (const k of ['barracks', 'workshop', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 10);
+      squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 5], ['unique', 2]]);
+      // Three broken stretches of the old wall, each with room for a tower behind it.
+      for (const [i, side] of [[1, -15], [2, 0], [3, 15]] as Array<[number, number]>) {
+        const at = along(h, e, 0.34, side);
+        m.vars[`b${i}x`] = at.x;
+        m.vars[`b${i}y`] = at.y;
+        m.groups[`ruin${i}`] = [...wallAcross(s, P, h, e, 0.4, side - 4, side - 2), ...wallAcross(s, P, h, e, 0.4, side + 2, side + 4)];
+      }
+      for (const k of ['barracks', 'house', 'house', 'tower'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
+      m.vars.nextWave = 2.5 * MIN;
+      m.vars.wave = 0;
+    },
+    checks: {
+      beacons: (s, m) => ([1, 2, 3].every((i) => beaconAt(s, m, i) !== undefined) ? GOAL.done : undefined),
+      carts: (s) => (own(s, P, 'signature').length >= 3 ? GOAL.done : undefined),
+      moon: (s, m) => (s.tick >= (m.vars['timer:moon'] ?? Infinity) ? GOAL.done : undefined),
+      hearth,
+    },
+    events(s, m) {
+      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'yulan', 'Three gaps, three towers. Bring the bricks. The riders on that ridge are counting us, so please try to look like more people.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Look for the three broken stretches of wall out towards the steppe. Build any kind of tower close behind each one.'));
+      for (const i of [1, 2, 3])
+        once(s, m, `lit${i}`, m.goals.beacons === GOAL.open && beaconAt(s, m, i) !== undefined, () =>
+          line(s, 'linbao', ['The first beacon is ready. I have dusted it. It was very dusty.', 'Two beacons! I can nearly remember the signals.', 'All three! One fire for riders, two for many riders, three for "come at once".'][[1, 2, 3].filter((k) => beaconAt(s, m, k) !== undefined).length - 1]),
+        );
+      once(s, m, 'hold', isDone(m, 'beacons') && isDone(m, 'carts'), () => {
+        m.vars['timer:moon'] = s.tick + 7 * MIN;
+        m.vars.nextWave = Math.min(m.vars.nextWave, s.tick + 30 * 20);
+        line(s, 'linbao', 'Beacons lit! The next tower has answered, and the next. The army of the south will be here by the autumn moon.');
+        line(s, 'yulan', 'Then we hold until the autumn moon. Rocket carts behind the wall, lances in the gaps.');
+        reveal(m, 'moon');
+      });
+      const holding = m.goals.moon === GOAL.open;
+      if (s.tick >= m.vars.nextWave && !(holding && timeLeft(s, 'moon')! < 30 * 20)) {
+        const w = ++m.vars.wave;
+        m.vars.nextWave = s.tick + (holding ? 75 : 150) * 20;
+        const e = home(s, E);
+        // Scouting raids while the wall is mended, real assaults once the beacons call for help.
+        const kinds: Array<[EntityKind, number]> = holding ? [['cavalry', n(m, 2 + w / 2)], ['melee', n(m, 2 + w)], ['ranged', n(m, 2)]] : [['cavalry', n(m, 1 + w / 2)], ['melee', n(m, 1)]];
+        if (holding && w >= 6) kinds.push(['siege', 1]);
+        const target = beaconAt(s, m, (w % 3) + 1);
+        attackMove(s, E, squad(s, E, e.x - 5, e.y - 5, kinds), target !== undefined ? centre(s, target) : home(s, P));
+        if (w === 1) line(s, 'brannagh', 'Two years we rode, to get away from walls! TWO YEARS!');
+        if (holding) once(s, m, 'assault', true, () => line(s, 'scout', 'They have seen the beacons! The whole steppe is moving!'));
+      }
+      once(s, m, 'won', isDone(m, 'moon'), () => line(s, 'yulan', 'There is the moon, and there are the southern banners under it. Well held, everyone. Put the kettle on.'));
+    },
+  },
+
+  lanterns: {
+    setup(s, m) {
+      setEra(s, P, 3);
+      setEra(s, E, 3);
+      s.players[P].resources = { wood: 600, food: 600, gold: 500, stone: 300 };
+      const h = home(s, P);
+      const e = clearStart(s, E);
+      const house = place(s, 'academy', P, e.x, e.y, 1, 8);
+      const hc = house !== null ? centre(s, house) : e;
+      m.vars.hx = hc.x;
+      m.vars.hy = hc.y;
+      squad(s, P, h.x + 3, h.y + 3, [['worker', 3]]);
+      m.groups.scholars = squad(s, P, h.x - 4, h.y - 4, [['worker', 6]]);
+      for (const k of ['barracks', 'stable', 'workshop', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 10);
+      squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 3], ['unique', 3], ['signature', 1]]);
+      for (const [i, t, side] of [[1, 0.45, 9], [2, 0.58, -9], [3, 0.76, 7]] as Array<[number, number, number]>) {
+        const at = along(h, e, t, side);
+        const id = place(s, 'tower', E, at.x, at.y, 1, 12);
+        const c = id !== null ? centre(s, id) : at;
+        m.groups[`lock${i}`] = id !== null ? [id] : [];
+        m.vars[`lock${i}x`] = c.x;
+        m.vars[`lock${i}y`] = c.y;
+        m.vars[`hold${i}`] = 0;
+        squad(s, E, c.x, c.y, [['melee', n(m, 1 + i)], ['ranged', n(m, 2)]]);
+      }
+      const camp = along(h, e, 0.6, 18);
+      m.vars.cx = camp.x;
+      m.vars.cy = camp.y;
+      for (const k of ['barracks', 'house'] as EntityKind[]) place(s, k, E, camp.x, camp.y, 1, 10);
+      squad(s, E, camp.x, camp.y, [['melee', n(m, 2)], ['cavalry', n(m, 1)]]);
+    },
+    checks: {
+      well1: lockCheck(1, 20),
+      well2: lockCheck(2, 20),
+      well3: lockCheck(3, 20),
+      books: (s, m) => (near(s, aliveIn(s, m.groups.scholars), m.vars.hx, m.vars.hy, 6) >= 4 ? GOAL.done : undefined),
+      scholars: (s, m) => (aliveIn(s, m.groups.scholars).length < 4 ? GOAL.failed : undefined),
+      hearth,
+    },
+    events(s, m) {
+      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'zahir', 'A library is only a building until somebody carries it. Falcons first, then the foot. We take the wells, and then we take our time.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Each well has a Dominion tower over it. Destroy the tower, then keep soldiers beside it with no enemy near for twenty seconds. The six scholars wait behind the Keep: leave them there for now.'));
+      once(s, m, 'mirror', secs(s) >= 45, () => line(s, 'idris', 'The burning mirror is out of its box, Emir. Point it at towers. Do not point it at me. We have discussed this.'));
+      once(s, m, 'saffira', secs(s) >= 80, () => line(s, 'saffira', 'I only want the blue ones! And perhaps the red ones! They would look divine in the east wing!'));
+      for (const i of [1, 2, 3])
+        once(s, m, `open${i}`, isDone(m, `well${i}`), () => {
+          line(s, 'scout', 'The well is ours! Filling every skin we have!');
+          attackMove(s, E, squad(s, E, m.vars.cx, m.vars.cy, [['cavalry', n(m, 2)], ['melee', n(m, 2)]]), { x: m.vars[`lock${i}x`], y: m.vars[`lock${i}y`] });
+        });
+      once(s, m, 'books', [1, 2, 3].every((i) => isDone(m, `well${i}`)), () => {
+        line(s, 'zahir', 'Water all the way across. Master Idris, wake your scholars. Riders on both sides of them, and nobody walks alone.');
+        line(s, 'idris', 'Six scholars, four hundred books, and Yusuf has brought the globe. Leave the globe, Yusuf. No? Very well.');
+        line(s, 'maro', 'Lead the six scholars to the House of Lanterns, the academy at the far end of the desert.');
+        reveal(m, 'books');
+      });
+      const scholars = aliveIn(s, m.groups.scholars);
+      const mid = along(home(s, P), { x: m.vars.hx, y: m.vars.hy }, 0.5);
+      once(s, m, 'ambush', m.goals.books === GOAL.open && near(s, scholars, mid.x, mid.y, 12) > 0, () => {
+        attackMove(s, E, squad(s, E, m.vars.cx, m.vars.cy, [['cavalry', n(m, 3)], ['melee', n(m, 3)]]), centre(s, scholars[0]));
+        line(s, 'scout', 'Dominion lancers, coming for the scholars!');
+      });
+      once(s, m, 'won', isDone(m, 'books'), () => line(s, 'idris', 'Every book, and the globe. Nobody sleeps until they are on the shelves in the right order.'));
+    },
+  },
+
+  greatgun: {
+    ai: true,
+    setup(s, m) {
+      setEra(s, P, 4);
+      setEra(s, E, 4);
+      s.players[P].resources = { wood: 800, food: 900, gold: 800, stone: 400 };
+      const h = home(s, P);
+      const e = home(s, E);
+      squad(s, P, h.x + 3, h.y + 3, [['worker', 7]]);
+      for (const k of ['barracks', 'workshop', 'house', 'house', 'storehouse'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 11);
+      m.groups.gun = squad(s, P, h.x + 5, h.y + 5, [['signature', 1]]);
+      squad(s, P, h.x + 6, h.y + 6, [['melee', 6], ['ranged', 4], ['cavalry', 3]]);
+      // The gate towers, with stretches of wall between them.
+      m.groups.towers = [];
+      for (const side of [-9, 0, 9]) {
+        const at = along(h, e, 0.68, side);
+        const id = place(s, 'tower', E, at.x, at.y, 1, 8);
+        if (id !== null) m.groups.towers.push(id);
+      }
+      wallAcross(s, E, h, e, 0.64, -7, -3);
+      wallAcross(s, E, h, e, 0.64, 3, 7);
+      for (const k of ['barracks', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
+      squad(s, E, e.x - 5, e.y - 5, [['melee', n(m, 5)], ['ranged', n(m, 4)], ['cavalry', n(m, 2)]]);
+      m.groups.citadel = own(s, E, 'capital');
+    },
+    checks: {
+      gunners: (s) => (own(s, P, 'unique').length >= 6 ? GOAL.done : undefined),
+      towers: allDead('towers'),
+      gate: allDead('citadel'),
+      gun: (s, m) => (aliveIn(s, m.groups.gun).length === 0 ? GOAL.failed : undefined),
+      hearth,
+    },
+    events(s, m) {
+      once(s, m, 'intro', secs(s) >= 2, () => line(s, 'orhan', 'I asked politely. I asked twice. Now Nesrin will ask, and Nesrin’s question weighs eighteen tonnes.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'The Great Gun outranges any tower, but it is slow and cannot defend itself. Train Kapikulu Gunners at the Barracks and keep them in front of it.'));
+      once(s, m, 'saffira', secs(s) >= 55, () => line(s, 'saffira', 'The gate is closed for polishing! It will be closed for polishing for ever!'));
+      once(s, m, 'gunners', isDone(m, 'gunners'), () => line(s, 'orhan', 'Six Kapikulu, six good handguns, and not one of them blinks. Forward, at the speed of the gun.'));
+      const left = aliveIn(s, m.groups.towers).length;
+      once(s, m, 'first', left < m.groups.towers.length, () => line(s, 'nesrin', 'Ha! Did you SEE that? Swab, load, and somebody find my hat.'));
+      once(s, m, 'lostGun', m.goals.gun === GOAL.failed, () => line(s, 'nesrin', 'My gun! Eight months of casting! Fine. Build the small ones, and I will be over here, grieving.'));
+      once(s, m, 'breach', isDone(m, 'towers'), () => {
+        line(s, 'orhan', 'The gate towers are down. The citadel next, and then this strait belongs to anyone with a boat.');
+        reveal(m, 'gate');
+      });
     },
   },
 };
@@ -825,9 +1166,9 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   const aiLevel = Math.max(0, Math.min(DIFFICULTIES.length - 1, lvl + (script.aiOffset ?? 0)));
   const enemyAi = !!script.ai;
   const homelands = ch.lands.map((l) => ({ start: l.side === 'home' ? P : E, biome: l.biome, reach: l.reach }));
-  const s = createGame(ch.seed, 64, { ai: [false, enemyAi], factions: [CAMPAIGN.faction, ch.enemy], difficulty: aiLevel, mapType: ch.map, homelands });
-  s.players[P].name = 'Hollowmere';
-  s.players[E].name = enemyName(ch);
+  const s = createGame(ch.seed, 64, { ai: [false, enemyAi], factions: [ch.people ?? CAMPAIGN.faction, ch.enemy], difficulty: aiLevel, mapType: ch.map, homelands });
+  s.players[P].name = ch.people ? factionOf(ch.people).name : CAMPAIGN.home;
+  s.players[E].name = factionOf(ch.enemy).name;
   const m: MissionState = { id, goals: {}, fired: {}, vars: { level: lvl }, groups: {}, result: '' };
   for (const g of ch.goals) m.goals[g.id] = g.hidden ? GOAL.hidden : GOAL.open;
   s.mission = m;
@@ -839,10 +1180,6 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   for (const id of s.entities) s.c.health[id] = maxHpFor(s, id);
   revealAll(s);
   return s;
-}
-
-function enemyName(ch: ChapterDef): string {
-  return { ashen: 'Ashen Clans', sun: 'Sunspire Dominion', iron: 'Ironmarch League', tide: 'Tidewardens' }[ch.enemy] ?? 'Enemy';
 }
 
 /** Run the mission script (once a second) and settle victory or defeat. */
