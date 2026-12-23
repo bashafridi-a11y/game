@@ -194,6 +194,8 @@ const FALL_TIME = 1.3;
 
 const MAX_ERA = ERAS.length - 1;
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
+/** The same line round an airport would be half a tile wide. */
+const WIDE_RING_GEO = new RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2);
 
 /**
  * Trodden ground round a building: a worn patch that follows the footprint and frays into the grass,
@@ -767,6 +769,7 @@ export class Renderer3D {
           const mb = fort ? makeFort(kind, era, team, mask, id, level) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant) : null;
           if (mb) {
             e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
+            if (def.size > 4) e.ring.geometry = WIDE_RING_GEO;
             e.mb = mb;
             e.height = mb.height;
             if (!fort && kind !== 'farm') e.obj.add(apron(def.size, id, s.map.biome[Math.floor(pos.y + def.size / 2) * s.map.width + Math.floor(pos.x + def.size / 2)] as Biome));
