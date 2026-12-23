@@ -277,9 +277,9 @@ function separate(s: GameState): void {
           }
           // Moving units yield less than idle ones so groups flow through.
           const push = (minD - SLACK - d) * 0.5;
-          // Someone behind cover stays put: the other goes round.
-          const fa = s.c.dug[a] >= 0;
-          const fb = s.c.dug[b] >= 0;
+          // Someone behind cover or under repair stays put: the other goes round.
+          const fa = s.c.dug[a] >= 0 || s.c.mend[a]?.since >= 0;
+          const fb = s.c.dug[b] >= 0 || s.c.mend[b]?.since >= 0;
           const ma = fa ? 0 : fb ? 1 : s.c.mover[a] ? 0.35 : 0.65;
           const mb = fb ? 0 : fa ? 1 : s.c.mover[b] ? 0.35 : 0.65;
           nudge(s, a, (-dx / d) * push * ma, (-dy / d) * push * ma);

@@ -24,6 +24,8 @@ export type Command =
   | { type: 'survey'; player: number; ids: EntityId[] }
   /** Stand guard over an own building or unit (`target`), or over the spot (x, y) when target is 0. */
   | { type: 'guard'; player: number; ids: EntityId[]; target: EntityId; x: number; y: number }
+  /** Damaged machines drive to an own repair workshop (`target`), or each to the best one when target is 0. */
+  | { type: 'mend'; player: number; ids: EntityId[]; target: EntityId }
   /** Submarines go under water, or (`down` false) come up. */
   | { type: 'dive'; player: number; ids: EntityId[]; down: boolean }
   /** Aeroplanes make a carrier their base: they circle it, follow it and come back to it. */

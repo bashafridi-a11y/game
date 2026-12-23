@@ -453,8 +453,8 @@ export function combatSystem(s: GameState): void {
       continue;
     }
     const reach = rangeFor(s, id);
-    // Behind cover a soldier fights whoever comes in reach and chases nobody.
-    const mobile = def.speed > 0 && !(s.c.dug[id] >= 0);
+    // Behind cover, or sent for repairs, a unit fights whoever comes in reach and chases nobody.
+    const mobile = def.speed > 0 && !(s.c.dug[id] >= 0) && !s.c.mend[id];
     if (cb.cooldown > 0) cb.cooldown--;
     if (s.c.construction[id] !== undefined) continue;
     if (cb.passive && !s.c.mover[id]) cb.passive = false;

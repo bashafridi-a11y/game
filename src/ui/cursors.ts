@@ -4,6 +4,7 @@ import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 import { drawTool, glyphCanvas, type ToolGlyph } from '../render/glyphs';
 import { needsRepair } from '../systems/economy';
+import { canMend, isRepairShop } from '../systems/mend';
 import { planGarrison } from './garrison';
 
 /**
@@ -23,7 +24,7 @@ const DENSITY = 4;
 
 /** Where the click lands on each icon (its working edge). */
 const HOTSPOT: Record<CursorTool, [number, number]> = {
-  axe: [2, 11], pick: [2, 13], basket: [12, 12], sickle: [3, 10], hammer: [3, 9], sack: [12, 12], sword: [2, 2], garrison: [12, 12], guard: [12, 12],
+  axe: [2, 11], pick: [2, 13], basket: [12, 12], sickle: [3, 10], hammer: [3, 9], sack: [12, 12], sword: [2, 2], garrison: [12, 12], guard: [12, 12], wrench: [4, 4],
 };
 
 const cache = new Map<CursorTool, string>();
@@ -55,6 +56,7 @@ export function contextTool(s: GameState, own: EntityId[], player: number, targe
   const fighters = own.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0 && !(target !== null && KINDS[s.c.kind[id]].seaOnly && !KINDS[s.c.kind[target]].naval && !KINDS[s.c.kind[target]].coastal));
   if (target !== null) {
     if (s.c.owner[target] !== player) return fighters.length ? 'sword' : null;
+    if (isRepairShop(s, target, player) && own.some((id) => canMend(s, id))) return 'wrench';
     const inside = planGarrison(s, player, own, target)?.go.length ? 'garrison' : null;
     if (!workers.length || !KINDS[s.c.kind[target]].isBuilding) return inside;
     if (s.c.construction[target] !== undefined || needsRepair(s, target)) return 'hammer';

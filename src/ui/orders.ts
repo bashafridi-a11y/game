@@ -6,16 +6,29 @@ import { canHit } from '../systems/combat';
 import type { SelectionController } from './selection';
 import { KINDS } from '../entities/types';
 import { needsRepair } from '../systems/economy';
+import { canMend, isRepairShop } from '../systems/mend';
 import { planGarrison } from './garrison';
 
 /**
  * Context-sensitive right-click (classic RTS rules): on an enemy, attack; on
  * a resource, workers gather; on an own building, workers build, repair or
- * drop off what they carry, and soldiers garrison it if it takes them in; anywhere else, move. Returns true when handled.
+ * drop off what they carry, soldiers garrison it if it takes them in and damaged machines go in
+ * for repairs at a repair workshop; anywhere else, move. Returns true when handled.
  */
 export function installOrders(s: GameState, sel: SelectionController, cmds: CommandQueue, player: number): void {
   sel.rightClickHandler = (wx, wy, target) => {
-    const own = sel.ownSelected().filter((id) => s.c.kind[id] && !s.c.construction[id] && s.c.position[id] && s.c.kind[id] !== 'capital');
+    let own = sel.ownSelected().filter((id) => s.c.kind[id] && !s.c.construction[id] && s.c.position[id] && s.c.kind[id] !== 'capital');
+    // Damaged machines on an own repair workshop: in for repairs. The rest of the group carries on below.
+    let sent = false;
+    if (target !== null && isRepairShop(s, target, player)) {
+      const worn = own.filter((id) => canMend(s, id));
+      if (worn.length) {
+        cmds.push({ type: 'mend', player, ids: worn, target });
+        own = own.filter((id) => !worn.includes(id));
+        sent = true;
+        if (!own.length) return true;
+      }
+    }
     const workers = own.filter((id) => s.c.worker[id]);
     const others = own.filter((id) => !s.c.worker[id] && !KINDS[s.c.kind[id]].isBuilding);
     const moveOthers = () => others.length && cmds.push({ type: 'move', player, ids: others, x: wx, y: wy });
@@ -61,6 +74,11 @@ export function installOrders(s: GameState, sel: SelectionController, cmds: Comm
         cmds.push({ type: 'attack', player, ids: fighters, target });
         return true;
       }
+    }
+    if (sent) {
+      // (Left to the caller, a plain move would take the damaged ones along.)
+      cmds.push({ type: 'move', player, ids: own, x: wx, y: wy });
+      return true;
     }
     return extraRightClick ? extraRightClick(wx, wy, target, own) : false;
   };

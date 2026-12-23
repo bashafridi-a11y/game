@@ -12,6 +12,7 @@ import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
 import { ADVANCE_TIME, COUNTERS, KINDS, unlocked, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, STATS, TECH_LEVELS, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
+import { MEND } from '../systems/mend';
 import { MAX_QUEUE } from '../systems/production';
 import { SCHEMES, keyLabel, keyOf, type KeyAction } from './settings';
 
@@ -38,7 +39,7 @@ export interface Page {
 }
 
 const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'signature', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'repairshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -311,6 +312,7 @@ export function manualPages(): Page[] {
             ['basket', 'Pick berries'],
             ['sickle', 'Harvest crops on a farm'],
             ['hammer', 'Build or repair your building'],
+            ['wrench', 'Send damaged machines in for repairs'],
             ['sack', 'Drop off what your workers carry'],
             ['sword', 'Attack the enemy under the cursor'],
             ['garrison', 'Garrison the building (or board the ship); a tag says how many fit and what firepower they add'],
@@ -339,6 +341,7 @@ export function manualPages(): Page[] {
             [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
             [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airfield or dock (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
+            [k('repair'), 'Repair: the selected damaged siege engines and vehicles drive to the nearest repair workshop'],
             [k('guard'), 'Guard: then click the ground, one of your buildings, or one of your units. Any troops can guard; they fight off attackers, return to their posts, and follow a unit that moves'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
@@ -377,6 +380,7 @@ export function manualPages(): Page[] {
             'When a patch runs out, workers look for more of the same nearby. If there is none, they switch by themselves to whatever you are shortest of, within a walk and on ground you have explored.',
             'Farms turn into crop tiles once built: workers harvest them like berries. Some peoples grow more per farm.',
             `Repairing a damaged building costs wood (about ${pct(REPAIR.woodCost)} of its wood cost for a full repair) and is slower than building.`,
+            `Damaged siege engines and vehicles are put right at a repair workshop (Military page, from the ${ERAS[KINDS.repairshop.minEra!].name}): right-click it with them selected, or press ${k('repair')} to use the nearest. It works on ${MEND.bays} at a time, and a full repair costs ${pct(MEND.cost)} of the price of a new one. Give the workshop a flag (select it, right-click the ground) and repaired machines drive there.`,
             'Switching a worker to a different resource drops what it was carrying.',
           ],
         },

@@ -165,7 +165,7 @@ interface Heed {
 }
 const HEED_MS = 180;
 /** Colours of the click marker and the target's ring, by what was ordered. */
-const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', guard: '#7dc8ff', rally: '#7dc8ff' };
+const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', mend: '#ffd75a', guard: '#7dc8ff', rally: '#7dc8ff' };
 
 interface Dying {
   obj: Group;
@@ -455,7 +455,7 @@ export class Renderer3D {
     if (!color) return;
     let target = 0;
     let at: { x: number; y: number } | null = null;
-    if (cmd.type === 'attack' || cmd.type === 'help' || cmd.type === 'garrison' || (cmd.type === 'guard' && cmd.target)) {
+    if (cmd.type === 'attack' || cmd.type === 'help' || cmd.type === 'garrison' || (cmd.type === 'mend' && cmd.target) || (cmd.type === 'guard' && cmd.target)) {
       target = cmd.target;
       const p = s.c.position[target];
       const half = KINDS[s.c.kind[target]]?.isBuilding ? KINDS[s.c.kind[target]].size / 2 : 0;
@@ -820,10 +820,10 @@ export class Renderer3D {
           }
           if (Math.random() < dt * (2 + 4 * heat)) this.fx3.emit('blacksmoke', cx, top * 0.9, cz, 1, 0.6 + heat * 0.8);
           if (Math.random() < dt * 2) this.fx3.light(cx, top + 0.3, cz, 0.6, 6 + 10 * heat);
-        } else if (cons === undefined && e.mb?.smoke?.length && Math.random() < dt * (kind === 'factory' || kind === 'workshop' ? 3 : 1.5)) {
+        } else if (cons === undefined && e.mb?.smoke?.length && Math.random() < dt * (kind === 'factory' || kind === 'workshop' || kind === 'repairshop' ? 3 : 1.5)) {
           // Chimneys and hearths of lived-in houses and working yards.
           const at = e.mb.smoke[Math.floor(Math.random() * e.mb.smoke.length)];
-          this.fx3.emit('smoke', cx + at.x, by + at.y, cz + at.z, 1, kind === 'factory' || kind === 'workshop' ? 0.8 : 0.45);
+          this.fx3.emit('smoke', cx + at.x, by + at.y, cz + at.z, 1, kind === 'factory' || kind === 'workshop' || kind === 'repairshop' ? 0.8 : 0.45);
         }
         if (cons !== undefined && Math.random() < dt * 1.2) this.fx3.emit('dust', cx + (Math.random() - 0.5) * def.size, by, cz + (Math.random() - 0.5) * def.size, 1, 0.6);
         if (sel || hpRatio < 1) {
@@ -974,6 +974,13 @@ export class Renderer3D {
       if (moving) {
         const heavy = isVehicle(kind) || kind === 'cavalry';
         if (!def.flying && !def.naval && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
+      }
+      if (onScreen && dt > 0 && s.c.mend[id]?.since >= 0 && !s.c.mend[id].broke && Math.random() < dt * 5) {
+        // Under repair: sparks off the hull, an arc light in the later eras.
+        const [ox, oz] = [(Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7];
+        const oy = uy + e.height * (0.25 + Math.random() * 0.45);
+        this.fx3.emit('spark', ix + ox, oy, iz + oz, era >= 5 ? 5 : 3, 0.45);
+        if (era >= 5) this.fx3.light(ix + ox, oy, iz + oz, 0.12, 3);
       }
       let tool: Tool3 = 'none';
       if (w) {

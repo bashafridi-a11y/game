@@ -26,6 +26,7 @@ import { ICONS } from './icons';
 import { idleWorkers, workerJob } from './workers';
 import { guardLine } from './guard';
 import { canGuard } from '../systems/guard';
+import { MEND, canMend, isRepairShop, mendState, mendingAt } from '../systems/mend';
 import { modalOpen } from './modal';
 import { isTyping } from './input';
 import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey } from './settings';
@@ -57,6 +58,7 @@ const MILITARY: [EntityKind, number, string][] = [
   ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
   ['stable', 0, 'trains and upgrades cavalry'],
   ['workshop', 1, 'builds and upgrades siege weapons'],
+  ['repairshop', 7, `repairs damaged siege engines and vehicles, ${MEND.bays} at a time, for part of their price; send them with a right-click`],
   ['factory', 3, 'builds and upgrades armoured vehicles, flak vehicles that shoot down aircraft, rocket launchers and long-range missile trucks'],
   ['airfield', 4, 'fighters to rule the sky, bombers to wreck towns, gunships for the front; mends aircraft that circle nearby'],
   ['silo', 5, 'charges and launches area strikes'],
@@ -292,7 +294,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.base[id]}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${mendState(s, id)}|${s.c.kind[id] === 'repairshop' ? this.mendLine(s, id) : ''}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.base[id]}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -506,6 +508,19 @@ export class Hud {
     }
     if (own.some((id) => s.c.combat[id] && kindDef(s.c.kind[id], pl.faction).speed > 0 && !s.c.worker[id]))
       out.push({ key: keyOf('attackMove'), tag: 'attackMove', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
+    const worn = own.filter((id) => canMend(s, id));
+    if (worn.length) {
+      const shop = s.entities.some((b) => isRepairShop(s, b, this.player));
+      const on = worn.every((id) => s.c.mend[id]);
+      const name = displayName('repairshop', pl.era, pl.faction);
+      out.push({
+        key: keyOf('repair'), tag: 'repair', label: on ? 'In for repairs' : `Repair (${worn.length})`, enabled: shop && !on, lit: on, icon: studyIcon('overhaul', 0),
+        hint: on ? 'On the way to the workshop or being worked on. Any other order calls them back'
+          : shop ? `Send the damaged machines to the nearest ${name} (or right-click one to pick it). A full repair costs ${Math.round(MEND.cost * 100)}% of the price of a new one`
+          : `You need a ${name} first: workers build it from the Military page`,
+        run: () => this.cmds.push({ type: 'mend', player: this.player, ids: worn, target: 0 }),
+      });
+    }
     const guards = own.filter((id) => canGuard(s, id));
     if (guards.length) {
       const on = guards.every((id) => s.c.guard[id]);
@@ -723,6 +738,9 @@ export class Hud {
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));
       const job = workerJob(s, id);
       if (job) this.status.append(el('div', 'status-stats', job));
+      const mend = mendState(s, id);
+      if (mend) this.status.append(el('div', 'status-stats', { coming: 'On the way to be repaired', waiting: 'Waiting for a free place at the workshop', broke: 'Repairs stopped: not enough resources', mending: 'Being repaired' }[mend]));
+      if (kind === 'repairshop' && cons === undefined) this.status.append(el('div', 'status-stats', this.mendLine(s, id)));
       const watch = guardLine(s, id);
       if (watch) this.status.append(el('div', 'status-stats', watch));
       const cap = def.garrison ?? 0;
@@ -823,6 +841,12 @@ export class Hud {
     }
   }
 
+  /** How busy a repair workshop is. */
+  private mendLine(s: GameState, shop: EntityId): string {
+    const all = mendingAt(s, shop);
+    const n = all.filter((id) => s.c.mend[id].since >= 0).length;
+    return `Repairing ${n} / ${MEND.bays}${all.length > n ? `   ·   ${all.length - n} waiting or on the way` : ''}`;
+  }
   private itemName(pl: GameState['players'][number], item: ProductionItem): string {
     if (!isResearch(item)) return displayName(item as EntityKind, unitEra(pl, item as EntityKind), pl.faction);
     if (isStudy(item)) return studyOf(item).names[Math.min(STUDY_LEVELS - 1, studyLevel(pl, studyOf(item).id))];
