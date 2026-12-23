@@ -1,11 +1,10 @@
-import { MeshStandardMaterial, type Material, BoxGeometry, BufferGeometry, CylinderGeometry, Euler, ExtrudeGeometry, Group, LatheGeometry, Matrix4, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3, type Object3D } from 'three';
+import { BoxGeometry, BufferGeometry, CylinderGeometry, Euler, ExtrudeGeometry, Group, LatheGeometry, Matrix4, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import { hash2 } from '../engine/rng';
 import type { Assets } from './assets';
 import type { Team } from './catalog';
 import { DARK } from './fortKit';
-import type { SurfaceSet } from './pbr';
 import { GLOW, TEAM_COLOR, scaffolding } from './town3d';
 import { TownKit, thatchRoof } from './townKit';
 
@@ -21,7 +20,7 @@ export function isWorks(kind: EntityKind): kind is WorksKind {
 }
 
 /** A loaded model set among the procedural parts: name, x, y, z, longest side, yaw. */
-type Prop = [string, number, number, number, number, number];
+export type Prop = [string, number, number, number, number, number];
 
 const TAU = Math.PI * 2;
 // Colour names standing for a different photo material in each era; see `lookOf`.
@@ -42,30 +41,23 @@ function lookOf(name: string, era: number, team: Team): string {
     case 'footing': return era <= 2 ? 'rubble' : 'ashlar';
     case 'fair': return era <= 4 ? 'lime' : 'render';
     case 'steel': return 'steelwork';
+    /** Fresh end grain, trough water, quarry stone straight from the wedge. */
+    case 'cut': return '#cfa468';
+    case 'water': return '#3d6470';
+    case 'fresh': return '#cdc6b6';
     default: return name;
   }
 }
 
-/** The town kit with those names, and a few plain materials of the trades. */
-class WorksKit extends TownKit {
+/** The town kit with those names. */
+export class WorksKit extends TownKit {
   constructor(readonly era: number, readonly team: Team) {
     super();
   }
-  protected override material(color: string, set: SurfaceSet, teamColor: string, glow?: string): Material {
-    return OWN[color]?.() ?? super.material(lookOf(color, this.era, this.team), set, teamColor, glow);
+  override add(geo: BufferGeometry, color: string, pos: Vector3, rot?: Euler, scale?: Vector3): void {
+    super.add(geo, lookOf(color, this.era, this.team), pos, rot, scale);
   }
 }
-const own = (make: () => MeshStandardMaterial): (() => MeshStandardMaterial) => {
-  let m: MeshStandardMaterial | undefined;
-  return () => (m ??= make());
-};
-const OWN: Record<string, () => MeshStandardMaterial> = {
-  /** Fresh end grain of a sawn log. */
-  cut: own(() => new MeshStandardMaterial({ color: '#cfa468', roughness: 0.9 })),
-  water: own(() => new MeshStandardMaterial({ color: '#3d6470', roughness: 0.12, metalness: 0.4 })),
-  /** Quarry stone fresh from the wedge. */
-  fresh: own(() => new MeshStandardMaterial({ color: '#cdc6b6', roughness: 0.95 })),
-};
 
 /** A place on the plot with its own heading; parts are laid out relative to it. */
 class Spot {
@@ -1065,7 +1057,8 @@ function academy(k: WorksKit, era: number): number {
 
 // ----------------------------------------------------------------
 
-const MAKERS: Record<WorksKind, (k: WorksKit, era: number, props: Prop[]) => number> = { lumberyard, quarry, stable, workshop, academy };
+/** Draws a building into the kit and lists the models set in its yard; returns its height. */
+export const WORKS: Record<WorksKind, (k: WorksKit, era: number, props: Prop[]) => number> = { lumberyard, quarry, stable, workshop, academy };
 interface Design {
   group: Group;
   scaffold: Group;
@@ -1093,7 +1086,7 @@ export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: nu
   if (!c) {
     const k = new WorksKit(era, team);
     const props: Prop[] = [];
-    const height = MAKERS[kind](k, era, props);
+    const height = WORKS[kind](k, era, props);
     const group = k.build(era, team, TEAM_COLOR[team], GLOW[team]);
     cache.set(key, (c = { group, scaffold: scaffolding(size, Math.min(height, size * 0.75), era, team), props, height, smoke: k.smoke }));
   }
