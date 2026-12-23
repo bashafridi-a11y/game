@@ -234,6 +234,8 @@ export interface Components {
   inside: Record<EntityId, EntityId>;
   /** Unit -> building it is walking to, to garrison. */
   enter: Record<EntityId, EntityId>;
+  /** Soldier digging in -> tick it began on its cover, or -1 while it walks to the spot (see systems/digin.ts). */
+  dug: Record<EntityId, number>;
   /** Worker called in by the alarm -> the job it left (see systems/alarm.ts). */
   recall: Record<EntityId, WorkerJob>;
 }
@@ -432,7 +434,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

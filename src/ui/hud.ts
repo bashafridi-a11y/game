@@ -4,6 +4,9 @@ import { garrisonOf, populationOf, type EntityId, type GameState, type Resources
 import { canAfford, distToEntity } from '../engine/world';
 import { alarmWorkers, calledIn, shelterRoom } from '../systems/alarm';
 import { canShelter } from '../systems/commands';
+import { canDigIn } from '../systems/digin';
+import { COVER, coverOf, gunsWhenDug } from '../entities/digin';
+import { digIcon } from '../render/digin';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, describeLevel, isStronghold } from '../entities/defences';
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
@@ -11,7 +14,7 @@ import { KINDS, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionI
 import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
 import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
-import { abilityOf, armourFor, damageFor, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
+import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
@@ -261,7 +264,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -448,6 +451,18 @@ export class Hud {
           const b = free.sort((a, c) => distToEntity(s, p0.x, p0.y, a) - distToEntity(s, p0.x, p0.y, c))[0];
           if (b !== undefined) this.cmds.push({ type: 'garrison', player: this.player, ids: shelterers, target: b });
         },
+      });
+    }
+    const diggers = own.filter((id) => canDigIn(s, id));
+    if (diggers.length) {
+      const up = diggers.every((id) => s.c.dug[id] !== undefined);
+      const cover = coverOf(unitEra(pl, s.c.kind[diggers[0]])).name;
+      const gun = diggers.some((id) => gunsWhenDug(s.c.kind[id], unitEra(pl, s.c.kind[id])));
+      out.push({
+        key: keyOf('dig'), tag: 'dig', label: up ? 'Pack up' : 'Dig in', enabled: true, lit: up, icon: digIcon(),
+        hint: up ? 'Leave the cover (any move order does the same)'
+          : `Take cover behind ${cover} and hold the spot: arrows and bullets do ${Math.round((1 - COVER.shot) * 100)}% less, blows ${Math.round((1 - COVER.hand) * 100)}% less, and they hit harder and reach further${gun ? '; foot soldiers set up a machine gun' : ''}. Siege, bombs and fire still get through`,
+        run: () => this.cmds.push({ type: 'dig', player: this.player, ids: diggers, on: !up }),
       });
     }
     if (own.some((id) => s.c.combat[id] && kindDef(s.c.kind[id], pl.faction).speed > 0 && !s.c.worker[id]))
@@ -643,6 +658,11 @@ export class Hud {
           const state = vet.active > 0 ? 'ACTIVE' : vet.cd > 0 ? `ready in ${Math.ceil(vet.cd / 20)}s` : 'ready';
           this.status.append(el('div', 'status-stats', `Move: ${a.name} (${state}) · ${a.blurb}`));
         } else if (role) this.status.append(el('div', 'status-coords', `Learns ${ABILITIES[role].name} at ${RANKS[ABILITY_RANK].name} rank`));
+      }
+      if (s.c.dug[id] !== undefined) {
+        const cover = coverOf(uEra).name;
+        const gun = dugGun(s, id) ? ` · machine gun, ${(20 / cooldownTicks(s, id)).toFixed(1).replace(/\.0$/, '')} shots a second` : '';
+        this.status.append(el('div', 'status-stats', dugIn(s, id) ? `Dug in behind ${cover}: ${Math.round((1 - COVER.shot) * 100)}% less damage from shots${gun}` : 'Digging in...'));
       }
       const cons = s.c.construction[id];
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));

@@ -3,6 +3,7 @@ import type { GameState } from '../engine/state';
 import { aiSystem } from './ai';
 import { combatSystem, strikeSystem } from './combat';
 import { commandSystem } from './commands';
+import { digInSystem } from './digin';
 import { economySystem } from './economy';
 import { fogSystem } from './fog';
 import { frontierSystem } from './frontier';
@@ -33,6 +34,7 @@ export const SYSTEMS: System[] = [
   (s) => moraleSystem(s),
   (s) => alarmSystem(s),
   (s) => garrisonSystem(s),
+  (s) => digInSystem(s),
   (s) => movementSystem(s),
   (s) => frontierSystem(s),
   (s) => fogSystem(s),

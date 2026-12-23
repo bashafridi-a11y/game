@@ -8,12 +8,14 @@ import { ResourceKind, idx, inBounds } from '../engine/map';
 import { hash2 } from '../engine/rng';
 import type { EntityId, GameState } from '../engine/state';
 import { eraStyle } from '../entities/eras';
+import { DIG, coverOf, type CoverStyle } from '../entities/digin';
 import { KINDS, STRIKE, type EntityKind } from '../entities/types';
-import { maxHpFor, unitEra } from '../engine/stats';
+import { dugGun, maxHpFor, unitEra } from '../engine/stats';
 import { buildingSprite, finishBuilding, footprintSprite, type BuildingArt } from './buildings';
 import { bakeGround, drawWaterGlints, type Ground } from './ground';
 import { SoftFog } from './fog';
 import { drawFire, drawRemains, drawShots, drawVignette, type Remains, type Shot } from './effects';
+import { drawCover } from './digin';
 import { shotStyle, shotTicks } from './shots';
 import { ALTITUDE, lookKey, mirror, unitFrame, type Anim, type Tool } from './figure';
 import { MIN_ZOOM, type Camera } from './camera';
@@ -50,6 +52,8 @@ interface Drawable {
   /** Colour of a carried resource bundle. */
   carry?: ResourceGlyph;
   alpha?: number;
+  /** A dug-in soldier's cover, and how much of it stands (0..1). */
+  cover?: { style: CoverStyle; up: number };
 }
 
 /**
@@ -218,7 +222,7 @@ export class Renderer {
       const pos = s.c.position[id];
       const cb = s.c.combat[id];
       const era = KINDS[kind].isBuilding ? s.players[s.c.owner[id]].era : unitEra(s.players[s.c.owner[id]], kind);
-      if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal)) {
+      if (cb && (KINDS[kind].attack!.range >= 2 || KINDS[kind].heal || dugGun(s, id))) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
@@ -311,6 +315,7 @@ export class Renderer {
           carry: w && w.carry > 0 && w.carryKind ? w.carryKind : undefined,
           barY: c.y - tall - fly,
           barW: kind === 'tank' || kind === 'siege' || kind === 'cavalry' ? 22 : 16,
+          cover: s.c.dug[id] >= 0 ? { style: coverOf(era).style, up: Math.min(1, (s.tick - s.c.dug[id]) / DIG.ticks) } : undefined,
         });
       }
     }
@@ -360,6 +365,7 @@ export class Renderer {
         b.ellipse(Math.round((d.ringX ?? d.sx) - left) + 0.5, Math.round((d.ringY ?? d.sy) - top) + 0.5, rx, rx / 2, 0, 0, Math.PI * 2);
         b.stroke();
       }
+      if (d.cover) drawCover(b, d.sx - left, d.sy - top, d.cover.style, false, d.cover.up);
       if (d.alpha !== undefined) b.globalAlpha = d.alpha;
       if (d.clip !== undefined) {
         // Under construction: the building rises from its footprint.
@@ -369,6 +375,7 @@ export class Renderer {
 // (the footprint ground shows the site)
       } else b.drawImage(d.sprite.canvas, x, y);
       b.globalAlpha = 1;
+      if (d.cover) drawCover(b, d.sx - left, d.sy - top, d.cover.style, true, d.cover.up);
       if (d.carry) drawLoadMark(b, d.carry, d.sx - left - 5, d.sy - top - 20);
       if (d.hp !== undefined) {
         const w = d.barW ?? (d.ringR ? Math.min(60, d.ringR) : 16);
