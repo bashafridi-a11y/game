@@ -40,6 +40,23 @@ function wheat(g: G, x: number, y: number): void {
     }
 }
 
+/** A satellite: gold-foil body between two solar wings, centred on (x, y). */
+function satellite(g: G, x: number, y: number, k: number): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.42);
+  g.scale(k, k);
+  const wing: Ramp = ['#8fb4e4', '#4a74b4', '#24406e'];
+  stroke(g, 'M-9 0L9 0', 0.9, '#5a636b');
+  for (const s of [-1, 1]) {
+    shape(g, `M${s * 3.4} -2.4L${s * 10} -2.4L${s * 10} 2.4L${s * 3.4} 2.4Z`, wing, [-10, -3], [10, 3], 0.35);
+    stroke(g, `M${s * 5.6} -2.3L${s * 5.6} 2.3M${s * 7.8} -2.3L${s * 7.8} 2.3M${s * 3.6} 0L${s * 9.8} 0`, 0.3, 'rgba(230, 240, 255, 0.7)');
+  }
+  shape(g, 'M-2.4 -3L2.4 -3L2.4 3L-2.4 3Z', BRASS, [-2, -3], [2, 3], 0.35);
+  ball(g, 0, 4.2, 1.5, STEEL);
+  g.restore();
+}
+
 const DRAW: Record<StudyId, (g: G) => void> = {
   forestry: (g) => drawTool(g, 'axe'),
   timbercarts: (g) => cart(g, () => drawResource(g, 'wood')),
@@ -122,6 +139,44 @@ const DRAW: Record<StudyId, (g: G) => void> = {
     stroke(g, 'M6.2 9.4L13.8 9.4M6.2 15.8L13.8 15.8', 0.7, 'rgba(60, 28, 6, 0.6)');
     shape(g, 'M18.4 3.4L13 13L16.4 13L14.6 21L21.6 10.4L17.8 10.4Z', ['#fff6c0', '#ffd84a', '#d29a10'], [14, 4], [20, 20]);
     shape(g, 'M8.4 11L11.6 11L11.6 14L8.4 14Z', GLASS, [8, 11], [12, 14], 0.3);
+  },
+  optics: (g) => {
+    // A gimballed camera.
+    shape(g, 'M6 3.4L18 3.4L18 6.4L6 6.4Z', STEEL, [6, 3], [18, 7]);
+    stroke(g, 'M5.4 6L5.4 13M18.6 6L18.6 13', 1.8, 'rgba(30, 34, 38, 0.9)');
+    ball(g, 12, 13.2, 7, IRON);
+    ball(g, 12, 14.2, 4.6, STEEL);
+    ball(g, 12, 14.2, 3.4, GLASS);
+    ball(g, 10.8, 13, 0.9, ['#ffffff', '#eefcff', '#c8eef4']);
+  },
+  widebeam: (g) => {
+    // A satellite's beam spreading over the ground.
+    shape(g, 'M12 6.4L21.6 18.2C18 21.4 6 21.4 2.4 18.2Z', ['rgba(190, 240, 250, 0.9)', 'rgba(110, 200, 220, 0.6)', 'rgba(60, 140, 165, 0.75)'], [12, 6], [12, 21], 0.3);
+    stroke(g, 'M7.4 13.2C10 14.8 14 14.8 16.6 13.2M5 16C9 18.4 15 18.4 19 16', 0.7, 'rgba(255, 255, 255, 0.8)');
+    satellite(g, 12, 4.6, 0.62);
+  },
+  constellation: (g) => {
+    stroke(g, 'M3 20.6C7 16.4 17 16.4 21 20.6', 2, 'rgba(60, 140, 165, 0.9)');
+    satellite(g, 12, 9.4, 1.05);
+    stroke(g, 'M9.6 14.4C11 15.4 13 15.4 14.4 14.4M8 16.2C10.4 17.8 13.6 17.8 16 16.2', 0.8, 'rgba(120, 210, 230, 0.95)');
+  },
+  payload: (g) => {
+    // A finned bomb, nose down.
+    shape(g, 'M8.4 2.6L15.6 2.6L14.4 7L9.6 7Z', IRON, [8, 3], [16, 7]);
+    shape(g, 'M12 2.4L12.9 2.4L12.7 7L11.3 7L11.1 2.4Z', ASH, [11, 2], [13, 7], 0.3);
+    shape(g, 'M9.6 6.6L14.4 6.6C17 9.2 17.4 14.6 12 21.4C6.6 14.6 7 9.2 9.6 6.6Z', ['#8a9270', '#59603f', '#2c3220'], [8, 8], [17, 18]);
+    shape(g, 'M8 11.2C10.6 12.2 13.4 12.2 16 11.2L16.1 13C13.4 14 10.6 14 7.9 13Z', BRASS, [8, 11], [16, 14], 0.3);
+    stroke(g, 'M10 8.4C8.9 10 8.8 12.4 9.6 15', 0.5, 'rgba(255, 255, 240, 0.55)');
+  },
+  radar: (g) => {
+    // A dish on a tripod, sending.
+    stroke(g, 'M11 13.4L7 21.4M11 13.4L15 21.4M8.4 18.4L13.6 18.4', 1.7, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, 'M11 13.4L7 21.4M11 13.4L15 21.4M8.4 18.4L13.6 18.4', 0.9, '#9aa3a8');
+    shape(g, 'M4.4 4.6C3.4 10.6 8.2 15.6 14.6 14.8Z', STEEL, [5, 6], [13, 15]);
+    stroke(g, 'M9.6 9.8L13.8 5.6', 1.1, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, 'M9.6 9.8L13.8 5.6', 0.6, '#d8dde0');
+    ball(g, 14, 5.4, 1.2, BRASS);
+    stroke(g, 'M16.4 2.8C17.6 4 17.8 5.8 17 7.2M18.8 1.6C20.8 3.8 21 6.8 19.6 9.2', 0.8, 'rgba(150, 225, 255, 0.9)');
   },
 };
 

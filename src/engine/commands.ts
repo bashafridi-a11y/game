@@ -18,8 +18,16 @@ export type Command =
   | { type: 'attack'; player: number; ids: EntityId[]; target: EntityId }
   | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean }
   | { type: 'strike'; player: number; ids: EntityId[]; x: number; y: number }
+  /** Spend a satellite pass: lift the fog round a spot for a while. */
+  | { type: 'scan'; player: number; ids: EntityId[]; x: number; y: number }
+  /** Recon drones patrol by themselves, looking at whatever nobody has seen lately. */
+  | { type: 'survey'; player: number; ids: EntityId[] }
+  /** Stand guard over an own building or unit (`target`), or over the spot (x, y) when target is 0. */
+  | { type: 'guard'; player: number; ids: EntityId[]; target: EntityId; x: number; y: number }
   /** Lay a line of wall (or other 1-tile fortification) sites from (x0, y0) to (x1, y1). */
   | { type: 'buildLine'; player: number; ids: EntityId[]; kind: EntityKind; x0: number; y0: number; x1: number; y1: number }
+  /** Soldiers on foot dig in where they stand (`on`), or pack up again. */
+  | { type: 'dig'; player: number; ids: EntityId[]; on: boolean }
   /** Units walk into a friendly building and shelter there. */
   | { type: 'garrison'; player: number; ids: EntityId[]; target: EntityId }
   /** Buildings let out everyone sheltering inside. */

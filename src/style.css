@@ -260,7 +260,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 /* ---------- Top bar buttons ---------- */
 .top-btn {
   font-family: var(--ui-font); font-size: 12px; letter-spacing: 1px; color: #efe2bd; cursor: pointer;
-  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--edge-dim); border-radius: 8px; padding: 4px 10px; margin-left: 8px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--edge-dim); border-radius: 8px; padding: 4px 10px; margin-left: 8px; white-space: nowrap;
 }
 .top-btn:hover { border-color: var(--edge); background: rgba(241, 210, 122, 0.12); }
 
@@ -287,6 +287,75 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b08; use
 .menu-btn.primary:hover { background: linear-gradient(180deg, #cfa24a, #8d6826); }
 .menu-btn.small { padding: 5px 12px; font-size: 13px; }
 .menu-btn.wide { width: 100%; margin-top: 8px; }
+
+/* ---------- Tech tree: a row per building, a column per era ---------- */
+.techtree { width: min(1720px, 96vw); height: 93vh; --tt-side: 150px; background: #16171a; }
+.tt-people { display: flex; gap: 4px; }
+.tt-tab { font-family: var(--ui-font); font-size: 13px; color: #d6ccb3; background: none; border: 1px solid transparent; border-radius: 8px; padding: 5px 10px; cursor: default; white-space: nowrap; }
+.tt-tab:hover { background: rgba(255, 255, 255, 0.06); }
+.tt-tab.active { background: rgba(241, 210, 122, 0.16); border-color: var(--edge-dim); color: #f8e7b5; }
+.tt-switches { display: flex; gap: 12px; font-size: 13px; color: #d6ccb3; white-space: nowrap; }
+.tt-switches label { display: flex; align-items: center; gap: 5px; }
+.tt-switches input { accent-color: #d9b45c; margin: 0; }
+.tt-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; overscroll-behavior: contain; }
+.tt-grid { min-width: calc(var(--tt-side) + 8 * 166px); }
+.tt-row { display: grid; grid-template-columns: var(--tt-side) repeat(8, minmax(166px, 1fr)); border-bottom: 1px solid rgba(214, 184, 120, 0.12); }
+.tt-side { position: sticky; left: 0; z-index: 2; background: #191a1d; border-right: 1px solid var(--edge-dim); padding: 10px 12px; }
+.tt-side-name { font-family: var(--hud-font); font-size: 15px; color: #f1dea8; line-height: 1.2; margin-bottom: 4px; }
+.tt-have { font-size: 12px; color: #a8d08a; margin-top: 4px; }
+.tt-row.focus .tt-side { box-shadow: inset 3px 0 0 #e3c06e; }
+.tt-eras { position: sticky; top: 0; z-index: 4; background: #202125; border-bottom: 1px solid var(--edge); }
+.tt-corner { z-index: 5; background: #202125; font-size: 12px; color: #a99f88; display: flex; align-items: flex-end; }
+.tt-era { padding: 8px 10px; border-left: 1px solid rgba(214, 184, 120, 0.12); position: relative; }
+.tt-era-name { font-family: var(--hud-font); font-size: 15px; color: #f1dea8; white-space: nowrap; }
+.tt-era.now { background: rgba(241, 210, 122, 0.16); }
+.tt-here { position: absolute; right: 8px; top: 9px; font-size: 11px; color: #f2c94c; }
+.tt-cost { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; font-size: 12px; color: #c9bfa6; font-variant-numeric: tabular-nums; }
+.tt-cost img { width: 14px; height: 14px; }
+.tt-cost > span { display: inline-flex; align-items: center; gap: 3px; margin-right: 3px; white-space: nowrap; }
+.tt-group { background: rgba(214, 184, 120, 0.1); border-bottom: 1px solid rgba(214, 184, 120, 0.12); }
+.tt-group span { position: sticky; left: 0; display: inline-block; padding: 5px 12px; font-size: 13px; font-weight: 600; color: #e9d29a; }
+.tt-cell { padding: 8px 5px; border-left: 1px solid rgba(214, 184, 120, 0.12); display: flex; flex-direction: column; gap: 6px; }
+.tt-cell.now { background: rgba(241, 210, 122, 0.06); }
+/* Not open yet: a line that runs to the era where the building arrives. */
+.tt-wait { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 14px 0 12px; font-size: 12px; color: #9d9480; border-left: 1px solid rgba(214, 184, 120, 0.12); }
+.tt-wait::before { content: ''; flex: 1; border-top: 1px dashed rgba(214, 184, 120, 0.3); }
+.tt-wait::after { content: ''; border: 5px solid transparent; border-left: 7px solid rgba(241, 210, 122, 0.7); border-right: 0; }
+.tt-makes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.tt-card { font-family: var(--ui-font); color: #d9cfb8; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(214, 184, 120, 0.16); border-radius: 7px; padding: 0; overflow: hidden; display: flex; flex-direction: column; text-align: center; cursor: default; min-width: 0; }
+.tt-card.new { border-color: rgba(241, 210, 122, 0.75); color: #fbeec6; }
+.tt-card.building { flex-direction: row; align-items: center; text-align: left; }
+.tt-card:hover, .tt-card:focus-visible, .tt-card.on { border-color: #ffe49a; background: rgba(241, 210, 122, 0.16); outline: none; }
+.tt-card.kin:not(.on) { background: rgba(241, 210, 122, 0.12); }
+.tt-pic { position: relative; aspect-ratio: 168 / 116; background: linear-gradient(180deg, #8ba3b4 0%, #b9b7a0 52%, #7b8355 53%, #565f38 100%); overflow: hidden; }
+.tt-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.tt-pic img:not([src]) { visibility: hidden; }
+.tt-pic.glyph { background: radial-gradient(circle at 50% 40%, #4a4334, #24211b); }
+.tt-pic.glyph img { padding: 5px; }
+.tt-card.building .tt-pic { width: 66px; flex-shrink: 0; }
+.tt-name { font-size: 10.5px; letter-spacing: -0.2px; line-height: 1.2; padding: 4px 1px 5px; min-height: 35px; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere; }
+.tt-card.building .tt-name { flex: 1; justify-content: flex-start; padding: 3px 7px; font-size: 12.5px; }
+.later .tt-pic { filter: grayscale(0.4) brightness(0.78); }
+.tt-card.later { color: #a79f8c; }
+.tt-research { display: flex; flex-wrap: wrap; gap: 3px; }
+.tt-line { width: 100%; font-size: 11px; color: #a99f88; line-height: 1.2; }
+.tt-chip { width: 27px; height: 27px; padding: 2px; border-radius: 6px; border: 1px solid rgba(214, 184, 120, 0.2); background: rgba(0, 0, 0, 0.3); cursor: default; }
+.tt-chip img { width: 100%; height: 100%; display: block; }
+.tt-chip:hover, .tt-chip:focus-visible, .tt-chip.on { border-color: #ffe49a; background: rgba(241, 210, 122, 0.2); outline: none; }
+.tt-chip.later img { opacity: 0.5; }
+.tt-chip.done { border-color: #86bd62; background: rgba(110, 170, 70, 0.28); }
+.tt-foot { display: flex; gap: 16px; align-items: center; height: 136px; flex-shrink: 0; padding: 10px 16px; border-top: 1px solid var(--edge); background: rgba(0, 0, 0, 0.3); }
+.tt-foot .tt-pic { width: 160px; flex-shrink: 0; border-radius: 8px; border: 1px solid var(--edge-dim); }
+.tt-foot .tt-pic.glyph img { padding: 20px; }
+.tt-info { min-width: 0; font-size: 13px; line-height: 1.35; }
+.tt-info p { margin: 2px 0; color: #e2d9c2; }
+.tt-info-title { display: flex; align-items: center; gap: 14px; margin-bottom: 3px; }
+.tt-info-title b { font-family: var(--hud-font); font-size: 18px; color: #f1dea8; }
+.tt-label { display: inline-block; width: 58px; color: #a99f88; }
+@media (max-width: 1150px) {
+  .techtree .tt-switches { display: none; }
+  .techtree { --tt-side: 124px; }
+}
 
 /* Manual */
 .manual { width: min(1040px, 94vw); height: min(760px, 90vh); }
@@ -558,3 +627,17 @@ body.story-on #hud, body.story-on .mission-panel { visibility: hidden; }
 .decree-name { font-family: var(--hud-font); font-size: 17px; color: #f1dea8; }
 .decree-text { font-size: 13px; line-height: 1.35; }
 .decree-later { padding: 4px 11px; cursor: pointer; border-radius: 7px; border: 1px solid var(--edge); background: var(--glass); color: #f1dea8; font: 13px var(--ui-font); }
+
+/* Tag beside the pointer: garrison the building under it. */
+#hud > .garrison-tip {
+  position: absolute; top: 0; left: 0; z-index: 5; display: none; flex-direction: column; gap: 2px;
+  padding: 7px 11px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+  background: var(--glass); border: 1px solid var(--edge); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  font-family: var(--ui-font); font-size: 12px; color: var(--ink-dim);
+}
+#hud > .garrison-tip.show { display: flex; }
+.garrison-tip b { font-size: 14px; color: var(--gold); }
+.garrison-tip span { color: var(--ink); }
+.garrison-tip i { font-style: normal; font-size: 11px; }
+.garrison-tip i:empty { display: none; }
+.garrison-tip.no b { color: #e8a08a; }

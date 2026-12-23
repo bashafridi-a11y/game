@@ -4,7 +4,7 @@ import { canAfford, pay, refund } from '../engine/world';
 import { ERAS, eraName } from '../entities/eras';
 import { factionOf } from '../entities/factions';
 import { decreeSpeed } from '../entities/decrees';
-import { ADVANCE_TIME, KINDS, STRIKE, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { ADVANCE_TIME, KINDS, SCAN, STRIKE, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { REFIT_TIME, TECH_LEVELS, isResearch, parseResearch, refitCost, researchAt, techCost, techEra, techTime, type ResearchItem } from '../entities/upgrades';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, defenceTime } from '../entities/defences';
 import { STUDY_LEVELS, isStudy, studyCost, studyLevel, studyMul, studyOf } from '../entities/studies';
@@ -12,6 +12,7 @@ import { keepHealthRatio, levelOf, techLevel, unitEra } from '../engine/stats';
 import type { Player } from '../engine/state';
 import { groupMove, passableFn, sailableFn } from './movement';
 import { canGather, orderGather } from './economy';
+import { startSurvey } from './recon';
 import { idx, inBounds } from '../engine/map';
 
 export const MAX_QUEUE = 5;
@@ -27,6 +28,7 @@ export function itemCost(s: GameState, building: EntityId, item: ProductionItem)
   const pl = s.players[s.c.owner[building]];
   if (item === 'advance') return ERAS[pl.era + 1]?.advanceCost ?? null;
   if (item === 'strike') return STRIKE.cost;
+  if (item === 'scan') return SCAN.cost;
   if (item === 'fortify') return defenceCost(s.c.kind[building], levelOf(s, building) + 1, costOf(s.c.kind[building], pl.faction));
   if (isResearch(item)) return researchCost(pl, item);
   return costOf(item, pl.faction);
@@ -78,6 +80,7 @@ export function researchBlock(s: GameState, player: number, item: ResearchItem):
 export function itemTime(item: ProductionItem, faction = '', level = 1, kind: EntityKind = 'tower'): number {
   if (item === 'advance') return ADVANCE_TIME * factionOf(faction).advanceTime;
   if (item === 'strike') return STRIKE.time;
+  if (item === 'scan') return SCAN.time;
   if (isResearch(item)) return item.startsWith('refit.') ? REFIT_TIME : techTime(level);
   if (item === 'fortify') return defenceTime(kind, level);
   return KINDS[item].buildTime;
@@ -88,7 +91,7 @@ export function frontTime(s: GameState, building: EntityId): number {
   const pl = s.players[s.c.owner[building]];
   const item = s.c.production[building].queue[0];
   if (item === 'fortify') return itemTime(item, pl.faction, levelOf(s, building) + 1, s.c.kind[building]);
-  const speed = isUnitItem(item) ? decreeSpeed(pl.decrees, 'train') * studyMul(pl, 'drill') : isResearch(item) ? studyMul(pl, 'scholarship') : item === 'strike' ? studyMul(pl, 'charging') : 1;
+  const speed = isUnitItem(item) ? decreeSpeed(pl.decrees, 'train') * studyMul(pl, 'drill') : isResearch(item) ? studyMul(pl, 'scholarship') : item === 'strike' ? studyMul(pl, 'charging') : item === 'scan' ? studyMul(pl, 'constellation') : 1;
   return itemTime(item, pl.faction, isResearch(item) ? researchLevel(pl, item) : 1) / speed;
 }
 
@@ -212,6 +215,11 @@ export function productionSystem(s: GameState): void {
       say(s, -1, owner, 'Strike charged and ready to launch.');
       continue;
     }
+    if (item === 'scan') {
+      pr.ready++;
+      say(s, -1, owner, 'Satellite in position: a scan is ready.');
+      continue;
+    }
     if (item === 'fortify') {
       fortify(s, id);
       continue;
@@ -231,6 +239,6 @@ export function productionSystem(s: GameState): void {
       const ry = Math.floor(pr.rallyY);
       if (s.c.worker[unit] && inBounds(s.map, rx, ry) && canGather(s, unit, s.map.resource[idx(s.map, rx, ry)])) orderGather(s, unit, rx, ry);
       else groupMove(s, [unit], pr.rallyX, pr.rallyY);
-    }
+    } else if (item === 'drone') startSurvey(s, unit);
   }
 }

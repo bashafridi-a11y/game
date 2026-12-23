@@ -1,6 +1,6 @@
 import { studyAdd } from '../entities/studies';
 import type { EntityKind, ProductionItem } from '../entities/types';
-import { KINDS, isUnitItem, kindDef } from '../entities/types';
+import { KINDS, SCAN, isUnitItem, kindDef } from '../entities/types';
 import { earnsXp } from '../entities/upgrades';
 import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
@@ -126,7 +126,7 @@ export interface Production {
   queue: ProductionItem[];
   /** Seconds spent on queue[0]. */
   progress: number;
-  /** Charged strikes waiting to be launched (silos). */
+  /** Charged strikes (silos) or satellite scans (satellite stations) waiting to be used. */
   ready: number;
   rallyX: number;
   rallyY: number;
@@ -150,8 +150,21 @@ export interface Combat {
   shotY: number;
   /** Where the last volley's other shots landed (castles, level III towers): flat [x, y, ...]. */
   extra?: number[];
+  /** The last shot went at something flying this high (tiles; absent = on the ground). */
+  shotAlt?: number;
   /** Ticks until the chase path is refreshed. */
   repath: number;
+}
+
+/** Where an aeroplane is heading (flown by systems/flight.ts). */
+export interface Flight {
+  /** Heading in radians: 0 flies along +x, PI / 2 along +y. */
+  h: number;
+  /** The point it circles when it has nothing to do. */
+  ax: number;
+  ay: number;
+  /** Flying on past the target before it turns back. */
+  out: boolean;
 }
 
 /** Battle experience of a fighting unit (veterancy). */
@@ -214,6 +227,22 @@ export interface AiState {
   /** Soldiers sent to claim a waystone or fetch a cache, and when the next party may go. */
   party: EntityId[];
   nextParty: number;
+  /** Aeroplanes out on a bombing raid, the building they are after (0 = none), and when the next raid may go. */
+  airRaid: EntityId[];
+  airTarget: EntityId;
+  nextAirRaid: number;
+}
+
+/** A standing guard order (see systems/guard.ts). */
+export interface Guard {
+  /** Building or unit being guarded, 0 for a spot on the ground. */
+  target: EntityId;
+  /** Centre of what is guarded (kept up to date while it lives). */
+  x: number;
+  y: number;
+  /** This unit's post, as an offset from that centre. */
+  dx: number;
+  dy: number;
 }
 
 export interface Components {
@@ -234,8 +263,24 @@ export interface Components {
   inside: Record<EntityId, EntityId>;
   /** Unit -> building it is walking to, to garrison. */
   enter: Record<EntityId, EntityId>;
+  /** Soldier digging in -> tick it began on its cover, or -1 while it walks to the spot (see systems/digin.ts). */
+  dug: Record<EntityId, number>;
   /** Worker called in by the alarm -> the job it left (see systems/alarm.ts). */
   recall: Record<EntityId, WorkerJob>;
+  /** Aeroplane -> its heading and the point it circles (see systems/flight.ts). */
+  flight: Record<EntityId, Flight>;
+  /** Recon drone patrolling by itself -> the spot it is flying to (see systems/recon.ts). */
+  survey: Record<EntityId, Position>;
+  /** Unit -> the place, building or unit it was told to guard. */
+  guard: Record<EntityId, Guard>;
+}
+
+/** A satellite looking down on a spot until `until`. */
+export interface Scan {
+  player: number;
+  x: number;
+  y: number;
+  until: number;
 }
 
 export interface GameState {
@@ -255,6 +300,8 @@ export interface GameState {
   strikes: Strike[];
   /** Impacts in the last few seconds, for effects. */
   blasts: Strike[];
+  /** Satellite scans under way. */
+  scans: Scan[];
   messages: Message[];
   /** Waystones and caches (skirmishes only). */
   frontier?: Frontier;
@@ -432,19 +479,21 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, recall: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,
     strikes: [],
     blasts: [],
+    scans: [],
     messages: [],
   };
   s.players.forEach((p) => {
     const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
     if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9,
       intel: {}, foePower: 0, scout: 0, nextScout: difficulty(level).scoutEvery ? 90 * SIM_HZ : -1, wave: [], wavePower: 0, musterAt: -1, raiders: [], nextRaid: difficulty(level).raidEvery ? difficulty(level).firstAttack : -1, homeThreat: 0,
-      nextFleet: difficulty(level).firstAttack, party: [], nextParty: difficulty(level).firstParty };
+      nextFleet: difficulty(level).firstAttack, party: [], nextParty: difficulty(level).firstParty,
+      airRaid: [], airTarget: 0, nextAirRaid: 0 };
   });
   if (opts.scenario === 'training') {
     s.players[0].resources = { wood: 500, food: 700, gold: 150, stone: 200 };
@@ -498,6 +547,17 @@ export function deserialize(json: string): GameState {
   });
 }
 
+/** How far an entity sees, in tiles from its edge: better optics help drones and their station. */
+export function sightOf(s: GameState, id: EntityId): number {
+  const kind = s.c.kind[id];
+  return defOf(s, id).sight + (kind === 'drone' || kind === 'satstation' ? studyAdd(s.players[s.c.owner[id]], 'optics') : 0);
+}
+
+/** Radius a player's satellite scans uncover, in tiles. */
+export function scanRadius(s: GameState, player: number): number {
+  return SCAN.radius + studyAdd(s.players[player], 'widebeam');
+}
+
 /** Mark what each player can currently see (used at start; fogSystem keeps it updated). */
 export function revealAll(s: GameState): void {
   const m = s.map;
@@ -519,8 +579,9 @@ export function revealAll(s: GameState): void {
     const p = s.c.position[id];
     const cx = p.x + (def.isBuilding ? def.size / 2 : 0);
     const cy = p.y + (def.isBuilding ? def.size / 2 : 0);
-    light(f, cx, cy, def.sight + (def.isBuilding ? def.size / 2 : 0));
+    light(f, cx, cy, sightOf(s, id) + (def.isBuilding ? def.size / 2 : 0));
   }
   // A held waystone keeps watch over its surroundings.
   for (const w of s.frontier?.stones ?? []) if (s.fog[w.owner]) light(s.fog[w.owner], w.x, w.y, WAYSTONE_SIGHT);
+  for (const k of s.scans) if (s.fog[k.player]) light(s.fog[k.player], k.x, k.y, scanRadius(s, k.player));
 }

@@ -351,6 +351,43 @@ function industrial(k: TownKit, kind: string, v: number): boolean {
       }
       return true;
     }
+    case 'airfield': {
+      // Aerodrome: a mown field with a cinder runway, timber hangars, a watch hut and a windsock.
+      k.box('earth', 0, 0, 0, 2.9, 0.012, 2.9);
+      k.box('gravel', 0, 0.006, 0.82, 2.9, 0.012, 0.92);
+      for (const z of [0.34, 1.3]) for (let i = 0; i < 9; i++) k.box('white', -1.32 + i * 0.33, 0.012, z, 0.12, 0.012, 0.05);
+      for (const [i, x] of [-0.86, 0.12].entries()) k.within(x, 0, -0.72, PI / 2, () => {
+        const [l, w, h] = [1.16, 0.88, 0.5];
+        k.box(i ? 'plank' : 'sheetGreen', 0.02, 0, 0, l - 0.04, h, w);
+        vault(k, 'sheet', 0, h - 0.04, 0, l + 0.06, w + 0.08, 0.3);
+        for (let r = 0; r <= 4; r++) vault(k, 'steelwork', -l / 2 + (r / 4) * l, h - 0.03, 0, 0.025, w + 0.1, 0.31);
+        vaultEnd(k, i ? 'plank' : 'sheetGreen', -l / 2 + 0.02, h - 0.04, 0, w, 0.28, 0.03);
+        // The mouth of the hangar, doors folded back.
+        const o = new Face(k, -l / 2 + 0.01, 0, PI);
+        o.box('black', 0.005, 0, 0, 0.02, h - 0.02, w - 0.2);
+        for (const e of [-1, 1]) for (let d = 0; d < 2; d++) o.box('plankGrey', 0.02 + d * 0.02, 0, e * (0.3 + d * 0.09), 0.018, h - 0.03, 0.12);
+        o.box('cloth', 0.03, h - 0.01, 0, 0.02, 0.08, w - 0.06);
+      });
+      // Watch hut on stilts.
+      k.within(1.02, 0, -0.78, 0, () => {
+        k.box('brick', 0, 0, 0, 0.6, 0.4, 0.66);
+        for (const f of [new Face(k, 0, 0.33, FRONT), new Face(k, 0.3, 0, 0)]) for (const a of [-0.16, 0.16]) casement(f, 0.14, a, 0.12, 0.16);
+        for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('beam', a * 0.19, 0.4, b * 0.19, 0.04, 0.42, 0.04);
+        k.box('plank', 0, 0.8, 0, 0.56, 0.03, 0.56);
+        k.box('plank', 0, 0.83, 0, 0.42, 0.12, 0.42);
+        k.box('pane', 0, 0.95, 0, 0.41, 0.14, 0.41);
+        for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('white', a * 0.2, 0.95, b * 0.2, 0.03, 0.14, 0.03);
+        k.cone('sheetRust', 0, 1.09, 0, 0.36, 0.16, 4, PI / 4);
+        flag(k, 0, 1.24, 0, 0.4, 0.3);
+      });
+      // Windsock, fuel drums and crates by the hangars.
+      k.cyl('white', 1.34, 0, 0.14, 0.01, 0.014, 0.6, 6);
+      k.tube('cloth', 1.34, 0.57, 0.14, 0.26, 0.045, 0.02, -0.12, -0.4);
+      for (let i = 0; i < 5; i++) k.cyl(i % 2 ? 'boxRed' : 'olive', -0.36 + (i % 3) * 0.1, 0.01, 0.06 + (i > 2 ? 0.1 : 0), 0.045, 0.045, 0.13, 12);
+      crate(k, 0.72, 0.08, 0.17, 0.3);
+      crate(k, 0.92, 0.12, 0.14, -0.2);
+      return true;
+    }
     case 'factory': {
       // Motor works: north-light sheds, engine house, twin stacks and a boiler.
       k.box('concreteDark', 0, 0, 0, 2.86, 0.035, 2.86);
@@ -784,6 +821,54 @@ function modern(k: TownKit, kind: string, v: number): boolean {
       });
       return true;
     }
+    case 'satstation': {
+      // Satellite station: the great dish on its concrete drum, a control block, a radome and a drone pad.
+      k.box('concrete', 0, 0, 0, 2.94, 0.03, 2.94);
+      k.box('gravel', -0.42, 0.012, -0.42, 1.86, 0.03, 1.86);
+      k.cyl('concreteDark', -0.42, 0.03, -0.42, 0.62, 0.68, 0.1, 32);
+      k.cyl('render', -0.42, 0.12, -0.42, 0.36, 0.46, 0.44, 24);
+      k.cyl('steelwork', -0.42, 0.55, -0.42, 0.4, 0.4, 0.05, 24);
+      k.cyl('cloth', -0.42, 0.44, -0.42, 0.385, 0.395, 0.07, 24);
+      // Control block with a glazed front, plant and small dishes on the roof.
+      k.within(0.86, 0.03, 0.42, 0, () => {
+        k.box('render', 0, 0, 0, 0.86, 0.5, 1.3);
+        curtainWall(new Face(k, 0.43, 0, 0), 0.12, -0.12, 0.86, 0.26, 7, 2);
+        curtainWall(new Face(k, 0, 0.65, FRONT), 0.12, 0.08, 0.5, 0.26, 4, 2);
+        door(new Face(k, 0.43, 0, 0), 0.01, 0.48, 0.17, 0.32, { mat: 'white', frame: 'steelwork' });
+        k.box('cloth', 0, 0.41, 0, 0.875, 0.05, 1.315);
+        flatRoof(k, 'render', 0, 0.5, 0, 0.86, 1.3);
+        vent(k, -0.2, 0.51, 0.42, 0.18);
+        vent(k, 0.1, 0.51, 0.42, 0.18);
+        dish(k, 0.2, 0.52, -0.02, 0.15, -PI / 4 + 0.3);
+        dish(k, -0.14, 0.52, 0.06, 0.12, -PI / 4 - 0.4);
+      });
+      // Radome on its ring.
+      k.cyl('concreteDark', 0.92, 0.03, -0.92, 0.34, 0.38, 0.12, 24);
+      k.ball('white', 0.92, 0.44, -0.92, 0.36);
+      for (const a of [0, 1, 2]) k.add(new TorusGeometry(0.362, 0.006, 4, 40), 'slab', new Vector3(0.92, 0.44, -0.92), new Euler(0, (a * PI) / 3, 0));
+      k.add(new TorusGeometry(0.362, 0.006, 4, 40).rotateX(PI / 2), 'slab', new Vector3(0.92, 0.44, -0.92));
+      mast(k, 0.34, 0.03, -1.26, 1.5, 0.1);
+      // Drone pad: a marked circle with a drone's crate and a charging post beside it.
+      k.cyl('tarmac', -0.72, 0.03, 1.0, 0.36, 0.37, 0.025, 32);
+      k.add(new TorusGeometry(0.31, 0.011, 4, 36).rotateX(PI / 2), 'white', new Vector3(-0.72, 0.056, 1.0));
+      for (const s of [-1, 1]) k.box('white', -0.72 + s * 0.08, 0.055, 1.0, 0.03, 0.005, 0.22);
+      k.box('white', -0.72, 0.055, 1.0, 0.16, 0.005, 0.03);
+      for (let i = 0; i < 6; i++) {
+        const p = new Face(k, -0.72, 1.0, (i / 6) * TAU).point(0.4, 0);
+        k.ball('paneLit', p.x, 0.05, p.z, 0.016);
+      }
+      container(k, -0.05, 0.03, 1.22, 'white', 0, 0.44);
+      k.box('steelwork', -0.2, 0.03, 0.82, 0.05, 0.2, 0.05);
+      k.box('cloth', -0.2, 0.2, 0.82, 0.055, 0.03, 0.055);
+      // Cable run from the dish to the control block.
+      k.box('steelwork', 0.22, 0.03, -0.1, 0.5, 0.03, 0.07);
+      wireFence(k, -1.42, -1.42, 1.42, -1.42);
+      wireFence(k, -1.42, -1.42, -1.42, 1.42);
+      wireFence(k, -1.42, 1.42, -1.1, 1.42);
+      lamp(k, 0.3, 1.3, 0.6);
+      flag(k, 1.34, 0.03, 1.3, 1.0, 0.34);
+      return true;
+    }
     case 'dock': {
       k.box('concrete', 0, 0, 0, 2.78, 0.12, 2.78);
       hazardStrip(k, 0, 0.12, 1.34, 2.7, true);
@@ -1104,6 +1189,35 @@ function nuclear(k: TownKit, kind: string, v: number): boolean {
       drums(k, -0.8, 0.66, 4, 'yellow');
       return true;
     }
+    case 'satstation': {
+      // Orbital uplink: a floating bowl over a lit core, relay pods and a beacon spire.
+      k.cyl('ceramicDark', 0, 0, 0, 1.38, 1.44, 0.07, 8, PI / 8);
+      k.cyl('ceramic', -0.3, 0.06, -0.3, 0.62, 0.8, 0.16, 36);
+      ring(k, -0.3, 0.225, -0.3, 0.6, 0.016);
+      k.cyl('ceramicDark', -0.3, 0.2, -0.3, 0.2, 0.44, 0.42, 24);
+      k.cyl('glow', -0.3, 0.6, -0.3, 0.15, 0.15, 0.1, 20);
+      for (let i = 0; i < 4; i++) {
+        const f = new Face(k, -0.3, -0.3, (i / 4) * TAU + PI / 4);
+        const p = f.point(0.62, 0);
+        k.tube('ceramic', p.x, 0.12, p.z, 0.5, 0.05, 0.025, 0.95, (i / 4) * TAU + PI / 4 + PI);
+      }
+      k.within(0.82, 0.06, 0.52, 0, () => {
+        block(k, 0, 0, 0, 0.72, 0.5, 0.86);
+        k.box('cloth', 0, 0.32, 0, 0.735, 0.05, 0.875);
+        new Face(k, 0.36, 0, 0).box('curtain', 0.004, 0.14, 0, 0.02, 0.14, 0.6);
+        new Face(k, 0, 0.43, FRONT).box('curtain', 0.004, 0.14, 0, 0.02, 0.14, 0.44);
+        dish(k, -0.08, 0.5, 0.12, 0.17, -PI / 4 + 0.35, 'ceramic');
+      });
+      k.within(0, 0.05, 0, 0, () => pod(k, 0.86, -0.72, 0.34, 0.2, true));
+      spireMast(k, 0.3, 0.06, -1.14, 1.35, 0.1);
+      // Drone cradle: a ring of light.
+      k.cyl('ceramic', -0.66, 0.06, 0.88, 0.34, 0.38, 0.06, 28);
+      k.cyl('tarmac', -0.66, 0.115, 0.88, 0.29, 0.29, 0.012, 28);
+      ring(k, -0.66, 0.125, 0.88, 0.3, 0.012);
+      ring(k, -0.66, 0.128, 0.88, 0.14, 0.007);
+      flag(k, 0.1, 0.06, 1.18, 1.0, 0.36);
+      return true;
+    }
     case 'dock': {
       // Sea citadel: a stepped ceramic tower on a lit quay.
       k.box('ceramicDark', 0, 0, 0, 2.78, 0.12, 2.78);
@@ -1140,4 +1254,53 @@ function nuclear(k: TownKit, kind: string, v: number): boolean {
 /** Draws an Industrial, Modern or Nuclear building; false when the kind has no design here. */
 export function modernTown(k: TownKit, kind: string, era: number, variant: number): boolean {
   return era === 5 ? industrial(k, kind, variant) : era === 6 ? modern(k, kind, variant) : nuclear(k, kind, variant);
+}
+
+/**
+ * The satellite station's great dish, drawn round its own pivot so it can turn.
+ * Returns where the pivot sits on the building.
+ */
+export function stationDish(k: TownKit, era: number): Vector3 {
+  const late = era >= 7;
+  const r = late ? 0.86 : 0.84;
+  const tilt = 0.72;
+  const face = -PI / 4; // toward the camera at rest
+  const dir = new Vector3(Math.sin(tilt), Math.cos(tilt), 0).applyAxisAngle(new Vector3(0, 1, 0), face);
+  const hub = new Vector3(0, late ? 0.3 : 0.42, 0);
+  const turn = (g: LatheGeometry | TorusGeometry) => g.rotateZ(-tilt).rotateY(face);
+  // The bowl: smooth inside, a second skin behind it.
+  const bowl = (scale: number, back: number) => {
+    const pts: Vector2[] = [];
+    for (let i = 0; i <= 12; i++) pts.push(new Vector2((i / 12) * r * scale, ((i / 12) ** 2) * r * 0.36 - back));
+    return new LatheGeometry(pts, 48);
+  };
+  k.add(turn(bowl(1, 0)), late ? 'ceramic' : 'white', hub);
+  k.add(turn(bowl(0.985, 0.035)), late ? 'ceramicDark' : 'slab', hub);
+  k.add(turn(new TorusGeometry(r, 0.018, 6, 56).rotateX(PI / 2).translate(0, r * 0.36, 0)), late ? 'glow' : 'steelwork', hub);
+  // Panel joints: rings and spokes just proud of the surface.
+  for (const v of [0.45, 0.74]) k.add(turn(new TorusGeometry(r * v, 0.005, 4, 48).rotateX(PI / 2).translate(0, v * v * r * 0.36 + 0.004, 0)), late ? 'glow' : 'slab', hub);
+  // The feed on three struts, or a hovering lens.
+  const tip = hub.clone().addScaledVector(dir, r * 0.78);
+  if (late) {
+    k.add(turn(new TorusGeometry(0.13, 0.018, 8, 28).rotateX(PI / 2).translate(0, r * 0.78, 0)), 'ceramic', hub);
+    k.ball('glow', tip.x, tip.y, tip.z, 0.055);
+  } else k.ball('hazard', tip.x, tip.y, tip.z, 0.05);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * TAU + 0.4;
+    const foot = new Vector3(Math.cos(a) * r * 0.8, 0.64 * r * 0.36, Math.sin(a) * r * 0.8).applyEuler(new Euler(0, 0, -tilt)).applyAxisAngle(new Vector3(0, 1, 0), face).add(hub);
+    const d = tip.clone().sub(foot);
+    const len = d.length();
+    k.tube(late ? 'ceramicDark' : 'steelwork', foot.x, foot.y, foot.z, len, 0.012, 0.008, Math.asin(d.y / len), Math.atan2(-d.z, d.x));
+  }
+  if (!late) {
+    // Yoke and counterweight behind the bowl.
+    k.cyl('steelwork', 0, 0, 0, 0.2, 0.3, 0.2, 20);
+    for (const s of [-1, 1]) {
+      const side = new Vector3(-0.15, 0, s * 0.17).applyAxisAngle(new Vector3(0, 1, 0), face);
+      k.box('render', side.x, 0.1, side.z, 0.18, 0.3, 0.06, face);
+    }
+    const w = hub.clone().addScaledVector(dir, -0.17);
+    k.box('steelwork', w.x, w.y - 0.1, w.z, 0.22, 0.2, 0.26, face);
+  }
+  return late ? new Vector3(-0.3, 0.72, -0.3) : new Vector3(-0.42, 0.59, -0.42);
 }

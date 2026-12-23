@@ -2,15 +2,19 @@ import type { Command } from '../engine/commands';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
 import { alarmOn, alarmWorkers, allClear, assignShelter, letOut } from './alarm';
-import { defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
+import { SIM_HZ, defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
 import { canAfford, canPlace, pay, takes } from '../engine/world';
-import { KINDS, STRIKE, hasRally, unlocked } from '../entities/types';
+import { KINDS, SCAN, STRIKE, hasRally, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
-import { orderAttack, orderAttackMove, setPassive } from './combat';
+import { canDigIn, digIn } from './digin';
+import { rangeFor } from '../engine/stats';
+import { canHit, gap, orderAttack, orderAttackMove, setPassive } from './combat';
 import { canGather, needsRepair, orderBuild, orderDropOff, orderGather, setIdle } from './economy';
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 import { proclaim } from './decrees';
+import { startSurvey } from './recon';
+import { canGuard, orderGuard } from './guard';
 
 /** Push units standing on a new building's footprint out to free tiles. */
 function evictUnits(s: GameState, building: EntityId): void {
@@ -26,6 +30,7 @@ function evictUnits(s: GameState, building: EntityId): void {
         u.y = spot[1] + 0.5;
       }
       delete s.c.mover[id];
+      delete s.c.dug[id];
     }
   }
 }
@@ -33,7 +38,10 @@ function evictUnits(s: GameState, building: EntityId): void {
 function clearOrders(s: GameState, id: EntityId): void {
   delete s.c.mover[id];
   delete s.c.enter[id];
+  delete s.c.dug[id];
   delete s.c.recall[id];
+  delete s.c.survey[id];
+  delete s.c.guard[id];
   const w = s.c.worker[id];
   if (w) setIdle(w);
   const cb = s.c.combat[id];
@@ -42,6 +50,16 @@ function clearOrders(s: GameState, id: EntityId): void {
     cb.amX = -1;
   }
 }
+
+/** Clear orders but leave a dug-in soldier behind its cover. */
+function clearInPlace(s: GameState, id: EntityId): void {
+  const dug = s.c.dug[id];
+  clearOrders(s, id);
+  if (dug >= 0) s.c.dug[id] = dug;
+}
+
+/** Slack (tiles) in which a dug-in soldier told to attack waits for the target rather than leave its cover. */
+const HOLD_SLACK = 0.6;
 
 /** Apply one player command. Ignores orders for entities the player doesn't own. */
 export function applyCommand(s: GameState, cmd: Command): void {
@@ -59,7 +77,9 @@ export function applyCommand(s: GameState, cmd: Command): void {
       if (s.c.kind[cmd.target] === undefined || s.c.owner[cmd.target] === cmd.player) break;
       for (const id of owned) {
         if (!s.c.combat[id] || KINDS[s.c.kind[id]].speed <= 0) continue;
-        clearOrders(s, id);
+        // From behind cover, shoot what is in reach; anything further off means getting up.
+        if (canHit(s, id, cmd.target) && gap(s, id, cmd.target) <= rangeFor(s, id) + HOLD_SLACK) clearInPlace(s, id);
+        else clearOrders(s, id);
         orderAttack(s, id, cmd.target);
       }
       break;
@@ -72,6 +92,20 @@ export function applyCommand(s: GameState, cmd: Command): void {
       for (const other of s.players) if (other.id !== cmd.player) say(s, -1, other.id, 'WARNING: enemy strike launched! Impact in 3 seconds.');
       break;
     }
+    case 'scan': {
+      const st = owned.find((id) => s.c.kind[id] === 'satstation' && (s.c.production[id]?.ready ?? 0) > 0);
+      if (st === undefined || !inBounds(s.map, Math.floor(cmd.x), Math.floor(cmd.y))) break;
+      s.c.production[st].ready--;
+      s.scans.push({ player: cmd.player, x: cmd.x, y: cmd.y, until: s.tick + SCAN.seconds * SIM_HZ });
+      break;
+    }
+    case 'survey':
+      for (const id of owned) {
+        if (s.c.kind[id] !== 'drone') continue;
+        clearOrders(s, id);
+        startSurvey(s, id);
+      }
+      break;
     case 'attackMove': {
       const army = owned.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
       for (const id of army) clearOrders(s, id);
@@ -79,9 +113,25 @@ export function applyCommand(s: GameState, cmd: Command): void {
       for (const id of army) orderAttackMove(s, id, cmd.x, cmd.y);
       break;
     }
-    case 'stop':
-      for (const id of owned) clearOrders(s, id);
+    case 'guard': {
+      const ward = cmd.target;
+      if (ward && (s.c.kind[ward] === undefined || s.c.owner[ward] !== cmd.player)) break;
+      if (!ward && !inBounds(s.map, Math.floor(cmd.x), Math.floor(cmd.y))) break;
+      const guards = owned.filter((id) => id !== ward && canGuard(s, id));
+      for (const id of guards) clearOrders(s, id);
+      orderGuard(s, guards, ward, cmd.x, cmd.y);
       break;
+    }
+    case 'stop':
+      for (const id of owned) clearInPlace(s, id);
+      break;
+    case 'dig': {
+      // Those already behind cover stay as they are.
+      const change = owned.filter((id) => (cmd.on ? !(s.c.dug[id] >= 0) && canDigIn(s, id) : s.c.dug[id] !== undefined));
+      for (const id of change) clearOrders(s, id);
+      if (cmd.on) digIn(s, change);
+      break;
+    }
     case 'gather': {
       const tx = Math.floor(cmd.x);
       const ty = Math.floor(cmd.y);

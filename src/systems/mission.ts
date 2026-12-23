@@ -738,7 +738,8 @@ const SCRIPTS: Record<string, Script> = {
         const at = along(h, e, 0.18, side);
         place(s, 'tower', P, at.x, at.y, 0, 6);
       }
-      squad(s, P, h.x + 6, h.y + 6, [['melee', 8], ['ranged', 6], ['tank', 4], ['aircraft', 2]]);
+      place(s, 'flak', P, h.x, h.y, 3, 10);
+      squad(s, P, h.x + 6, h.y + 6, [['melee', 8], ['ranged', 6], ['tank', 4], ['aircraft', 2], ['fighter', 1]]);
       for (const k of ['barracks', 'factory', 'airfield', 'tower', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
       m.vars['timer:dawn'] = 12 * MIN;
       m.vars.nextWave = 90 * 20;
@@ -758,6 +759,7 @@ const SCRIPTS: Record<string, Script> = {
         const kinds: Array<[EntityKind, number]> = [['melee', n(m, 3 + w)], ['ranged', n(m, 2 + w / 2)]];
         if (w >= 2) kinds.push(['tank', n(m, w / 2)]);
         if (w >= 4) kinds.push(['aircraft', n(m, w / 3)]);
+        if (w >= 6) kinds.push(['bomber', 1]);
         attackMove(s, E, squad(s, E, e.x - 5, e.y - 5, kinds), home(s, P));
         if (w === 1) line(s, 'scout', 'Contact north! First wave of the Push!');
         if (w === 4) line(s, 'odo', 'This is the Great Push, Marshal. Pushing is the whole idea.');

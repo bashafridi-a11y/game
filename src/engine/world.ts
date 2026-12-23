@@ -96,9 +96,9 @@ export function reachableResource(s: GameState, x: number, y: number): boolean {
 /**
  * Nearest resource tile of a given kind within `radius` of (x, y), or null.
  * With `player` (a movement key: a player id, or SEA for ships), only tiles
- * that unit at (x, y) can get to.
+ * that unit at (x, y) can get to. `ok` can rule out further tiles.
  */
-export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: number, radius: number, player = -1): [number, number] | null {
+export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: number, radius: number, player = -1, ok?: (x: number, y: number) => boolean): [number, number] | null {
   let best: [number, number] | null = null;
   let bestD = Infinity;
   const r = Math.ceil(radius);
@@ -110,7 +110,7 @@ export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: 
       const i = idx(s.map, tx, ty);
       if (s.map.resource[i] !== kind || s.map.amount[i] === 0) continue;
       const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
-      if (d < bestD && d <= radius && reachableResource(s, tx, ty) && (player === -1 || canReach(s, player, x, y, tx, ty, tx + 1, ty + 1))) {
+      if (d < bestD && d <= radius && (!ok || ok(tx, ty)) && reachableResource(s, tx, ty) && (player === -1 || canReach(s, player, x, y, tx, ty, tx + 1, ty + 1))) {
         bestD = d;
         best = [tx, ty];
       }

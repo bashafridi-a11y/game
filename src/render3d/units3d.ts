@@ -499,7 +499,7 @@ export function makeRig(look: Look3): Rig {
   if (kind === 'cavalry' || (kind === 'unique' && faction === 'sun')) return horse(look);
   if (kind === 'tank') return tank(look);
   if (kind === 'siege') return siege(look);
-  if (kind === 'aircraft') return aircraft(look);
+  if (kind === 'aircraft' || kind === 'drone') return aircraft(look);
   return humanoid(look);
 }
 

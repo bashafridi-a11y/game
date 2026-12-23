@@ -1,6 +1,6 @@
 import { RESOURCE_AMOUNT, ResourceKind, idx, inBounds } from '../engine/map';
 import { CARRY_CAP, FISH_CARRY, YARD_BONUS, GATHER_RATE, RESOURCE_NAME } from '../engine/resources';
-import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type WorkerJob } from '../engine/state';
+import { SIM_DT, alive, removeEntity, type EntityId, type GameState, type ResourceName, type WorkerJob } from '../engine/state';
 import { distToEntity, distToRect, nearestDropSite, nearestResource, canReach, moveKey, SEA } from '../engine/world';
 import { KINDS } from '../entities/types';
 import { maxHpFor } from '../engine/stats';
@@ -13,6 +13,12 @@ import { orderPath, passFor } from './movement';
 const REACH = 0.85;
 const GIVE_UP_TICKS = 20 * 8;
 const RESEEK_RADIUS = 8;
+/** With nothing of the same kind close by, a gatherer looks this far for any other work. */
+const NEW_WORK_RADIUS = 20;
+/** It keeps this far (tiles) from enemy buildings its player knows of. */
+const ENEMY_BERTH = 10;
+/** When choosing what to switch to, each gatherer already on a resource counts as this much of it in store. */
+const GATHERER_WORTH = 50;
 
 /** How much a gatherer carries per trip of what it is gathering now. */
 export function carryCap(s: GameState, id: EntityId): number {
@@ -102,6 +108,55 @@ export function orderBuild(s: GameState, id: EntityId, site: EntityId): void {
   w.buildId = site;
   w.stuck = 0;
   delete s.c.mover[id];
+}
+
+/**
+ * A gatherer whose source ran out (or can't be reached) finds other work by
+ * itself: more of the same resource if there is any within a walk, else the
+ * resource its player is shortest of. Only tiles the player has explored count.
+ * Computer players leave their workers idle instead: their planner reassigns them.
+ */
+function findNewWork(s: GameState, id: EntityId): void {
+  const w = s.c.worker[id];
+  const owner = s.c.owner[id];
+  const pl = s.players[owner];
+  const fog = s.fog[owner];
+  if (pl.ai) return setIdle(w);
+  const seen = (x: number, y: number) => !fog || fog[idx(s.map, x, y)] > 0;
+  const foes = s.entities.filter((e) => {
+    if (s.c.owner[e] === owner || !KINDS[s.c.kind[e]].isBuilding) return false;
+    const q = s.c.position[e];
+    return seen(Math.floor(q.x), Math.floor(q.y));
+  });
+  const ok = (x: number, y: number) =>
+    seen(x, y) && (x !== w.resX || y !== w.resY) && !foes.some((e) => distToEntity(s, x + 0.5, y + 0.5, e) < ENEMY_BERTH);
+
+  const store: Record<ResourceName, number> = { ...pl.resources };
+  for (const e of s.entities) {
+    const job = s.c.worker[e];
+    const name = job?.task === 'gather' && e !== id && s.c.owner[e] === owner ? RESOURCE_NAME[job.resKind as ResourceKind] : undefined;
+    if (name) store[name] += GATHERER_WORTH;
+  }
+  const same = RESOURCE_NAME[w.resKind as ResourceKind];
+  const order = (Object.keys(store) as ResourceName[]).sort((a, b) => Number(b === same) - Number(a === same) || store[a] - store[b]);
+
+  const p = s.c.position[id];
+  const kinds = (Object.keys(RESOURCE_NAME).map(Number) as ResourceKind[]).filter((k) => canGather(s, id, k));
+  for (const name of order) {
+    let best: [number, number] | null = null;
+    let bestD = Infinity;
+    for (const kind of kinds) {
+      if (RESOURCE_NAME[kind] !== name) continue;
+      const t = nearestResource(s, kind, p.x, p.y, NEW_WORK_RADIUS, moveKey(s, id), ok);
+      const d = t ? Math.hypot(t[0] + 0.5 - p.x, t[1] + 0.5 - p.y) : Infinity;
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    if (best) return orderGather(s, id, best[0], best[1]);
+  }
+  setIdle(w);
 }
 
 function pathTo(s: GameState, id: EntityId, x0: number, y0: number, size: number, w: WorkerJob): void {
@@ -240,7 +295,7 @@ export function economySystem(s: GameState): void {
         w.resY = next[1];
         w.phase = 'toRes';
       } else if (w.carry > 0) w.phase = 'toDrop';
-      else setIdle(w);
+      else findNewWork(s, id);
       continue;
     }
     const name = RESOURCE_NAME[kind]!;
@@ -273,7 +328,10 @@ export function economySystem(s: GameState): void {
           w.resX = next[0];
           w.resY = next[1];
           w.stuck = 0;
-        } else setIdle(w);
+        } else if (w.carry > 0) {
+          w.phase = 'toDrop'; // bring the load home first
+          w.stuck = 0;
+        } else findNewWork(s, id);
       }
     }
   }

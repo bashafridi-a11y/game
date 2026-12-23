@@ -1,17 +1,21 @@
 import type { CommandQueue } from '../engine/commands';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
-import { garrisonOf, populationOf, type EntityId, type GameState, type Resources } from '../engine/state';
-import { canAfford, distToEntity } from '../engine/world';
+import { garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
+import { canAfford } from '../engine/world';
 import { alarmWorkers, calledIn, shelterRoom } from '../systems/alarm';
 import { canShelter } from '../systems/commands';
+import { spreadGarrison } from './garrison';
+import { canDigIn } from '../systems/digin';
+import { COVER, coverOf, gunsWhenDug } from '../entities/digin';
+import { digIcon } from '../render/digin';
 import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, describeLevel, isStronghold } from '../entities/defences';
 import { garrisonBoost } from '../systems/combat';
 import { ERAS } from '../entities/eras';
-import { KINDS, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
+import { KINDS, SCAN, isUnitItem, kindDef, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, studyOf, type StudyItem } from '../entities/studies';
 import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, STATS, TECH_LEVELS, isResearch, linesAt, parseResearch, type ResearchItem } from '../entities/upgrades';
-import { abilityOf, armourFor, damageFor, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
+import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
 import { studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
@@ -19,6 +23,8 @@ import { blockReason, costOf, frontTime, itemCost, itemTime, researchLevel } fro
 import { portrait } from './portrait';
 import { ICONS } from './icons';
 import { idleWorkers, workerJob } from './workers';
+import { guardLine } from './guard';
+import { canGuard } from '../systems/guard';
 import { modalOpen } from './modal';
 import { isTyping } from './input';
 import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey } from './settings';
@@ -50,9 +56,10 @@ const MILITARY: [EntityKind, number, string][] = [
   ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
   ['stable', 0, 'trains and upgrades cavalry'],
   ['workshop', 1, 'builds and upgrades siege weapons'],
-  ['factory', 3, 'builds and upgrades armoured vehicles'],
-  ['airfield', 4, 'builds and upgrades aircraft'],
+  ['factory', 3, 'builds and upgrades armoured vehicles, and flak vehicles that shoot down aircraft'],
+  ['airfield', 4, 'fighters to rule the sky, bombers to wreck towns, gunships for the front; mends aircraft that circle nearby'],
   ['silo', 5, 'charges and launches area strikes'],
+  ['satstation', 6, 'flies recon drones and scans any spot on the map from orbit'],
 ];
 const MILITARY_SLOT = 11;
 /** The Defences page of the worker's build menu. Walls and gates keep their keys on the main page too. */
@@ -61,6 +68,7 @@ const DEFENCES: [EntityKind, number, string][] = [
   ['repeater', 0, 'a stream of quick shots: cuts down foot soldiers and aircraft; weak against vehicles and siege'],
   ['bombard', 1, 'one heavy blast, longest reach: smashes groups, siege, vehicles and ships; cannot hit aircraft or anything right beside it'],
   ['firetower', 2, 'a wash of fire up close: burns whole groups of foot soldiers and riders; short reach'],
+  ['flak', 4, 'shoots only at aircraft: long reach, bursts that hurt whole formations; research radar here for more reach'],
   ['castle', 3, 'the strongest building: a volley at several enemies at once, shelters 15, houses 10, trains elite troops'],
   ['wall', 8, 'click the start, then the end of a line; blocks enemies'],
   ['gate', 9, 'a door in your wall: lets your own units through'],
@@ -157,14 +165,19 @@ export class Hud {
   private page: 'main' | 'military' | 'defences' = 'main';
   /** Starts attack-move targeting (wired by main). */
   onAttackMove: (() => void) | null = null;
+  /** Starts guard targeting (wired by main). */
+  onGuard: (() => void) | null = null;
   /** Unit panel filter: keep only (or with remove, drop) one kind from the selection. */
   onFilter: ((kind: string, remove: boolean) => void) | null = null;
   /** Selects the next idle worker and jumps to it. */
   onIdle: (() => void) | null = null;
   onHelp: (() => void) | null = null;
+  onTechTree: (() => void) | null = null;
   onMenu: (() => void) | null = null;
   /** Starts strike targeting for the selected silo (wired by main). */
   onStrike: (() => void) | null = null;
+  /** Starts aiming a satellite scan (wired by main). */
+  onScan: (() => void) | null = null;
 
   constructor(
     root: HTMLElement,
@@ -197,11 +210,18 @@ export class Hud {
     help.title = `User manual (${keyLabel(keyOf('help'))})`;
     help.dataset.tag = 'help';
     help.addEventListener('click', () => this.onHelp?.());
+    const tree = el('button', 'top-btn', 'Tech tree');
+    tree.title = `What every building unlocks in every era (${keyLabel(keyOf('techTree'))})`;
+    tree.dataset.tag = 'techTree';
+    tree.addEventListener('click', () => {
+      tree.blur();
+      this.onTechTree?.();
+    });
     const menu = el('button', 'top-btn', 'Menu');
     menu.title = `Pause, controls and options (${keyLabel(keyOf('menu'))})`;
     menu.dataset.tag = 'menu';
     menu.addEventListener('click', () => this.onMenu?.());
-    top.append(resWrap, this.era, title, this.clock, help, menu);
+    top.append(resWrap, this.era, title, this.clock, tree, help, menu);
 
     const bottom = el('div', 'hud-bottom');
     const left = el('div', 'panel panel-actions');
@@ -261,7 +281,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
+      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}${JSON.stringify(p.lineEra)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -303,20 +323,23 @@ export class Hud {
       const label =
         item === 'advance' ? (next ? next.name : 'Final era')
         : item === 'strike' ? 'Charge strike'
+        : item === 'scan' ? 'Line up satellite'
         : displayName(item, unitEra(pl, item), pl.faction);
       let blurb = '';
       if (item === 'unique') blurb = ` · ${factionOf(pl.faction).uniqueBlurb}`;
       else if (item === 'hero') blurb = ` · ${factionOf(pl.faction).heroBlurb} One at a time.`;
       else if (item === 'strike') blurb = ' · Charges one strike; launch it at any spot on the map';
+      else if (item === 'scan') blurb = ` · Readies one scan: see everything within ${scanRadius(s, this.player)} tiles of any spot for ${SCAN.seconds}s`;
+      else if (item === 'drone') blurb = ' · Unarmed, fast, sees far. Patrols on its own; only anti-air weapons can hit it';
       else if (item === 'healer') blurb = ' · Heals nearby wounded units';
       return {
         key,
         tag: item,
         label,
         cost,
-        hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' ? label : `Train ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
+        hint: `${item === 'advance' ? `Advance to the ${label}` : item === 'strike' || item === 'scan' ? label : `${KINDS[item].flying ? 'Build' : 'Train'} ${label}`}: ${costText(cost) || 'free'} · ${Math.round(itemTime(item, pl.faction))}s${blurb}${reason ? ` (${reason})` : ''}`,
         enabled: !reason,
-        icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : portrait(item, unitEra(pl, item), pl.faction, pl.color, 30),
+        icon: item === 'advance' ? (next ? portrait('capital', pl.era + 1, pl.faction, pl.color, 30) : undefined) : item === 'strike' ? portrait('silo', pl.era, pl.faction, pl.color, 30) : item === 'scan' ? portrait('satstation', pl.era, pl.faction, pl.color, 30) : portrait(item, unitEra(pl, item), pl.faction, pl.color, 30),
         run: () => this.cmds.push({ type: 'train', player: this.player, ids: [b], item }),
       };
     };
@@ -362,6 +385,14 @@ export class Hud {
         out.push({
           key: keyOf('strike'), tag: 'strike', label: `Launch strike (${ready})`, hint: 'Pick a target anywhere on the map. Impact after a 3 second warning.', enabled: ready > 0,
           run: () => this.onStrike?.(),
+        });
+      }
+      if (kind === 'satstation') {
+        const ready = own.reduce((n, id) => n + (s.c.production[id]?.ready ?? 0), 0);
+        out.push({
+          key: keyOf('strike'), tag: 'scanNow', label: `Scan (${ready})`, enabled: ready > 0, icon: studyIcon('constellation', 0),
+          hint: ready ? `Click any spot on the map, explored or not, to see everything within ${scanRadius(s, this.player)} tiles for ${SCAN.seconds}s` : 'No scan ready: line up a satellite first',
+          run: () => this.onScan?.(),
         });
       }
       if (lines.length && own.length === 1) {
@@ -439,19 +470,37 @@ export class Hud {
       out.push({
         key: keyOf('shelter'),
         tag: 'shelter',
-        label: 'Shelter',
-        hint: 'Go inside the nearest tower, castle or capital with room (right-click one to pick). Sheltering units mend and add firepower.',
+        label: 'Garrison',
+        hint: 'Go inside the nearest towers, castles or capital with room (or right-click one to pick it). Units inside mend and add firepower.',
         enabled: spots.length > 0,
         run: () => {
-          const p0 = s.c.position[shelterers[0]];
-          const free = spots.filter((b) => garrisonOf(s, b).length < (KINDS[s.c.kind[b]].garrison ?? 0));
-          const b = free.sort((a, c) => distToEntity(s, p0.x, p0.y, a) - distToEntity(s, p0.x, p0.y, c))[0];
-          if (b !== undefined) this.cmds.push({ type: 'garrison', player: this.player, ids: shelterers, target: b });
+          for (const [b, ids] of spreadGarrison(s, this.player, shelterers, spots)) this.cmds.push({ type: 'garrison', player: this.player, ids, target: b });
         },
+      });
+    }
+    const diggers = own.filter((id) => canDigIn(s, id));
+    if (diggers.length) {
+      const up = diggers.every((id) => s.c.dug[id] !== undefined);
+      const cover = coverOf(unitEra(pl, s.c.kind[diggers[0]])).name;
+      const gun = diggers.some((id) => gunsWhenDug(s.c.kind[id], unitEra(pl, s.c.kind[id])));
+      out.push({
+        key: keyOf('dig'), tag: 'dig', label: up ? 'Pack up' : 'Dig in', enabled: true, lit: up, icon: digIcon(),
+        hint: up ? 'Leave the cover (any move order does the same)'
+          : `Take cover behind ${cover} and hold the spot: arrows and bullets do ${Math.round((1 - COVER.shot) * 100)}% less, blows ${Math.round((1 - COVER.hand) * 100)}% less, and they hit harder and reach further${gun ? '; foot soldiers set up a machine gun' : ''}. Siege, bombs and fire still get through`,
+        run: () => this.cmds.push({ type: 'dig', player: this.player, ids: diggers, on: !up }),
       });
     }
     if (own.some((id) => s.c.combat[id] && kindDef(s.c.kind[id], pl.faction).speed > 0 && !s.c.worker[id]))
       out.push({ key: keyOf('attackMove'), tag: 'attackMove', label: 'Attack-move', hint: 'Then click the ground: move there, fighting anything on the way', enabled: true, run: () => this.onAttackMove?.() });
+    const guards = own.filter((id) => canGuard(s, id));
+    if (guards.length) {
+      const on = guards.every((id) => s.c.guard[id]);
+      out.push({
+        key: keyOf('guard'), tag: 'guard', label: on ? 'Guarding ✓' : 'Guard', enabled: true,
+        hint: 'Then click what to protect: the ground, one of your buildings, or one of your units (a cannon, a tank, a ship, a hero). Guards fight off attackers, go back to their posts, and follow a unit that moves.',
+        run: () => this.onGuard?.(),
+      });
+    }
     if (own.filter((id) => KINDS[s.c.kind[id]].speed > 0 && !s.c.worker[id]).length > 1) {
       const on = settings().formation;
       out.push({
@@ -463,6 +512,13 @@ export class Hud {
         },
       });
     }
+    const drones = own.filter((id) => s.c.kind[id] === 'drone');
+    if (drones.length)
+      out.push({
+        key: keyOf('survey'), tag: 'survey', label: drones.every((id) => s.c.survey[id]) ? 'Patrol ✓' : 'Patrol', enabled: true, icon: studyIcon('optics', 0),
+        hint: 'Fly over the map on their own: new ground first, then whatever nobody has seen lately, keeping clear of the anti-air guns you know about. Any other order ends it.',
+        run: () => this.cmds.push({ type: 'survey', player: this.player, ids: drones }),
+      });
     if (own.some((id) => KINDS[s.c.kind[id]].speed > 0))
       out.push({ key: keyOf('stop'), tag: 'stop', label: 'Stop', hint: 'Stop current orders', enabled: true, run: () => this.cmds.push({ type: 'stop', player: this.player, ids: own }) });
     return out;
@@ -621,7 +677,7 @@ export class Hud {
       if (arm > 0) bits.push(`Armour ${Math.round(arm * 100)}%`);
       if (def.speed > 0) bits.push(`Speed ${speedFor(s, id).toFixed(2).replace(/0$/, '')}`);
       if (def.flying) bits.push('Flying');
-      bits.push(`Sight ${def.sight}`);
+      bits.push(`Sight ${sightOf(s, id)}`);
       if (def.popCap) bits.push(`Housing +${def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[s.c.owner[id]], 'homes') : 0)}`);
       if (def.accepts) bits.push(`Takes ${def.accepts.join(' and ')}, +${Math.round((YARD_BONUS - 1) * 100)}% a load`);
       this.status.append(head, sub, bar, el('div', 'status-stats', bits.join('   ·   ')));
@@ -644,25 +700,34 @@ export class Hud {
           this.status.append(el('div', 'status-stats', `Move: ${a.name} (${state}) · ${a.blurb}`));
         } else if (role) this.status.append(el('div', 'status-coords', `Learns ${ABILITIES[role].name} at ${RANKS[ABILITY_RANK].name} rank`));
       }
+      if (s.c.dug[id] !== undefined) {
+        const cover = coverOf(uEra).name;
+        const gun = dugGun(s, id) ? ` · machine gun, ${(20 / cooldownTicks(s, id)).toFixed(1).replace(/\.0$/, '')} shots a second` : '';
+        this.status.append(el('div', 'status-stats', dugIn(s, id) ? `Dug in behind ${cover}: ${Math.round((1 - COVER.shot) * 100)}% less damage from shots${gun}` : 'Digging in...'));
+      }
       const cons = s.c.construction[id];
       if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));
       const job = workerJob(s, id);
       if (job) this.status.append(el('div', 'status-stats', job));
+      const watch = guardLine(s, id);
+      if (watch) this.status.append(el('div', 'status-stats', watch));
       const cap = def.garrison ?? 0;
       if (cap && s.c.construction[id] === undefined) {
         const n = garrisonOf(s, id).length;
-        this.status.append(el('div', 'status-stats', `Sheltering ${n} / ${cap}${n ? ` · firepower ×${garrisonBoost(s, id).toFixed(1)}` : ''}`));
+        this.status.append(el('div', 'status-stats', `${def.isBuilding ? 'Garrison' : 'Aboard'} ${n} / ${cap}${n && def.isBuilding ? ` · firepower ×${garrisonBoost(s, id).toFixed(1)}` : ''}`));
       }
       const pr = s.c.production[id];
+      if (s.c.survey[id]) this.status.append(el('div', 'status-stats', 'On patrol'));
+      if (kind === 'satstation' && pr) this.status.append(el('div', 'status-stats', `Scans ready: ${pr.ready}`));
       if (kind === 'silo' && pr) this.status.append(el('div', 'status-stats', `Strikes ready: ${pr.ready}`));
       if (pr && pr.queue.length) {
         const item = pr.queue[0];
         const total = frontTime(s, id);
-        const label = item === 'advance' ? `Advancing to ${ERAS[owner.era + 1]?.name}` : item === 'strike' ? 'Charging strike' : item === 'fortify' ? `Raising to level ${DEFENCE_LEVELS[levelOf(s, id)].name}` : `${isResearch(item) ? 'Researching' : 'Training'} ${this.itemName(owner, item)}`;
+        const label = item === 'advance' ? `Advancing to ${ERAS[owner.era + 1]?.name}` : item === 'strike' ? 'Charging strike' : item === 'scan' ? 'Lining up satellite' : item === 'fortify' ? `Raising to level ${DEFENCE_LEVELS[levelOf(s, id)].name}` : `${isResearch(item) ? 'Researching' : 'Training'} ${this.itemName(owner, item)}`;
         const pop = populationOf(s, owner.id);
         const housed = isUnitItem(item) && pop.current >= pop.max;
         this.status.append(this.progress(housed ? `${label} (need more houses)` : label, pr.progress / total));
-        if (pr.queue.length > 1) this.status.append(el('div', 'status-coords', `Queued: ${pr.queue.slice(1).map((q) => (q === 'advance' ? 'Advance' : q === 'strike' ? 'Strike' : q === 'fortify' ? 'Upgrade' : this.itemName(owner, q))).join(', ')}`));
+        if (pr.queue.length > 1) this.status.append(el('div', 'status-coords', `Queued: ${pr.queue.slice(1).map((q) => (q === 'advance' ? 'Advance' : q === 'strike' ? 'Strike' : q === 'scan' ? 'Scan' : q === 'fortify' ? 'Upgrade' : this.itemName(owner, q))).join(', ')}`));
       }
       return;
     }

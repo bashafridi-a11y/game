@@ -6,8 +6,10 @@ import { FACTIONS } from '../entities/factions';
 import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
+import { MEND_RANGE } from '../systems/flight';
+import { COVER, COVER_BY_ERA, DIG } from '../entities/digin';
 import { DEFENCE_LEVELS, TOWER_KINDS, levelBonus } from '../entities/defences';
-import { ADVANCE_TIME, COUNTERS, KINDS, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
+import { ADVANCE_TIME, COUNTERS, KINDS, SCAN, STRIKE, eraScale, isUnitItem, kindDef, type EntityKind, type UnitRole } from '../entities/types';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS, REFIT_TIME, STATS, TECH_LEVELS, refitCost, techCost, techEra, techTime } from '../entities/upgrades';
 import { REPAIR } from '../systems/economy';
 import { MAX_QUEUE } from '../systems/production';
@@ -35,8 +37,8 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'aircraft', 'fisher', 'warship', 'siegeship', 'transport'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -117,7 +119,7 @@ function buildingsTable(): Block {
         if (d.popCap) does.push(`houses ${d.popCap}`);
         if (d.dropSite) does.push(d.accepts ? `drop-off for ${d.accepts.join(' and ')}, worth ${pct(YARD_BONUS - 1)} more here` : 'drop-off for every resource');
         if (d.trains) {
-          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : !isUnitItem(t) ? '' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
+          const items = d.trains.map((t) => (t === 'advance' ? 'era advance' : t === 'strike' ? 'strikes' : t === 'scan' ? 'satellite scans' : !isUnitItem(t) ? '' : eraName(t, KINDS[t as EntityKind].minEra ?? 0, KINDS[t as EntityKind].name)));
           if (items.some(Boolean)) does.push(`makes ${items.filter(Boolean).join(', ')}`);
         }
         const lines = linesAt(k);
@@ -139,6 +141,7 @@ function defencesTable(): Block {
     repeater: 'foot soldiers, aircraft; weak against vehicles and siege',
     bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
     firetower: 'crowds of foot soldiers and riders up close',
+    flak: 'aircraft only: long reach, bursts hurt whole formations',
     castle: 'everything: fires at several enemies at once',
   };
   return {
@@ -309,6 +312,7 @@ export function manualPages(): Page[] {
             ['hammer', 'Build or repair your building'],
             ['sack', 'Drop off what your workers carry'],
             ['sword', 'Attack the enemy under the cursor'],
+            ['garrison', 'Garrison the building (or board the ship); a tag says how many fit and what firepower they add'],
           ],
         },
         { h: 'Groups' },
@@ -329,16 +333,20 @@ export function manualPages(): Page[] {
             [`${k('panUp')} ${k('panLeft')} ${k('panDown')} ${k('panRight')} / arrows`, 'Pan the camera (also: push the mouse to a screen edge)'],
             [`${k('zoomIn')} / ${k('zoomOut')}`, 'Zoom in / out'],
             [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => k(`slot${i}` as KeyAction)).join(' '), 'The command buttons, in order'],
-            [k('shelter'), 'Shelter: send units into the nearest tower, castle or capital, or let everyone out'],
+            [k('shelter'), 'Garrison: send units into the nearest towers, castles or capital with room, or let everyone out'],
+            [k('dig'), 'Dig in: selected foot soldiers and bowmen raise cover where they stand; press again to pack up'],
             [k('alarm'), 'Alarm (also a button on the capital): all workers run to the nearest capital, castle or tower with room. Press again for the all clear and they go back to work'],
             [k('upgrades'), 'Upgrades page at a barracks, stables, siege workshop, factory, airfield or dock (press again for the next line); raises a tower or castle a level'],
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
+            [k('guard'), 'Guard: then click the ground, one of your buildings, or one of your units. Any troops can guard; they fight off attackers, return to their posts, and follow a unit that moves'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
-            [k('strike'), 'Launch a strike from a charged silo'],
+            [k('strike'), 'Launch a strike from a charged silo, or aim a satellite scan from a satellite station'],
+            [k('survey'), 'Recon drones: patrol the map on their own'],
             ['Shift + place', 'Keep placing the same building'],
             ['Esc', 'Cancel placement or targeting, or clear the selection; closes windows'],
             [k('help'), 'Open or close this manual'],
+            [k('techTree'), 'Open or close the tech tree: what every building unlocks in every era'],
             [k('menu'), 'Game menu (also Esc with nothing selected): pause, save, load, help, controls'],
             ['F5 / F9', 'Quick save / quick load (the game also autosaves every few minutes)'],
           ],
@@ -364,7 +372,7 @@ export function manualPages(): Page[] {
         {
           list: [
             `A worker carries ${CARRY_CAP} at a time. Short walks to a drop-off are the key to a strong economy.`,
-            'When a patch runs out, workers look for more of the same nearby.',
+            'When a patch runs out, workers look for more of the same nearby. If there is none, they switch by themselves to whatever you are shortest of, within a walk and on ground you have explored.',
             'Farms turn into crop tiles once built: workers harvest them like berries. Some peoples grow more per farm.',
             `Repairing a damaged building costs wood (about ${pct(REPAIR.woodCost)} of its wood cost for a full repair) and is slower than building.`,
             'Switching a worker to a different resource drops what it was carrying.',
@@ -380,7 +388,7 @@ export function manualPages(): Page[] {
         { p: 'Each trade and each arm has its own building, and that building researches better ways to do its job. Military buildings are on the Military page of the worker\'s menu, towers and walls on the Defences page.' },
         buildingsTable(),
         { h: 'Towers and castles' },
-        { p: 'With workers selected, open Defences to see every tower type. Stats grow with your era. Soldiers sheltering inside add firepower.' },
+        { p: 'With workers selected, open Defences to see every tower type. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A badge at its foot counts them.' },
         defencesTable(),
         { p: `Select a tower or castle and press ${k('upgrades')} to raise it a level; select several to raise them together. Each building pays its own way and keeps shooting while the work goes on.` },
         {
@@ -398,7 +406,11 @@ export function manualPages(): Page[] {
       blocks: [
         { p: `Advance from your capital. It takes about ${ADVANCE_TIME} seconds and unlocks new units and buildings; buildings, workers, healers and heroes get tougher on their own (units scale by ×${num(eraScale(1))} per era step).` },
         { p: 'Soldiers do not change by themselves: refit their line at the building that trains them to bring them into the new era. See Upgrades.' },
+        { p: `The tech tree (${k('techTree')}, or the button at the top) shows all of this in pictures: every building, and what it unlocks in each era.` },
         erasTable(),
+        { h: 'Satellites and drones' },
+        { p: `From the Modern Era a ${KINDS.satstation.name} (Military page) watches a wide circle round itself and builds recon drones: unarmed, fast and far-sighted. A new drone starts to patrol on its own, new ground first, and keeps clear of the anti-air guns you have found; right-click to send it somewhere yourself, ${k('survey')} to set it patrolling again. Only anti-air weapons can hit it.` },
+        { p: `The station also lines up satellite scans (${costText(SCAN.cost)}, ${SCAN.time}s each). Press ${k('strike')} and click any spot, explored or not, to see everything within ${SCAN.radius} tiles for ${SCAN.seconds} seconds. The enemy does not notice. Its own studies make drones see further, scans wider and satellites quicker.` },
         { h: 'Strikes' },
         { p: `In the final era a Strike Silo charges a strike (${costText(STRIKE.cost)}, ${STRIKE.time}s). Launch it anywhere (L): after a 3 second warning it hits everything within ${STRIKE.radius} tiles, friend and foe.` },
       ],
@@ -433,8 +445,19 @@ export function manualPages(): Page[] {
         { p: 'Base stats in the first era they appear. Each era step adds 30% HP and damage once the line is refitted.' },
         unitsTable(),
         { h: 'Counters' },
-        { p: 'Mix your army: every class beats another. Missile units deal half damage to buildings; siege engines wreck them. Only units marked anti-air (missile units, heroes, aircraft and capitals) can hit aircraft.' },
+        { p: 'Mix your army: every class beats another. Missile units deal half damage to buildings; siege engines wreck them. Only units marked anti-air (missile units, heroes, gunships, fighters, flak vehicles, towers, flak batteries and capitals) can hit aircraft.' },
         countersTable(),
+        { h: 'War in the air' },
+        {
+          list: [
+            'Fighters and bombers are aeroplanes: they never stop. Send them somewhere and they circle there; order an attack and they make pass after pass. Gunships hover and fight like ground troops.',
+            'Fighters look for enemy aircraft first and hit them hardest. They hardly scratch the ground.',
+            'Bombers drop their load on whatever they fly over: devastating against buildings and packed troops, helpless against anything in the sky. Escort them.',
+            'Flak vehicles march with your army; flak batteries (Defences page) guard your town. Both hit aircraft far harder than any tower does.',
+            `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airfield once left alone for a few seconds.`,
+            'The airfield studies heavier bombs, the flak battery studies radar.',
+          ],
+        },
       ],
     },
     {
@@ -455,6 +478,16 @@ export function manualPages(): Page[] {
             `Below ${MORALE.rout}% it routs: it runs for your capital under a white flag and ignores orders for ${MORALE.routTicks / SIM_HZ} seconds, then rallies.`,
             `Veterans lose ${pct(MORALE.rankResist)} less morale per rank. Near your hero (within ${MORALE.heroRadius} tiles) losses halve and recovery doubles.`,
             'Heroes, tanks and aircraft never rout.',
+          ],
+        },
+        { h: 'Digging in' },
+        { p: `Select foot soldiers or bowmen and press ${k('dig')} (Dig in). Each takes a tile, spends ${DIG.ticks / SIM_HZ} seconds raising cover and then holds that spot until you move it or press the key again.` },
+        {
+          list: [
+            `Behind cover, arrows and bullets do ${pct(1 - COVER.shot)} less damage and blows ${pct(1 - COVER.hand)} less. Siege engines, bombs and fire get through nearly all of it: use them against dug-in troops.`,
+            `Bowmen and gunners shoot ${DIG.missile.range} tile further and hit ${pct(DIG.missile.damage - 1)} harder. Foot soldiers strike out over the cover, and from the ${ERAS[DIG.gunEra].name} they set up a machine gun that reaches ${DIG.gun.range} tiles.`,
+            'Dug-in soldiers keep their nerve better, but they chase nobody: guard their sides or have them face a gate, a ford or a Waystone.',
+            `The cover changes with the ages: ${[...new Set(COVER_BY_ERA.map((c) => c.name))].join(', ')}.`,
           ],
         },
       ],
@@ -488,7 +521,7 @@ export function manualPages(): Page[] {
             'Pull badly hurt veterans back to a healer. A Storied unit is worth several recruits.',
             'Use attack-move (F) for armies so they fight on the way instead of walking past enemies.',
             'Spearmen-type infantry stop cavalry; cavalry runs down archers; archers shred infantry.',
-            'Bring siege engines to break buildings; protect them, they are weak up close.',
+            'Bring siege engines to break buildings; they are weak up close, so have infantry guard them (select the infantry, press Guard, click the engine).',
             'Repair damaged buildings with workers (right-click with the hammer cursor).',
             'Strikes hit your own units too. Pull back before launching near the front.',
           ],
@@ -511,3 +544,5 @@ export function pageText(p: Page): string {
   }
   return parts.join('\n');
 }
+
+export { ROLE_NAME };

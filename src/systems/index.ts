@@ -3,6 +3,7 @@ import type { GameState } from '../engine/state';
 import { aiSystem } from './ai';
 import { combatSystem, strikeSystem } from './combat';
 import { commandSystem } from './commands';
+import { digInSystem } from './digin';
 import { economySystem } from './economy';
 import { fogSystem } from './fog';
 import { frontierSystem } from './frontier';
@@ -13,6 +14,7 @@ import { movementSystem } from './movement';
 import { productionSystem } from './production';
 import { victorySystem } from './victory';
 import { missionSystem } from './mission';
+import { reconSystem } from './recon';
 
 /**
  * Systems advance one aspect of the state by exactly one fixed tick, in a
@@ -33,8 +35,10 @@ export const SYSTEMS: System[] = [
   (s) => moraleSystem(s),
   (s) => alarmSystem(s),
   (s) => garrisonSystem(s),
+  (s) => digInSystem(s),
   (s) => movementSystem(s),
   (s) => frontierSystem(s),
+  (s) => reconSystem(s),
   (s) => fogSystem(s),
   (s) => missionSystem(s),
   (s) => victorySystem(s),

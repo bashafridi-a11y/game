@@ -15,7 +15,8 @@ import { eraStyle } from '../entities/eras';
 import { isStronghold } from '../entities/defences';
 import type { EntityKind } from '../entities/types';
 import type { Team } from './catalog';
-import { CONCRETE, DARK, Kit, METAL, STONE, STONE_DARK, WOOD, WOOD_DARK } from './fortKit';
+import { FORT_CONCRETE, DARK, Kit, METAL, STONE, STONE_DARK, WOOD, WOOD_DARK } from './fortKit';
+import { towerGun, type TowerGun } from './arms3d';
 import { castle, dressTower, specialTower } from './castle3d';
 import { HSTEP } from './height';
 
@@ -101,15 +102,15 @@ function wall(k: Kit, era: number, mask: number, seed: number): void {
   }
   // Modern: poured concrete with a coil of wire on top; nuclear-era walls glow.
   for (const [ex, ez] of ends) {
-    curtain(k, 0, 0, ex, ez, 0.85, 0.32, CONCRETE, false);
+    curtain(k, 0, 0, ex, ez, 0.85, 0.32, FORT_CONCRETE, false);
     const len = Math.hypot(ex, ez);
     const yaw = -Math.atan2(ez, ex);
     k.box(DARK, ex / 2, 0.88, ez / 2, len, 0.08, 0.12, yaw);
     if (era >= 7) k.box('glow', ex / 2, 0.55, ez / 2, len, 0.05, 0.34, yaw);
   }
-  k.box(CONCRETE, 0, 0, 0, 0.4, 0.98, 0.4);
+  k.box(FORT_CONCRETE, 0, 0, 0, 0.4, 0.98, 0.4);
   if (era >= 7) k.box('glow', 0, 0.98, 0, 0.22, 0.06, 0.22);
-  if (!ends.length) curtain(k, -0.45, 0, 0.45, 0, 0.85, 0.32, CONCRETE, false);
+  if (!ends.length) curtain(k, -0.45, 0, 0.45, 0, 0.85, 0.32, FORT_CONCRETE, false);
 }
 
 /** Gate: two posts or towers flanking a passage, doors or a barrier across it. */
@@ -154,11 +155,11 @@ function gate(k: Kit, era: number, mask: number): void {
   // Checkpoint: concrete pillars, a striped boom and a booth.
   for (const s of [-1, 1]) {
     const [x, z] = R(s * 0.4, 0);
-    k.box(CONCRETE, x, 0, z, 0.22, 1.0, 0.36);
+    k.box(FORT_CONCRETE, x, 0, z, 0.22, 1.0, 0.36);
   }
   for (let i = 0; i < 5; i++) {
     const [x, z] = R(-0.3 + i * 0.15, 0.2);
-    k.box(i % 2 ? 'team' : CONCRETE, x, 0.62, z, 0.15, 0.06, 0.06, yaw);
+    k.box(i % 2 ? 'team' : FORT_CONCRETE, x, 0.62, z, 0.15, 0.06, 0.06, yaw);
   }
   const [hx, hz] = R(0.4, -0.3);
   k.box(METAL, hx, 0, hz, 0.24, 0.62, 0.24);
@@ -216,9 +217,9 @@ function tower(k: Kit, era: number): number {
   }
   if (era <= 6) {
     // Concrete pillbox with a firing slit, sandbags and (modern) a gun turret.
-    k.add(new CylinderGeometry(0.72, 0.8, 0.7, 8), CONCRETE, new Vector3(0, 0.35, 0));
+    k.add(new CylinderGeometry(0.72, 0.8, 0.7, 8), FORT_CONCRETE, new Vector3(0, 0.35, 0));
     k.add(new CylinderGeometry(0.74, 0.74, 0.08, 8), DARK, new Vector3(0, 0.5, 0));
-    k.add(new CylinderGeometry(0.8, 0.76, 0.14, 8), CONCRETE, new Vector3(0, 0.77, 0));
+    k.add(new CylinderGeometry(0.8, 0.76, 0.14, 8), FORT_CONCRETE, new Vector3(0, 0.77, 0));
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
       k.add(new CylinderGeometry(0.09, 0.09, 0.22, 6), '#a59a7a', new Vector3(Math.cos(a) * 0.9, 0.08, Math.sin(a) * 0.9), new Euler(Math.PI / 2, -a, 0));
@@ -229,7 +230,7 @@ function tower(k: Kit, era: number): number {
     return 1.4;
   }
   // Defense pylon: a tapered spire with a glowing core.
-  k.add(new CylinderGeometry(0.7, 0.82, 0.3, 6), CONCRETE, new Vector3(0, 0.15, 0));
+  k.add(new CylinderGeometry(0.7, 0.82, 0.3, 6), FORT_CONCRETE, new Vector3(0, 0.15, 0));
   k.add(new CylinderGeometry(0.16, 0.4, 2.1, 6), METAL, new Vector3(0, 1.35, 0));
   k.add(new CylinderGeometry(0.2, 0.2, 0.5, 8), 'glow', new Vector3(0, 2.4, 0));
   k.add(new ConeGeometry(0.22, 0.45, 6), METAL, new Vector3(0, 2.88, 0));
@@ -303,18 +304,19 @@ function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed
   let muzzle = 1;
   let mount = 0;
   let flame: number | undefined;
+  let gun: TowerGun | undefined;
   if (kind === 'wall') wall(k, era, mask, seed);
   else if (kind === 'gate') {
     gate(k, era, mask);
     height = 1.5;
-  } else if (kind === 'castle') ({ height, muzzle, mount = 0 } = castle(k, w, era, level));
+  } else if (kind === 'castle') ({ height, muzzle, mount = 0, gun } = castle(k, w, era, level));
   else {
     const top = dressTower(k, eraStyle(era), level);
     if (kind === 'tower') {
       height = tower(k, era);
       muzzle = height * 0.72;
       if (level >= 3 && era <= 4) k.ball('gold', 0, height + 0.02, 0, 0.07);
-    } else ({ height, muzzle, mount = 0, flame } = specialTower(k, w, kind, era, level));
+    } else ({ height, muzzle, mount = 0, flame, gun } = specialTower(k, w, kind, era, level));
     height += top;
     muzzle += top;
     mount += top;
@@ -325,8 +327,9 @@ function buildFort(kind: EntityKind, era: number, team: Team, mask: number, seed
   const rise = new Group();
   rise.add(k.build(era, team, teamColor));
   let turret: Group | undefined;
-  if (!w.empty) {
+  if (!w.empty || gun) {
     turret = w.build(era, team, teamColor);
+    if (gun) turret.add(towerGun(gun, era, level, teamColor));
     turret.position.y = mount;
     rise.add(turret);
   }

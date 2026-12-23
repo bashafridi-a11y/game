@@ -1,4 +1,4 @@
-import type { EntityKind } from '../entities/types';
+import { flightAlt, type EntityKind } from '../entities/types';
 import { eraStyle } from '../entities/eras';
 import type { Dress, FolkSpec } from './folk';
 import type { Weapon } from './props';
@@ -66,6 +66,7 @@ export function buildingSpec(kind: EntityKind, era: number, team: Team, variant:
     case 'factory': return { model: 'space/basemodule_garage', fill: 0.95, flag: true, props: [['space/containers_A', -0.42, 0.42, 0.45]] };
     case 'airfield': return { model: 'space/landingpad_large', fill: 0.95, flag: true };
     case 'silo': return { model: 'space/drill_structure', fill: 0.9, flag: true };
+    case 'satstation': return { model: 'space/basemodule_B', fill: 0.9, flag: true };
     case 'dock': return { model: era >= 7 ? 'space/cargodepot_B' : 'space/cargodepot_A', fill: 0.7, flag: true, props: [['space/containers_A', -0.4, 0.4, 0.4]] };
     default: return { model: 'space/structure_low', fill: 0.9 };
   }
@@ -171,24 +172,31 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
         const r = (['rider-warrior', 'rider-warrior', 'rider-crusader', 'rider-knight', 'rider-dragoon', 'rider-cavalry'] as const)[era];
         return { ride: `real/${r}`, rideLen: 0.86, rideYaw: FACE_Z, team: true, ...(era < 2 ? { tack: 'blanket' as Tack } : {}) };
       }
-      return { ride: 'real/gaz', rideLen: 1.15, rideYaw: FACE_Z, hover: era >= 7 ? 0.1 : 0 };
+      return era >= 7 ? { ...engine('proc/skimmer', 1.15), hover: 0.1 } : engine('proc/scoutcar', 1.25);
     case 'siege':
       return pick<UnitSpec>([
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
-        { ride: 'vehicles/siege-catapult', rideLen: 1.2, real: true },
-        { ride: 'vehicles/siege-trebuchet', rideLen: 1.3, real: true },
-        { ride: 'ph/cannon_01', rideLen: 1.1, rideYaw: FACE_Z },
-        { ride: 'ph/cannon_01', rideLen: 1.3, rideYaw: FACE_Z },
-        { ride: 'real/uaz', rideLen: 1.3, rideYaw: FACE_Z, rack: true },
+        engine('proc/catapult', 1.2),
+        engine('proc/catapult', 1.2),
+        engine('proc/catapult', 1.2),
+        engine('proc/trebuchet', 1.35),
+        engine('proc/fieldcannon', 1.35),
+        engine('proc/howitzer', 1.9),
+        engine('proc/rockettruck', 1.65),
+        engine('proc/railcrawler', 1.65),
       ], era);
     case 'tank':
-      return era >= 6 ? { ride: 'real/abrams', rideLen: 1.7, rideYaw: FACE_Z }
-        : { ride: 'real/t12', rideLen: 1.5, rideYaw: FACE_Z };
+      return engine(era <= 5 ? 'proc/mediumtank' : era === 6 ? 'proc/battletank' : 'proc/coiltank', era <= 5 ? 1.7 : 1.9);
+    // Every aircraft (air3d.ts), flak carrier, gun and siege engine (arms3d.ts) is a procedural model.
     case 'aircraft':
-      return era >= 7
-        ? { ride: 'real/stealth', rideLen: 2.1, rideYaw: FACE_Z, hover: 0.9, team: true }
-        : { ride: 'real/bomber', rideLen: 1.9, rideYaw: FACE_Z, hover: 0.8, team: true };
+      return flyer(kind, era >= 7 ? 'proc/tiltfan' : 'proc/helicopter', era >= 7 ? 1.55 : 1.85);
+    case 'fighter':
+      return era <= 5 ? flyer(kind, 'proc/biplane', 1.5) : era === 6 ? flyer(kind, 'proc/interceptor', 1.8) : flyer(kind, 'proc/arrowhead', 1.75);
+    case 'bomber':
+      return era <= 5 ? flyer(kind, 'proc/airship', 2.5) : era === 6 ? flyer(kind, 'proc/heavybomber', 2.4) : flyer(kind, 'proc/nightwing', 2.4);
+    case 'flaktrack':
+      return engine(era <= 5 ? 'proc/flaktruck' : era === 6 ? 'proc/rocketcarrier' : 'proc/pulsecrawler', 1.6);
+    case 'drone':
+      return flyer(kind, era >= 7 ? 'proc/drone-disc' : 'proc/drone', 0.92);
     // Ships: civ-clone's realistic sailing ship, frigate, ironclad and transport (CC0), and
     // procedural hulls (navy3d.ts) for the raft, skiff, trawler, galley, destroyer and cruiser.
     case 'fisher':
@@ -196,7 +204,7 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
     case 'warship':
       return era <= 2 ? ship('proc/galley', 1.5) : era === 3 ? ship('real/ship-sail', 1.5) : era === 4 ? ship('real/ship-frigate', 1.8) : era === 5 ? ship('real/ship-ironclad', 1.9) : ship('proc/destroyer', 2.1);
     case 'siegeship':
-      return era <= 3 ? { ...ship('proc/galley', 1.6), deck: { model: era <= 2 ? 'vehicles/siege-catapult' : 'vehicles/siege-trebuchet', len: 0.45, y: 0.14 } }
+      return era <= 3 ? { ...ship('proc/galley', 1.6), deck: { model: era <= 2 ? 'proc/catapult' : 'proc/trebuchet', len: 0.45, y: 0.14 } }
         : era === 4 ? ship('real/ship-frigate', 1.9) : era === 5 ? ship('real/ship-ironclad', 2.0) : ship('proc/cruiser', 2.3);
     case 'transport':
       return era <= 4 ? ship('real/ship-sail', 1.6) : ship('real/ship-transport', 2.2);
@@ -215,6 +223,15 @@ export function unitSpec(kind: EntityKind, era: number, faction: string, variant
   }
 }
 
+function flyer(kind: EntityKind, model: string, len: number): UnitSpec {
+  return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, hover: flightAlt(kind) };
+}
+
+/** A gun, siege engine or flak carrier from arms3d.ts. */
+function engine(model: string, len: number): UnitSpec {
+  return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true };
+}
+
 function ship(model: string, len: number): UnitSpec {
   return { ride: model, rideLen: len, rideYaw: FACE_Z, team: true, float: true };
 }
@@ -222,7 +239,7 @@ function ship(model: string, len: number): UnitSpec {
 /** Every model the game may show, for preloading. */
 export function allModels(): string[] {
   const out = new Set<string>(['hex/scaffolding', 'hex/destroyed', 'hex/flag_blue', 'hex/flag_red']);
-  const kinds: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo', 'dock'];
+  const kinds: EntityKind[] = ['capital', 'house', 'storehouse', 'barracks', 'farm', 'factory', 'airfield', 'silo', 'dock', 'satstation'];
   for (let era = 0; era < 8; era++) {
     for (const team of ['blue', 'red'] as Team[]) {
       for (const k of kinds) {
@@ -233,13 +250,12 @@ export function allModels(): string[] {
         }
       }
     }
-    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport'];
+    const units: EntityKind[] = ['worker', 'melee', 'ranged', 'healer', 'cavalry', 'siege', 'tank', 'aircraft', 'fighter', 'bomber', 'flaktrack', 'unique', 'hero', 'fisher', 'warship', 'siegeship', 'transport', 'drone'];
     for (const f of ['ashen', 'tide', 'sun', 'iron']) {
       for (const k of units) {
         for (const v of [0, 2]) {
           const u = unitSpec(k, era, f, v);
-          if (!u.ride.startsWith('proc/')) out.add(u.ride);
-          if (u.deck) out.add(u.deck.model);
+          for (const m of [u.ride, u.deck?.model]) if (m && !m.startsWith('proc/')) out.add(m);
         }
       }
     }

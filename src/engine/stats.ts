@@ -2,8 +2,9 @@ import { Terrain, idx, inBounds } from './map';
 import { KINDS, damageOf, kindDef, maxHpOf, type EntityKind } from '../entities/types';
 import { ABILITY_BY_ROLE, ABILITY_RANK, MORALE, RANKS, STATS, lineOf, type AbilityId, type LineId, type TechStat } from '../entities/upgrades';
 import { decreeMul } from '../entities/decrees';
-import { studyMul } from '../entities/studies';
+import { studyAdd, studyMul } from '../entities/studies';
 import { DEFENCE_LEVELS } from '../entities/defences';
+import { DIG, gunsWhenDug } from '../entities/digin';
 import type { EntityId, GameState, Player } from './state';
 
 /**
@@ -42,6 +43,24 @@ function owner(s: GameState, id: EntityId): Player {
   return s.players[s.c.owner[id]];
 }
 
+/** Is the soldier behind finished cover? */
+export function dugIn(s: GameState, id: EntityId): boolean {
+  const at = s.c.dug[id];
+  return at !== undefined && at >= 0 && s.tick - at >= DIG.ticks;
+}
+
+/** Is it a foot soldier manning a dug-in machine gun? */
+export function dugGun(s: GameState, id: EntityId): boolean {
+  return dugIn(s, id) && gunsWhenDug(s.c.kind[id], unitEra(owner(s, id), s.c.kind[id]));
+}
+
+/** What digging in changes for this soldier's weapon, if it is dug in. */
+function dugBonus(s: GameState, id: EntityId): { range: number; damage: number } | null {
+  if (!dugIn(s, id)) return null;
+  if (dugGun(s, id)) return DIG.gun;
+  return (kindDef(s.c.kind[id], owner(s, id).faction).attack?.range ?? 0) >= 2 ? DIG.missile : DIG.hand;
+}
+
 export function maxHpFor(s: GameState, id: EntityId): number {
   const kind = s.c.kind[id];
   const pl = owner(s, id);
@@ -57,14 +76,17 @@ export function damageFor(s: GameState, id: EntityId): number {
   const pl = owner(s, id);
   if (KINDS[kind].isBuilding) return damageOf(kind, pl.era, pl.faction) * DEFENCE_LEVELS[levelOf(s, id) - 1].damage * decreeMul(pl.decrees, 'attack', 'building') * studyMul(pl, 'ballistics');
   const shaken = (s.c.vet[id]?.morale ?? 100) < MORALE.waver ? MORALE.waverDamage : 1;
-  return damageOf(kind, unitEra(pl, kind), pl.faction) * decreeMul(pl.decrees, 'attack', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken;
+  return damageOf(kind, unitEra(pl, kind), pl.faction) * (kind === 'bomber' ? studyMul(pl, 'payload') : 1) * decreeMul(pl.decrees, 'attack', kindDef(kind, pl.faction).role) * (1 + techBonus(pl, kind, 'attack')) * (1 + RANKS[rankOf(s, id)].damage) * shaken * (dugBonus(s, id)?.damage ?? 1);
 }
 
-/** Attack reach in tiles (ranged lines can research more; melee never changes). */
+/** Attack reach in tiles (ranged lines can research more; digging in adds some, or a machine gun's reach). */
 export function rangeFor(s: GameState, id: EntityId): number {
   const pl = owner(s, id);
-  const base = kindDef(s.c.kind[id], pl.faction).attack?.range ?? 0;
-  return base >= 2 ? base + techBonus(pl, s.c.kind[id], 'range') + DEFENCE_LEVELS[levelOf(s, id) - 1].range : base;
+  const kind = s.c.kind[id];
+  const base = (kindDef(kind, pl.faction).attack?.range ?? 0) + (kind === 'flak' || kind === 'flaktrack' ? studyAdd(pl, 'radar') : 0);
+  if (dugGun(s, id)) return DIG.gun.range;
+  const dug = dugBonus(s, id)?.range ?? 0;
+  return base >= 2 ? base + dug + techBonus(pl, s.c.kind[id], 'range') + DEFENCE_LEVELS[levelOf(s, id) - 1].range : base + dug;
 }
 
 /** Is the unit fleeing after its morale broke? */
@@ -112,7 +134,7 @@ export function speedFor(s: GameState, id: EntityId): number {
 export function cooldownTicks(s: GameState, id: EntityId): number {
   const base = (kindDef(s.c.kind[id], owner(s, id).faction).attack?.cooldown ?? 1) * 20;
   if (KINDS[s.c.kind[id]].isBuilding) return Math.round(base);
-  return Math.max(1, Math.round((base / (1 + RANKS[rankOf(s, id)].rate)) * (moveActive(s, id, 'rapidFire') ? 0.5 : 1)));
+  return Math.max(1, Math.round((base / (1 + RANKS[rankOf(s, id)].rate)) * (moveActive(s, id, 'rapidFire') ? 0.5 : 1) / (dugGun(s, id) ? DIG.gun.rate : 1)));
 }
 
 /**

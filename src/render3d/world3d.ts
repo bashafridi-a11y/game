@@ -51,13 +51,18 @@ import { hash2 } from '../engine/rng';
 import type { Command } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
 import { ERAS, eraStyle } from '../entities/eras';
-import { KINDS, STRIKE, type EntityKind } from '../entities/types';
-import { maxHpFor, levelOf, unitEra, unitLook } from '../engine/stats';
+import { KINDS, STRIKE, flightAlt, type EntityKind } from '../entities/types';
+import { dugGun, levelOf, maxHpFor, unitEra, unitLook } from '../engine/stats';
+import { DIG, gunsWhenDug } from '../entities/digin';
+import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
+import { drawCrewBadges, type CrewBadge } from '../render/crew';
+import { drawGuardMarks, type GuardMark } from '../render/guard';
 import { drawRallyFlags, type RallyFlag } from '../render/rally';
+import { drawScans, type ScanMark } from '../render/scans';
 import type { Camera } from '../render/camera';
 import { shotStyle, shotTicks } from '../render/shots';
 import { Effects3D } from './effects3d';
@@ -69,24 +74,33 @@ import { buildingGeometry } from './buildings3d';
 import { HEIGHT_PX, aimCamera, makeCamera, project } from './camera3d';
 import { allModels, teamOf } from './catalog';
 import { makePier, registerNavy } from './navy3d';
+import { registerAir } from './air3d';
+import { registerArms } from './arms3d';
+import { inkWidth } from './craftKit';
+import { registerVehicles } from './vehicles3d';
+import { registerRecon } from './recon3d';
 import { isSailable, type TileMap } from '../engine/map';
 import { MAT } from './kit';
 import { makeModelBuilding, makeModelUnit, makeRubble, type ModelBuilding, type ModelUnit } from './models3d';
 import { Nature } from './nature';
+import { PictureBooth } from './pictures';
 import { STEPS, makeQuality, pace } from './quality';
 import { Scatter, inView, type ViewBox } from './scatter';
 import { Wildlife } from './wildlife';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
 import { groundY } from './height';
 import { isFort, makeBridges, makeFort, wallMask } from './fort3d';
+import { type Action, makeAction } from './action';
 import { follow, lookAhead, makeMotion, turnTo, type Motion } from './motion';
-import { AIR_ALT, makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
+import { makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
 type Interp = { prev: Map<EntityId, { x: number; y: number }>; alpha: number };
 type OverlayState = {
   box: { x0: number; y0: number; x1: number; y1: number } | null;
   marker: { x: number; y: number; age: number } | null;
   rally?: RallyFlag[];
+  scans?: ScanMark[];
+  guards?: GuardMark[];
   attacks?: { lines: AttackLines[]; age: number };
   ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; line?: Array<[number, number, boolean]> } | null;
 };
@@ -98,6 +112,9 @@ interface Ent {
   rig?: Rig;
   mu?: ModelUnit;
   mb?: ModelBuilding;
+  /** A tower's moving gun parts, and the tick of the last shot seen. */
+  act?: Action | null;
+  shot?: number;
   building: boolean;
   size: number;
   height: number;
@@ -106,7 +123,9 @@ interface Ent {
   ring: Mesh;
   /** Land units: their shape where trees or buildings hide them. */
   xray?: Xray;
-  /** What it is (kept up to date for buildings only). */
+  /** The cover a dug-in soldier stands behind (kept once built). */
+  cover?: Cover;
+  /** What it is. */
   kind: EntityKind;
   /** Art style of its era (buildings only): what it leaves behind when it falls. */
   style: number;
@@ -116,6 +135,8 @@ interface Ent {
   z: number;
   /** Out of the player's sight: kept, not drawn. */
   hidden: boolean;
+  /** Flyers: eased ground height under them, roll and pitch. */
+  air?: { y: number; bank: number; pitch: number };
 }
 
 /** An order just given: the units react at once, before the next sim tick carries it out. */
@@ -127,7 +148,7 @@ interface Heed {
 }
 const HEED_MS = 180;
 /** Colours of the click marker and the target's ring, by what was ordered. */
-const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', rally: '#7dc8ff' };
+const ORDER_COL: Partial<Record<Command['type'], string>> = { move: '#7dff7d', attack: '#ff5a42', attackMove: '#ff8a42', gather: '#ffd75a', help: '#ffd75a', garrison: '#7dc8ff', guard: '#7dc8ff', rally: '#7dc8ff' };
 
 interface Dying {
   obj: Group;
@@ -137,7 +158,12 @@ interface Dying {
   mu?: ModelUnit;
   /** Ground height where it fell. */
   y0?: number;
+  /** Shot-down aircraft: height, drift and heading at the moment it was hit. */
+  fall?: { alt: number; vx: number; vz: number; yaw: number; crashed: boolean };
 }
+
+/** Seconds a shot-down aircraft takes to reach the ground. */
+const FALL_TIME = 1.3;
 
 const MAX_ERA = ERAS.length - 1;
 const RING_GEO = new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2);
@@ -273,6 +299,8 @@ export class Renderer3D {
   groupBadge: (id: EntityId) => number = () => 0;
   /** Unit or building under the cursor (UI state, set by main.ts): it gets a faint ring. */
   hoverId: EntityId | null = null;
+  /** How tall an entity's model stands above the ground (0 before it is built). */
+  heightOf = (id: EntityId): number => this.ents.get(id)?.height ?? 0;
   private heeds = new Map<EntityId, Heed>();
   /** The last order: tints the click marker and flashes the target. */
   private order: { color: string; target: EntityId; at: number } = { color: ORDER_COL.move!, target: 0, at: -1e9 };
@@ -380,8 +408,19 @@ export class Renderer3D {
 
     this.scene.add(this.fx3.root);
     registerNavy(this.assets);
+    registerAir(this.assets);
+    registerArms(this.assets);
+    registerVehicles(this.assets);
+    registerRecon(this.assets);
     void this.assets.load(allModels());
   }
+
+  private booth: PictureBooth | null = null;
+  /** A still of a unit or building for the windows (see pictures.ts), or null while models load. */
+  picture = (kind: EntityKind, era: number, faction: string, color: string, w: number, h: number): HTMLCanvasElement | null => {
+    this.booth ??= new PictureBooth(this.gl, this.scene, this.sun, this.assets);
+    return this.mode === 'model' ? this.booth.take(kind, era, faction, color, w, h) : null;
+  };
 
   /** Tell the renderer about the player's order, so units turn and step off in the very next frame. */
   heed(s: GameState, cmd: Command): void {
@@ -389,12 +428,12 @@ export class Renderer3D {
     if (!color) return;
     let target = 0;
     let at: { x: number; y: number } | null = null;
-    if (cmd.type === 'attack' || cmd.type === 'help' || cmd.type === 'garrison') {
+    if (cmd.type === 'attack' || cmd.type === 'help' || cmd.type === 'garrison' || (cmd.type === 'guard' && cmd.target)) {
       target = cmd.target;
       const p = s.c.position[target];
       const half = KINDS[s.c.kind[target]]?.isBuilding ? KINDS[s.c.kind[target]].size / 2 : 0;
       if (p) at = { x: p.x + half, y: p.y + half };
-    } else if (cmd.type === 'move' || cmd.type === 'attackMove') at = { x: cmd.x, y: cmd.y };
+    } else if (cmd.type === 'move' || cmd.type === 'attackMove' || cmd.type === 'guard') at = { x: cmd.x, y: cmd.y };
     else if (cmd.type === 'gather') at = { x: cmd.x + 0.5, y: cmd.y + 0.5 };
     this.order = { color, target, at: this.time };
     if (!at) return;
@@ -452,7 +491,10 @@ export class Renderer3D {
     this.scatter?.dispose();
     this.scatter = null;
     this.wildlife = null;
-    for (const e of this.ents.values()) this.scene.remove(e.obj);
+    for (const e of this.ents.values()) {
+      this.scene.remove(e.obj);
+      if (e.cover) this.scene.remove(e.cover.root);
+    }
     this.ents.clear();
     if (this.ghost) this.scene.remove(this.ghost.obj);
     this.ghost = null;
@@ -571,6 +613,9 @@ export class Renderer3D {
     const shots3: Parameters<Effects3D['projectiles']>[0] = [];
     const bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }> = [];
     const alive = new Set<EntityId>();
+    const crews: CrewBadge[] = [];
+    const inside = new Map<EntityId, number>();
+    for (const b of Object.values(s.c.inside)) inside.set(b, (inside.get(b) ?? 0) + 1);
 
     for (const id of s.entities) {
       if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
@@ -590,7 +635,8 @@ export class Renderer3D {
       const sel = selected.has(id);
 
       // Projectiles leave from the shooter (2D overlay, same timings as before).
-      if (cb && (def.attack!.range >= 2 || def.heal)) {
+      const gun = !def.isBuilding && dugGun(s, id);
+      if (cb && (def.attack!.range >= 2 || def.heal || def.winged || gun)) {
         const age = s.tick - cb.lastShot + interp.alpha;
         const dur = shotTicks(kind, era);
         if (age >= 0 && age < dur) {
@@ -599,34 +645,45 @@ export class Renderer3D {
           const style = shotStyle(kind, era);
           const g0 = gy(sx, sy);
           const g1 = gy(cb.shotX, cb.shotY);
-          const h0 = def.naval ? 0.35 : g0 + (def.flying ? AIR_ALT : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'tank' || kind === 'siege' ? 0.4 : 0.45);
-          const arc = style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
-          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: g1 + 0.3, t: age / dur, arc, style });
+          const h0 = def.naval ? 0.35 : g0 + (def.flying ? flightAlt(kind) + 0.12 : def.isBuilding ? this.ents.get(id)?.mb?.muzzle ?? 1.1 : kind === 'flaktrack' ? 0.6 : kind === 'tank' || kind === 'siege' ? 0.4 : gun ? 0.27 : 0.45);
+          // Shots at aircraft end up in the sky.
+          const h1 = cb.shotAlt ? g1 + cb.shotAlt + 0.15 : g1 + 0.3;
+          const arc = cb.shotAlt ? 0 : style === 'stone' || style === 'shell' ? (kind === 'siege' || kind === 'siegeship' || kind === 'bombard' ? 1.6 : 0.5) : style === 'arrow' ? 0.55 : style === 'rocket' ? 0.35 : 0;
+          shots3.push({ x0: sx, y0: sy, h0, x1: cb.shotX, y1: cb.shotY, h1: style === 'bomb' ? g1 : h1, t: age / dur, arc, style });
           for (let k = 0; k < (cb.extra?.length ?? 0); k += 2) {
             const [ex, ey] = [cb.extra![k], cb.extra![k + 1]];
             shots3.push({ x0: sx, y0: sy, h0, x1: ex, y1: ey, h1: gy(ex, ey) + 0.3, t: age / dur, arc, style });
           }
           // Muzzle flash as a gun fires; impact effects once, when the shot lands.
           const key = `${id}:${cb.lastShot}`;
-          if (age < 1 && (style === 'bullet' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
+          if (age < 1 && (style === 'bullet' || style === 'flak' || style === 'shell' || style === 'rocket') && !this.impacts.has(key + 'm')) {
             this.impacts.add(key + 'm');
-            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * 0.08, h0, sy + (cb.shotY - sy) * 0.08, 1, style === 'bullet' ? 0.6 : 1.3);
+            // A machine gun flashes at its muzzle, out over the cover.
+            const out = gun ? 0.58 / Math.max(0.6, Math.hypot(cb.shotX - sx, cb.shotY - sy)) : 0.08;
+            this.fx3.emit('muzzle', sx + (cb.shotX - sx) * out, h0, sy + (cb.shotY - sy) * out, 1, style === 'bullet' ? 0.6 : 1.3);
             if (style !== 'bullet') this.fx3.emit('smoke', sx, h0, sy, 3, 0.5);
           }
           if (age >= dur - 1 && !this.impacts.has(key)) {
             this.impacts.add(key);
-            if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' || kind === 'bombard' ? 0.8 : 0.55, g1);
+            if (style === 'bomb') this.fx3.explode(cb.shotX, cb.shotY, 1.1, g1);
+            else if (cb.shotAlt && (style === 'flak' || style === 'rocket')) {
+              // An air burst: a flash, a black puff that hangs in the sky, a few hot splinters.
+              const [bx, by, bz] = [cb.shotX + (Math.random() - 0.5) * 0.5, h1 + (Math.random() - 0.5) * 0.4, cb.shotY + (Math.random() - 0.5) * 0.5];
+              this.fx3.emit('flash', bx, by, bz, 1, 0.55);
+              this.fx3.emit('spark', bx, by, bz, 5, 0.6);
+              this.fx3.emit('blacksmoke', bx, by, bz, style === 'rocket' ? 5 : 3, 0.45);
+            } else if (style === 'shell' || style === 'rocket') this.fx3.explode(cb.shotX, cb.shotY, kind === 'siege' || kind === 'bombard' ? 0.8 : 0.55, g1);
             else if (style === 'stone') {
               this.fx3.emit('dust', cb.shotX, g1, cb.shotY, 8, 1.2);
               this.fx3.emit('debris', cb.shotX, g1 + 0.1, cb.shotY, 8, 0.6);
-            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 2, 0.4);
+            } else if (style === 'bullet') this.fx3.emit('spark', cb.shotX, h1, cb.shotY, 2, 0.4);
             else if (style === 'flame') {
               this.fx3.emit('fire', cb.shotX, g1 + 0.1, cb.shotY, 14, 2.2);
               this.fx3.emit('smoke', cb.shotX, g1 + 0.3, cb.shotY, 1, 0.5);
               this.fx3.light(cb.shotX, g1 + 0.6, cb.shotY, 0.4, 12);
             } else if (style === 'plasma') this.fx3.emit('plasma', cb.shotX, g1 + 0.1, cb.shotY, 14, 2);
             else if (style === 'heal') this.fx3.emit('heal', cb.shotX, g1 + 0.2, cb.shotY, 6);
-            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, g1 + 0.3, cb.shotY, 5, 0.6);
+            else if (style === 'beam') this.fx3.emit('spark', cb.shotX, h1, cb.shotY, 5, 0.6);
           }
         }
       }
@@ -684,7 +741,17 @@ export class Renderer3D {
           const want = Math.atan2(-(cb.shotY - cz), cb.shotX - cx);
           const turn = want - e.mb.turret.rotation.y;
           e.mb.turret.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dtMs / 70);
+          // Its barrels run back, or its arm swings over, with every shot.
+          if (e.act === undefined) e.act = makeAction(e.mb.turret);
+          const act = e.act;
+          if (act) {
+            if (e.shot !== undefined && e.shot !== cb.lastShot) act.fire();
+            act.update(dtMs);
+          }
+          e.shot = cb.lastShot;
         }
+        // The big dish follows its satellite across the sky.
+        if (e.mb?.dish && cons === undefined) e.mb.dish.rotation.y = Math.sin(t * 0.22 + id) * 0.55;
         if (e.mb?.flame !== undefined && cons === undefined && Math.random() < dt * 14) this.fx3.emit(era >= 7 ? 'plasma' : 'fire', cx, by + e.mb.flame, cz, 1, 1.4);
         const top = e.height * k + by;
         if (cons === undefined && hpRatio < 0.6 && kind !== 'farm') {
@@ -708,6 +775,12 @@ export class Renderer3D {
           const tp = project(cx, by + Math.max(0.3, e.height * k), cz);
           bars.push({ x: tp.x, y: tp.y - 8, w: Math.min(60, def.size * 16), hp: hpRatio });
         }
+        const held = s.c.owner[id] === 0 ? inside.get(id) : undefined;
+        if (held) {
+          // At the foot of the near corner, clear of the health bar and the roofs.
+          const tp = project(pos.x + def.size, by, pos.y + def.size);
+          crews.push({ x: tp.x, y: tp.y + 4, n: held, cap: def.garrison ?? held });
+        }
         continue;
       }
 
@@ -720,8 +793,9 @@ export class Renderer3D {
       if (!e || e.key !== key) {
         const mo = e?.mo ?? makeMotion(pos.x, pos.y, hash2(id, 1, 9) * Math.PI * 2);
         const ringAt = e?.ringAt ?? -1e9;
+        const cover = e?.cover;
         if (e) this.scene.remove(e.obj);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
+        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || kind === 'cavalry' || (kind === 'unique' && owner.faction === 'sun') || (kind === 'hero' && owner.faction === 'sun');
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.44 : 0.3, owner.color);
@@ -735,7 +809,11 @@ export class Renderer3D {
           e.height = rig.height;
         }
         e.mo = mo;
+        e.kind = kind;
+        // Flyers wear their ring in the air, where the pointer meets them.
+        if (def.flying) e.ring.position.y = flightAlt(kind) - 0.06;
         e.ringAt = ringAt;
+        e.cover = cover;
         this.ents.set(id, e);
       }
       if (e.hidden) {
@@ -750,10 +828,15 @@ export class Renderer3D {
       const mover = s.c.mover[id];
       const heed = this.heeds.get(id);
       if (heed && (heed.until < this.time || mover)) this.heeds.delete(id);
-      follow(e.mo, sx, sz, !!mover?.path.length, dt);
+      follow(e.mo, sx, sz, !!mover?.path.length || !!def.winged, dt);
       const ix = (e.x = e.mo.x);
       const iz = (e.z = e.mo.z);
-      const uy = def.flying ? 0 : def.naval ? 0.02 : gy(ix, iz);
+      if (def.flying) {
+        // Aircraft ride over hills smoothly instead of hugging every step.
+        const a = (e.air ??= { y: gy(ix, iz), bank: 0, pitch: 0 });
+        a.y += (gy(ix, iz) - a.y) * (1 - Math.exp(-dt / 0.5));
+      }
+      const uy = def.flying ? e.air!.y : def.naval ? 0.02 : gy(ix, iz);
       e.obj.position.set(ix, uy, iz);
       // Off screen: neither drawn nor animated.
       const onScreen = inView(view, ix - 1, iz - 1, 2, uy + e.height + 0.5);
@@ -799,15 +882,24 @@ export class Renderer3D {
         const half = KINDS[s.c.kind[cb!.target]].isBuilding ? KINDS[s.c.kind[cb!.target]].size / 2 : 0;
         face = [foe.x + half, foe.y + half];
       }
+      // A turret does the turning: the hull stays as it stands.
+      const turreted = !!e.mu?.action?.hasTurret;
+      if (turreted && (striking || foe)) face = null;
       if (heed && !mover) face = [heed.x, heed.y];
-      const machine = kind === 'tank' || kind === 'siege' || !!def.flying || !!def.naval;
+      const yaw0 = e.mo.yaw;
+      const flight = def.winged ? s.c.flight[id] : undefined;
+      if (flight) {
+        face = null; // an aeroplane points where it flies
+        turnTo(e.mo, -flight.h, 0.07, dt);
+      }
+      const machine = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || !!def.flying || !!def.naval;
       if (face) {
         const dx = face[0] - ix;
         const dz = face[1] - iz;
         if (dx * dx + dz * dz > 1e-4) turnTo(e.mo, Math.atan2(-dz, dx), machine ? 0.14 : 0.06, dt);
       }
       if (moving) {
-        const heavy = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
+        const heavy = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry';
         if (def.naval) {
           // A wake of white water astern.
           if (Math.random() < dt * 6) this.fx3.emit('steam', ix - (pos.x - pr!.x) * 8, 0.05, iz - (pos.y - pr!.y) * 8, 1, 0.25);
@@ -823,18 +915,39 @@ export class Renderer3D {
       }
       if (e.mu) {
         e.mu.body.rotation.y = e.mo.yaw;
+        const act = e.mu.action;
+        if (act) {
+          if (cb && e.shot !== undefined && e.shot !== cb.lastShot) act.fire();
+          e.shot = cb?.lastShot;
+          const aimAt = cb?.target ? s.c.position[cb.target] : undefined;
+          const half = aimAt && KINDS[s.c.kind[cb!.target]].isBuilding ? KINDS[s.c.kind[cb!.target]].size / 2 : 0;
+          const to = aimAt ? [aimAt.x + half, aimAt.y + half] : striking ? [cb!.shotX, cb!.shotY] : null;
+          act.aim(to ? Math.atan2(-(to[1] - iz), to[0] - ix) - e.mo.yaw : 0, dtMs);
+          act.update(dtMs);
+        }
         if (onScreen) e.mu.update(anim, dtMs, tool, w && w.carry > 0 ? w.carryKind : null, setOff ? def.speed : e.mo.speed);
+        if (onScreen && e.air && dt > 0) {
+          // Lean into turns; gunships dip the nose to gather way.
+          const rate = Math.atan2(Math.sin(e.mo.yaw - yaw0), Math.cos(e.mo.yaw - yaw0)) / dt;
+          const ease = 1 - Math.exp(-dt / 0.25);
+          const airship = kind === 'bomber' && era <= 5;
+          e.air.bank += (Math.max(-0.75, Math.min(0.75, -rate * (airship ? 0.06 : def.winged ? 0.34 : 0.12))) - e.air.bank) * ease;
+          e.air.pitch += ((def.winged ? 0 : -0.16 * Math.min(1, e.mo.speed / def.speed)) - e.air.pitch) * ease;
+          e.mu.lean?.(e.mo.yaw, e.air.bank, e.air.pitch);
+        }
+        if (def.flying && hpRatio < 0.5 && Math.random() < dt * (hpRatio < 0.25 ? 16 : 7)) this.fx3.emit(hpRatio < 0.25 ? 'blacksmoke' : 'smoke', ix, uy + flightAlt(kind) + 0.2, iz, 1, 0.5);
       } else {
         e.rig!.body.rotation.y = e.mo.yaw;
         // Each unit gets its own phase so a crowd does not move in lockstep.
         e.rig!.update(anim, t + hash2(id, 2, 3) * 3, tool, dtMs);
       }
+      this.showCover(s, e, id, owner.color, era, dt, uy);
       this.showRing(s, e, id, sel);
       const carry = w && w.carry > 0 && w.carryKind ? w.carryKind : undefined;
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
         const top = project(ix, uy + e.height + 0.1, iz);
-        const big = kind === 'tank' || kind === 'siege' || kind === 'cavalry';
+        const big = kind === 'tank' || kind === 'siege' || kind === 'flaktrack' || kind === 'cavalry' || !!def.winged;
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing, group });
       }
     }
@@ -845,10 +958,15 @@ export class Renderer3D {
       if (s.c.kind[id] !== undefined) {
         // Still alive, just out of sight (fog, sheltering): keep the figure for its return.
         e.obj.visible = false;
+        if (e.cover) e.cover.root.visible = false;
         e.hidden = true;
         continue;
       }
       this.ents.delete(id);
+      if (e.cover) {
+        this.scene.remove(e.cover.root);
+        e.obj.children[0].position.y = 0;
+      }
       if (e.hidden || (e.building && becameField(s, e.kind, e.x, e.z))) {
         this.scene.remove(e.obj); // fell unseen, or a farm that is a field of crops now
         continue;
@@ -858,11 +976,12 @@ export class Renderer3D {
         if ((c as Mesh).geometry === TEAM_RING_GEO) c.visible = false;
       });
       e.obj.visible = true;
-      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y });
+      this.dying.push({ obj: e.obj, t0: this.time, building: e.building, spin: hash2(id, 4, 4) > 0.5 ? 1 : -1, mu: e.mu, y0: e.obj.position.y, fall: e.air && !e.building ? { alt: flightAlt(e.kind), vx: Math.cos(e.mo.yaw) * e.mo.speed, vz: -Math.sin(e.mo.yaw) * e.mo.speed, yaw: e.mo.yaw, crashed: false } : undefined });
+      if (e.air) this.fx3.explode(e.x, e.z, 0.45, e.obj.position.y + flightAlt(e.kind));
       e.xray?.show(false);
       e.mu?.die();
       const ey = gy(e.x, e.z);
-      if (!e.building) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
+      if (!e.building && !e.air) this.fx3.emit('dust', e.x, ey, e.z, 3, 0.4);
       if (e.building) {
         // Collapse: a burst of dust and debris, then smoke over the ruin.
         this.fx3.emit('dust', e.x, ey, e.z, 14 + 8 * e.size, 0.6 + e.size * 0.45);
@@ -895,6 +1014,26 @@ export class Renderer3D {
         inner.scale.y = Math.max(0.02, 1 - k * k);
         inner.rotation.z = 0.06 * d.spin * k;
         inner.position.x = Math.sin(age * 40) * 0.03 * (1 - k);
+      } else if (d.fall && d.mu) {
+        // Shot down: it spins on along its course, trailing smoke, and breaks up where it hits.
+        const f = d.fall;
+        const down = Math.min(1, age / FALL_TIME);
+        if (!f.crashed) {
+          d.obj.position.x += f.vx * dt * 0.8;
+          d.obj.position.z += f.vz * dt * 0.8;
+          d.mu.update('idle', dtMs, 'none');
+          d.mu.lean?.(f.yaw + d.spin * age * 1.4, d.spin * age * 1.9, -0.7 * down);
+          const ground = gy(d.obj.position.x, d.obj.position.z);
+          const y = d.y0! + f.alt * (1 - down * down);
+          d.obj.position.y = y - f.alt;
+          if (Math.random() < dt * 30) this.fx3.emit('blacksmoke', d.obj.position.x, y + 0.15, d.obj.position.z, 1, 0.7);
+          if (Math.random() < dt * 20) this.fx3.emit('fire', d.obj.position.x, y + 0.1, d.obj.position.z, 1, 0.8);
+          if (down >= 1 || y <= ground) {
+            f.crashed = true;
+            d.obj.visible = false;
+            this.fx3.explode(d.obj.position.x, d.obj.position.z, 1, ground);
+          }
+        }
       } else if (d.mu) {
         d.mu.update('idle', dtMs, 'none');
         if (d.mu.root.children.length && !d.mu.root.getObjectByProperty('isSkinnedMesh', true)) {
@@ -953,6 +1092,7 @@ export class Renderer3D {
     this.fx3.update(dt);
 
     // Camera and the sun's shadow frustum follow the view.
+    inkWidth(0.9 / (cam.zoom * 45));
     const target = aimCamera(this.camera, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH);
     const reach = (Math.max(cam.viewW, cam.viewH) / (cam.zoom * 45)) * 0.75 + 4;
     const sh = this.sun.shadow.camera;
@@ -971,7 +1111,7 @@ export class Renderer3D {
     this.sun.target.updateMatrixWorld();
     this.composer.render(dtMs / 1000);
 
-    this.drawOverlay(s, cam, hover, overlay, vis, bars);
+    this.drawOverlay(s, cam, hover, overlay, vis, bars, crews);
   }
 
   /**
@@ -1000,6 +1140,7 @@ export class Renderer3D {
             return o;
           });
         }
+        this.warming.push(() => makeCover('', era, p.color, era >= DIG.gunEra, 0).root);
         for (const kind of Object.keys(KINDS) as EntityKind[]) {
           if (!KINDS[kind].isBuilding && (KINDS[kind].minEra ?? 0) <= era) 
             this.warming.push(() => {
@@ -1024,6 +1165,43 @@ export class Renderer3D {
       for (const m of Array.isArray(mat) ? mat : mat ? [mat] : [])
         for (const v of Object.values(m)) if (v instanceof Texture && v.image) this.gl.initTexture(v);
     });
+  }
+
+  /** Cover goes up as the soldier digs in and drops as it leaves; behind it the soldier crouches in the pit. */
+  private showCover(s: GameState, e: Ent, id: EntityId, team: string, era: number, dt: number, y: number): void {
+    const at = s.c.dug[id];
+    const digging = at !== undefined && at >= 0;
+    if (!digging && !e.cover) return;
+    const armed = gunsWhenDug(s.c.kind[id], era);
+    const key = `${era}|${team}|${armed}`;
+    if (digging && e.cover?.key !== key) {
+      if (e.cover) this.scene.remove(e.cover.root);
+      const up = e.cover?.up ?? 0;
+      e.cover = makeCover(key, era, team, armed, hash2(id, 8, 1) * Math.PI * 2);
+      e.cover.up = up;
+      this.scene.add(e.cover.root);
+    }
+    const c = e.cover!;
+    // The cover stays on its spot while the soldier walks away from it.
+    if (digging) {
+      c.root.position.set(e.x, y, e.z);
+      const d = 0.4;
+      const g = (ax: number, az: number) => groundY(s.map, e.x + ax, e.z + az);
+      const [w, o, n, m] = [g(-d, 0), g(d, 0), g(0, -d), g(0, d)];
+      layCover(c, (o - w) / (2 * d), (m - n) / (2 * d), Math.max(0, g(0, 0) - (w + o + n + m) / 4));
+    }
+    const up = digging ? Math.max(Math.min(1, (s.tick - at) / DIG.ticks), Math.min(c.up, 1)) : Math.max(0, c.up - dt * 3);
+    if (digging && up < 1 && e.obj.visible && Math.random() < dt * 14) {
+      const a = Math.random() * Math.PI * 2;
+      this.fx3.emit('dust', e.x + Math.cos(a) * 0.36, y, e.z + Math.sin(a) * 0.36, 1, 0.35);
+    }
+    raiseCover(c, up, e.mo.yaw);
+    if (!e.obj.visible) c.root.visible = false;
+    e.obj.children[0].position.y = digging ? -PIT * up : 0;
+    if (up <= 0) {
+      this.scene.remove(c.root);
+      e.cover = undefined;
+    }
   }
 
   /** Selection ring (with a quick pop when it appears), hover ring, and the flash on an order's target. */
@@ -1053,6 +1231,7 @@ export class Renderer3D {
     overlay: OverlayState,
     vis: Vis,
     bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }>,
+    crews: CrewBadge[],
   ): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = this.ctx;
@@ -1098,7 +1277,7 @@ export class Renderer3D {
     }
 
     if (overlay.attacks?.lines.length)
-      drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time, (x, y, flying) => (groundY(m, x, y) + (flying ? AIR_ALT : 0)) * HEIGHT_PX);
+      drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time, (x, y, alt) => (groundY(m, x, y) + alt) * HEIGHT_PX);
 
     for (const d of bars) {
       const bx = Math.round(d.x - left - d.w / 2);
@@ -1128,8 +1307,11 @@ export class Renderer3D {
       }
     }
 
+    drawCrewBadges(b, crews, left, top, cam.zoom);
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
+    if (overlay.guards?.length) drawGuardMarks(b, overlay.guards, left, top, cam.zoom, this.time, (x, y, alt) => (groundY(m, x, y) + alt) * HEIGHT_PX);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
+    if (overlay.scans?.length) drawScans(b, overlay.scans, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
 
     const R = STRIKE.radius;
     for (const k of s.strikes) {

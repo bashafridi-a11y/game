@@ -31,13 +31,12 @@ export function speakerOf(s: GameState, id: EntityId): Speaker | null {
   const band = eraStyle(unitEra(owner, kind));
   if (s.c.worker[id] || kind === 'worker') return { id, group: 'worker', band };
   if (kind === 'healer' || def.heal) return { id, group: 'healer', band };
-  if (kind === 'siege' || kind === 'tank' || kind === 'aircraft') return { id, group: 'crew', band };
+  if (kind === 'siege' || kind === 'tank' || def.role === 'air') return { id, group: 'crew', band };
   switch (def.role) {
     case 'cavalry': return { id, group: 'cavalry', band };
     case 'archer': return { id, group: 'archer', band };
     case 'siege':
     case 'vehicle':
-    case 'air':
     case 'naval': return { id, group: 'crew', band };
     default: return { id, group: 'infantry', band };
   }
@@ -63,7 +62,8 @@ export function pickSpeaker(s: GameState, ids: EntityId[]): Speaker | null {
 /** The kind of confirmation a command deserves (null: say nothing). */
 export function eventForCommand(cmd: Command): VoiceEvent | null {
   switch (cmd.type) {
-    case 'move': return 'move';
+    case 'move':
+    case 'guard': return 'move';
     case 'attack':
     case 'attackMove': return 'attack';
     case 'gather': return 'gather';

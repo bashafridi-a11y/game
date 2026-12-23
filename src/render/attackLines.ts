@@ -6,8 +6,8 @@ export interface AttackLines {
   y: number;
   /** Half the footprint of a building; 0 for a unit. */
   half: number;
-  flying: boolean;
-  from: Array<{ x: number; y: number; flying: boolean; fighting: boolean }>;
+  alt: number;
+  from: Array<{ x: number; y: number; alt: number; fighting: boolean }>;
 }
 
 /** How long after the order the lines stay bright, ms. */
@@ -41,13 +41,13 @@ export function lineEnd(x: number, y: number, t: { x: number; y: number; half: n
  * units are on their way; a unit that is already trading blows drops its line.
  * `lift` is the height in zoom-1 screen px of a world point, for walkers or fliers.
  */
-export function drawAttackLines(ctx: CanvasRenderingContext2D, groups: AttackLines[], age: number, left: number, top: number, zoom: number, timeMs: number, lift: (x: number, y: number, flying: boolean) => number = () => 0): void {
+export function drawAttackLines(ctx: CanvasRenderingContext2D, groups: AttackLines[], age: number, left: number, top: number, zoom: number, timeMs: number, lift: (x: number, y: number, alt: number) => number = () => 0): void {
   const fresh = Math.min(1, Math.max(0, (ATTACK_FLASH_MS - age) / 500));
   // Zoomed far out, the lines keep a readable width on screen.
   const k = Math.max(0.7, 1 / zoom);
-  const at = (x: number, y: number, flying: boolean) => {
+  const at = (x: number, y: number, alt: number) => {
     const p = worldToScreen(x, y);
-    return { x: p.x - left, y: p.y - top - lift(x, y, flying) };
+    return { x: p.x - left, y: p.y - top - lift(x, y, alt) };
   };
   ctx.save();
   ctx.lineCap = 'round';
@@ -67,8 +67,8 @@ export function drawAttackLines(ctx: CanvasRenderingContext2D, groups: AttackLin
         const end = lineEnd(u.x, u.y, g);
         if (!end) continue;
         const d = Math.hypot(end.x - u.x, end.y - u.y);
-        const a = at(u.x + ((end.x - u.x) / d) * UNIT_GAP, u.y + ((end.y - u.y) / d) * UNIT_GAP, u.flying);
-        const b = at(end.x, end.y, g.flying);
+        const a = at(u.x + ((end.x - u.x) / d) * UNIT_GAP, u.y + ((end.y - u.y) / d) * UNIT_GAP, u.alt);
+        const b = at(end.x, end.y, g.alt);
         lines.moveTo(a.x, a.y);
         lines.lineTo(b.x, b.y);
         const ang = Math.atan2(b.y - a.y, b.x - a.x);
@@ -102,11 +102,11 @@ export function drawAttackLines(ctx: CanvasRenderingContext2D, groups: AttackLin
 }
 
 /** Four corner brackets on the ground round the target, breathing slowly. */
-function markTarget(path: Path2D, g: AttackLines, at: (x: number, y: number, flying: boolean) => { x: number; y: number }, timeMs: number): void {
+function markTarget(path: Path2D, g: AttackLines, at: (x: number, y: number, alt: number) => { x: number; y: number }, timeMs: number): void {
   const r = (g.half || 0.42) + 0.08 + 0.05 * Math.sin(timeMs / 160);
   const arm = r * 0.45;
   for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-    const p = [at(g.x + sx * (r - arm), g.y + sy * r, g.flying), at(g.x + sx * r, g.y + sy * r, g.flying), at(g.x + sx * r, g.y + sy * (r - arm), g.flying)];
+    const p = [at(g.x + sx * (r - arm), g.y + sy * r, g.alt), at(g.x + sx * r, g.y + sy * r, g.alt), at(g.x + sx * r, g.y + sy * (r - arm), g.alt)];
     path.moveTo(p[0].x, p[0].y);
     path.lineTo(p[1].x, p[1].y);
     path.lineTo(p[2].x, p[2].y);

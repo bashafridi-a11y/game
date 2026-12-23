@@ -12,7 +12,11 @@ export function shotStyle(kind: EntityKind, era: number): ShotStyle {
     case 'firetower': return era >= 7 ? 'plasma' : 'flame';
     case 'warship': return era <= 3 ? 'arrow' : 'shell';
     case 'tank': return era >= 7 ? 'beam' : 'shell';
-    case 'aircraft': return era >= 7 ? 'beam' : 'bullet';
+    case 'bomber': return 'bomb';
+    case 'flak':
+    case 'flaktrack': return era <= 5 ? 'flak' : era === 6 ? 'rocket' : 'beam';
+    case 'aircraft':
+    case 'fighter': return era >= 7 ? 'beam' : 'bullet';
     case 'capital': return 'arrow';
     case 'ranged':
       if (era === 0) return 'stone';
@@ -25,6 +29,8 @@ export function shotStyle(kind: EntityKind, era: number): ShotStyle {
 export function shotTicks(kind: EntityKind, era: number): number {
   if (kind === 'siege' || kind === 'bombard') return 12;
   if (kind === 'firetower' || kind === 'capital') return 6;
+  if (kind === 'bomber') return 10;
+  if (kind === 'flak' || kind === 'flaktrack') return era === 6 ? 7 : era >= 7 ? 3 : 4;
   if (kind === 'castle') return era >= 7 ? 3 : 8;
   return era >= 4 ? 3 : 6;
 }

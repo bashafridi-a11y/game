@@ -2,14 +2,17 @@ import { isWorks, makeWorks } from './works3d';
 import { youngField } from './fields';
 import { AnimationMixer, BufferAttribute, CircleGeometry, Vector3, type BufferGeometry, Color, CylinderGeometry, Group, LoopOnce, Mesh, MeshStandardMaterial, type AnimationAction, type AnimationClip, type Material, type Object3D } from 'three';
 import { eraStyle } from '../entities/eras';
-import type { EntityKind } from '../entities/types';
+import { KINDS, type EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { gaitFor, makeGait, type GaitRig } from './gait';
 import { buildingSpec, unitSpec, type Team } from './catalog';
-import { adornRank, adornRider, dressHorse, upArmour } from './gear';
+import { adornRank, adornRider, dressHorse } from './gear';
 import { dressFolk, makePoser, makeVisor, type Load, type Poser } from './folk';
 import { makeProp } from './props';
+import { type Action, makeAction } from './action';
+import { fitTrim, hasTrim } from './trims3d';
 import { makeTown } from './town3d';
+import { craftPaint, repaint } from './craftKit';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import type { Anim3, Tool3 } from './units3d';
 
@@ -30,13 +33,16 @@ function reskin(root: Object3D, mode: 'building' | 'vehicle', era: number, team:
   });
 }
 
-
 export interface ModelUnit {
   root: Group;
   body: Group;
   height: number;
+  /** Turrets, barrels and throwing arms, for machines that have them. */
+  action: Action | null;
   update: (anim: Anim3, dt: number, tool: Tool3, load?: Load | null, speed?: number) => void;
   die: () => void;
+  /** Flyers: tip the craft about its own middle (after `update`). `bank` rolls into a turn, `pitch` raises the nose. */
+  lean?: (yaw: number, bank: number, pitch: number) => void;
 }
 
 const ownerCache = new Map<string, MeshStandardMaterial>();
@@ -244,6 +250,8 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
           m.roughness = 0.65;
           m.metalness = 0;
           mesh.material = m;
+        } else if (mm.name === 'craft') {
+          mesh.material = craftPaint(color, mesh.geometry.userData.shade);
         } else if (mm.name === 'proc-owner') {
           // Procedural hulls: sails, strakes and stripes simply take the owner's colour.
           const m = mm.clone();
@@ -275,27 +283,12 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (spec.deck) {
       const d = assets.fitted(spec.deck.model, { length: spec.deck.len });
       if (d) {
-        reskin(d, 'vehicle', era, color.startsWith('#') && parseInt(color.slice(5, 7), 16) >= parseInt(color.slice(1, 3), 16) ? 'blue' : 'red', color);
+        repaint(d, color);
         d.position.y = spec.deck.y;
         body.add(d);
       }
     }
-    if (!spec.rigH && !/horse/i.test(spec.ride) && (rank > 0 || gear > 0)) {
-      const type = kind === 'tank' ? 'tank' : kind === 'aircraft' ? 'air' : /real\/(gaz|uaz)/.test(spec.ride) ? 'car' : kind === 'siege' ? 'siege' : null;
-      if (type) {
-        // Bounds from the asset's own box (hidden helper meshes would skew a scene-graph box),
-        // turned by rideYaw into body space: forward +X, centred, standing on the ground.
-        const yaw = spec.rideYaw ?? 0;
-        const c = Math.abs(Math.cos(yaw)), sn = Math.abs(Math.sin(yaw));
-        const hx = (b.size.x * c + b.size.z * sn) * k / 2, hz = (b.size.x * sn + b.size.z * c) * k / 2;
-        // Some packs model the hull along Z: fit the kit along the long axis.
-        const kitG = new Group();
-        if (hz > hx) kitG.rotation.y = Math.PI / 2;
-        const lx = Math.max(hx, hz), lz = Math.min(hx, hz);
-        upArmour(kitG, { min: new Vector3(-lx, hover, -lz), max: new Vector3(lx, hover + rideTop, lz) }, gear, rank, color, type);
-        body.add(kitG);
-      }
-    }
+    if (hasTrim(spec.ride)) fitTrim(v.children[0].children[0], spec.ride, gear, rank, color);
     if (spec.rack) {
       // Rocket pods: two banks of launch tubes on a tilted frame over the rear deck.
       const len = spec.rideLen ?? 1;
@@ -348,22 +341,43 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
     if (prev) a.crossFadeFrom(prev, 0.2, false);
     rideCur = name;
   };
+  const action = makeAction(body);
+  // Propellers, rotors and radars (air3d.ts) turn on their own axis.
+  const spinners: Array<[Object3D, 'x' | 'y' | 'z', number]> = [];
+  root.traverse((o) => {
+    if (/^spin-[xyz]$/.test(o.name)) spinners.push([o, o.name[5] as 'x' | 'y' | 'z', KINDS[kind].flying ? 26 : 1.6]);
+  });
+  // Drone propellers.
+  const rotors: Object3D[] = [];
+  body.traverse((o) => {
+    if (o.name === 'rotor') rotors.push(o);
+  });
   const mounted = !gait && /rider-|horse/.test(spec.ride);
   let dead = false;
   // Random phase so crowds do not move in lockstep.
   const offset = Math.random() * 2;
   let first = true;
 
+  // The craft hangs `hover` above its foot point; tipping must turn it there, not swing it like a bell.
+  const pivot = new Vector3(0, hover + rideTop * 0.4, 0);
+  const swung = new Vector3();
   return {
     root,
     body,
     height,
+    action,
+    lean: hover ? (yaw, bank, pitch) => {
+      body.rotation.set(bank, yaw, pitch, 'YXZ');
+      body.position.add(swung.copy(pivot).applyEuler(body.rotation).negate().add(pivot));
+    } : undefined,
     update(anim, dt, tool, load = null, speed = 0) {
       const s = dt / 1000;
       const stride = anim === 'walk' ? gaitFor(speed, mounted) : { rate: 1, reach: 1 };
       if (!dead) {
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
-        if (hover) body.position.y = Math.sin(performance.now() / 450 + offset * 3) * 0.04;
+        for (const [o, axis, rate] of spinners) o.rotation[axis] += rate * s;
+        for (const r of rotors) r.rotation.y += s * 34;
+        if (hover) body.position.set(0, Math.sin(performance.now() / 450 + offset * 3) * 0.04, 0);
       }
       if (first && rideMixer) {
         rideMixer.update(offset);
@@ -410,6 +424,8 @@ export interface ModelBuilding {
   /** Fortifications only: see FortModel. */
   muzzle?: number;
   turret?: Object3D;
+  /** A big dish that turns on its pedestal (satellite station). */
+  dish?: Object3D;
   flame?: number;
   /** Where chimneys and hearths smoke, in building space. */
   smoke?: Vector3[];
@@ -426,7 +442,7 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
   if (isWorks(kind)) {
     // The buildings of the trades and arms, with loaded models (horses, engines) standing in their yards.
     const works = makeWorks(assets, kind, era, size, team);
-    for (const p of works.props) if (p.name.startsWith('vehicles/')) reskin(p, 'building', era, team, team === 'blue' ? '#3f6fb0' : '#b0402f');
+    for (const p of works.props) if (p.name.startsWith('proc/')) repaint(p, team === 'blue' ? '#3f6fb0' : '#b0402f');
     const root = new Group();
     root.add(works.model, works.scaffold);
     return { root, ...works };

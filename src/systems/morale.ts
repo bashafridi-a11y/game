@@ -1,4 +1,6 @@
 import { SIM_DT, alive, type EntityId, type GameState } from '../engine/state';
+import { dugIn } from '../engine/stats';
+import { DIG } from '../entities/digin';
 import { KINDS } from '../entities/types';
 import { MORALE, fearless } from '../entities/upgrades';
 import { groupMove } from './movement';
@@ -27,6 +29,7 @@ export function shake(s: GameState, id: EntityId, amount: number): void {
   if (amount > 0) {
     amount *= 1 - MORALE.rankResist * v.rank;
     if (heroNear(s, id)) amount *= 0.5;
+    if (dugIn(s, id)) amount *= DIG.steady;
   }
   v.morale = Math.max(0, Math.min(MORALE.max, v.morale - amount));
   if (v.morale < MORALE.rout && !v.rout && !fearless(s.c.kind[id])) breakAndRun(s, id);

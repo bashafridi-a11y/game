@@ -100,7 +100,7 @@ export function rankForXp(xp: number): number {
 
 /** Kinds that gain experience: every fighting unit except workers. */
 export function earnsXp(kind: EntityKind): boolean {
-  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && !['dock', 'capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'academy', 'farm', 'factory', 'airfield', 'silo', 'wall', 'gate', 'tower', 'repeater', 'bombard', 'firetower', 'castle'].includes(kind);
+  return kind !== 'worker' && kind !== 'fisher' && kind !== 'transport' && kind !== 'drone' && !['dock', 'satstation', 'capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'barracks', 'stable', 'workshop', 'academy', 'farm', 'factory', 'airfield', 'silo', 'wall', 'gate', 'tower', 'repeater', 'bombard', 'firetower', 'flak', 'castle'].includes(kind);
 }
 
 // ---------------------------------------------------------------- Morale
@@ -138,7 +138,7 @@ export const MORALE = {
 
 /** Kinds that never rout (heroes are fearless; vehicle and aircraft crews are sealed in). */
 export function fearless(kind: EntityKind): boolean {
-  return kind === 'hero' || kind === 'tank' || kind === 'aircraft' || kind === 'warship' || kind === 'siegeship';
+  return kind === 'hero' || kind === 'tank' || kind === 'aircraft' || kind === 'fighter' || kind === 'bomber' || kind === 'flaktrack' || kind === 'warship' || kind === 'siegeship';
 }
 
 export function moraleState(morale: number, routing: boolean): 'Steady' | 'Wavering' | 'Routing' {
@@ -173,8 +173,8 @@ export const LINES: LineDef[] = [
   { id: 'missile', name: 'Missile', kinds: ['ranged'], building: 'barracks', minEra: 0, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1 },
   { id: 'mounted', name: 'Mounted', kinds: ['cavalry'], building: 'stable', minEra: 1, stats: ['attack', 'armour', 'vitality'], costMul: 1.2 },
   { id: 'siege', name: 'Siege', kinds: ['siege'], building: 'workshop', minEra: 2, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.3 },
-  { id: 'vehicle', name: 'Vehicle', kinds: ['tank'], building: 'factory', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.6 },
-  { id: 'air', name: 'Air', kinds: ['aircraft'], building: 'airfield', minEra: 6, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.8 },
+  { id: 'vehicle', name: 'Vehicle', kinds: ['tank', 'flaktrack'], building: 'factory', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.6 },
+  { id: 'air', name: 'Air', kinds: ['aircraft', 'fighter', 'bomber'], building: 'airfield', minEra: 5, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.8 },
   { id: 'naval', name: 'Naval', kinds: ['warship', 'siegeship'], building: 'dock', minEra: 1, stats: ['attack', 'armour', 'vitality', 'range'], costMul: 1.4 },
 ];
 

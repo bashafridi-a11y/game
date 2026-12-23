@@ -1,11 +1,12 @@
+import type { TowerGun } from './arms3d';
 import { CylinderGeometry, Euler, SphereGeometry, Vector3 } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
 import { stoneCastle } from './stoneCastle';
-import { CONCRETE, DARK, STONE, STONE_DARK, WOOD, WOOD_DARK, type Kit } from './fortKit';
+import { FORT_CONCRETE, DARK, STONE, STONE_DARK, WOOD, WOOD_DARK, type Kit } from './fortKit';
 
 /**
- * Castles and the special towers (repeater, bombard, fire), one look per era
+ * Castles and the special towers (repeater, bombard, fire, flak), one look per era
  * style and level. `k` collects the building, `w` the weapon on top, which
  * the renderer turns toward its target (it is modelled facing +X, its pivot
  * at `mount`). The camera sees the +X and +Z sides, so gates and banners go
@@ -17,6 +18,8 @@ export interface Works {
   muzzle: number;
   mount?: number;
   flame?: number;
+  /** A gun from arms3d.ts turning on the mount. */
+  gun?: TowerGun;
 }
 
 const TAU = Math.PI * 2;
@@ -88,7 +91,7 @@ function logWalls(k: Kit, r: number, y0: number, h: number): void {
  */
 export function dressTower(k: Kit, style: number, level: number): number {
   if (level <= 1) return 0;
-  const base = style === 2 ? CONCRETE : style === 0 ? STONE_DARK : STONE;
+  const base = style === 2 ? FORT_CONCRETE : style === 0 ? STONE_DARK : STONE;
   const lift = level === 2 ? 0.2 : 0.42;
   k.box(STONE_DARK, 0, 0, 0, 1.84, lift * 0.55, 1.84);
   k.box(base, 0, lift * 0.55, 0, 1.7, lift * 0.45, 1.7);
@@ -99,18 +102,37 @@ export function dressTower(k: Kit, style: number, level: number): number {
     }
     k.box(base, sx * 0.82, 0, sz * 0.82, 0.24, lift + 0.36, 0.24);
     k.box(STONE_DARK, sx * 0.82, lift + 0.36, sz * 0.82, 0.3, 0.06, 0.3);
-    if (style === 2) k.ball('gold', sx * 0.82, lift + 0.47, sz * 0.82, 0.07);
+    if (style === 2) {
+      // A searchlight in its yoke, looking out over the corner.
+      k.cyl('iron', sx * 0.82, lift + 0.42, sz * 0.82, 0.05, 0.06, 0.05, 12);
+      const out = Math.atan2(-sz, sx);
+      k.tube('iron', sx * 0.79, lift + 0.55, sz * 0.79, 0.15, 0.075, 0.09, 0.12, out);
+      k.tube('pane', sx * 0.79 + Math.cos(out) * 0.146, lift + 0.568, sz * 0.79 - Math.sin(out) * 0.146, 0.008, 0.08, 0.08, 0.12, out);
+    }
     else {
       // Braziers.
       k.cyl('iron', sx * 0.82, lift + 0.42, sz * 0.82, 0.1, 0.05, 0.1, 10);
       k.ball('fire', sx * 0.82, lift + 0.53, sz * 0.82, 0.065);
     }
   }
-  if (level >= 3) k.box('gold', 0, lift - 0.05, 0, 1.73, 0.035, 1.73);
-  banner(k, 0.87, lift + (level === 3 ? 0.42 : 0.3), 0.28, 'x', 0.22, 0.42);
-  banner(k, 0.28, lift + (level === 3 ? 0.42 : 0.3), 0.87, 'z', 0.22, 0.42);
-  for (const [x, z] of [[0.87, 0.28], [0.28, 0.87]]) {
-    for (const s of [-1, 1]) k.cyl(WOOD_DARK, x + (z > x ? s * 0.15 : 0), 0, z + (x > z ? s * 0.15 : 0), 0.018, 0.02, lift + (level === 3 ? 0.45 : 0.33), 6);
+  if (level >= 3) k.box(style === 2 ? 'iron' : 'gold', 0, lift - 0.05, 0, 1.73, 0.035, 1.73);
+  if (style === 2) {
+    // Painted signs on the plinth, a hand rail along the two near sides.
+    for (const [x, z, w, d] of [[0.925, 0.3, 0.012, 0.36], [0.3, 0.925, 0.36, 0.012]]) {
+      k.box('cloth', x, 0.02, z, w, lift * 0.42, d);
+    }
+    if (level >= 3) for (const q of [0.14, 0.27]) {
+      k.tube('iron', 0.83, lift + q, -0.7, 1.4, 0.009, 0.009, 0, -Math.PI / 2);
+      k.tube('iron', -0.7, lift + q, 0.83, 1.4, 0.009, 0.009, 0);
+    }
+  } else {
+    // Banners on their frames stand clear of the plinth, so nothing hides them.
+    const top = lift + (level === 3 ? 0.42 : 0.3);
+    banner(k, 0.965, top, 0.28, 'x', 0.22, 0.42);
+    banner(k, 0.28, top, 0.965, 'z', 0.22, 0.42);
+    for (const [x, z] of [[0.965, 0.28], [0.28, 0.965]]) {
+      for (const s of [-1, 1]) k.cyl(WOOD_DARK, x + (z > x ? s * 0.15 : 0), 0, z + (x > z ? s * 0.15 : 0), 0.018, 0.02, top + 0.03, 6);
+    }
   }
   k.lift = lift;
   return lift;
@@ -118,8 +140,64 @@ export function dressTower(k: Kit, style: number, level: number): number {
 
 export function specialTower(k: Kit, w: Kit, kind: EntityKind, era: number, level: number): Works {
   if (kind === 'repeater') return repeater(k, w, era, level);
-  if (kind === 'bombard') return bombard(k, w, era, level);
+  if (kind === 'bombard') return bombard(k, era);
+  if (kind === 'flak') return flak(k, era);
   return fireTower(k, w, era, level);
+}
+
+/** Anti-aircraft battery: long guns in a sandbagged pit, rockets on a launcher, or a pulse lance. */
+function flak(k: Kit, era: number): Works {
+  if (era <= 5) {
+    // Gun pit: concrete ring, sandbag breastwork, ready ammunition round the inside.
+    k.cyl(FORT_CONCRETE, 0, 0, 0, 0.92, 0.98, 0.16, 28);
+    for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 22; i++) {
+      const a = ((i + (ring % 2) * 0.5) / 22) * TAU;
+      if (ring > 0 && Math.abs(Math.atan2(Math.sin(a - Q), Math.cos(a - Q))) < 0.32) continue; // the way in
+      k.add(new SphereGeometry(1, 8, 6), i % 5 === 2 ? '#9a8a64' : '#b3a37a', new Vector3(Math.cos(a) * (0.86 - ring * 0.02), 0.2 + ring * 0.09, Math.sin(a) * (0.86 - ring * 0.02)), new Euler(0, -a, 0), new Vector3(0.075, 0.055, 0.14));
+    }
+    for (const a of [0.2, 2.4, 3.6, 5.2]) {
+      const [x, z] = [Math.cos(a) * 0.62, Math.sin(a) * 0.62];
+      k.box('olive', x, 0.16, z, 0.24, 0.13, 0.15, -a);
+      for (let i = 0; i < 3; i++) k.cyl('bronze', x + (i - 1) * 0.06, 0.29, z, 0.018, 0.022, 0.1, 8);
+    }
+    k.cyl('iron', 0, 0.16, 0, 0.34, 0.4, 0.12, 20);
+    for (let i = 0; i < 4; i++) k.box('iron', Math.cos(i * Q * 2) * 0.42, 0.16, Math.sin(i * Q * 2) * 0.42, 0.4, 0.05, 0.1, -i * Q * 2);
+    // Range finder and the crew's shell table.
+    k.tube('olive', -0.55, 0.52, 0.42, 0.36, 0.03, 0.03, 0, 0.7);
+    k.cyl('iron', -0.42, 0.16, 0.31, 0.015, 0.05, 0.36, 8);
+    return { height: 1.9, muzzle: 1.6, mount: 0.17, gun: 'flak' };
+  }
+  // Later: a hardened pad with a blast ring, control cabin and search radar.
+  k.cyl(FORT_CONCRETE, 0, 0, 0, 0.93, 1.0, 0.2, 8, Math.PI / 8);
+  k.cyl(era >= 7 ? 'iron' : FORT_CONCRETE, 0, 0.2, 0, 0.72, 0.78, 0.14, 8, Math.PI / 8);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    k.box(i % 2 ? '#d8b23a' : DARK, Math.cos(a) * 0.86, 0.2, Math.sin(a) * 0.86, 0.05, 0.015, 0.34, -a);
+  }
+  if (era === 6) {
+    k.box('olive', -0.66, 0.2, -0.62, 0.42, 0.36, 0.36);
+    k.box(DARK, -0.44, 0.36, -0.62, 0.012, 0.1, 0.24);
+    k.cyl('iron', -0.72, 0.56, -0.62, 0.02, 0.02, 0.42, 6);
+    k.add(new CylinderGeometry(0.24, 0.24, 0.16, 14, 1, true, -0.8, 1.6), 'olive', new Vector3(-0.78, 1.02, -0.7), new Euler(0, 0.8, 0));
+    for (let i = 0; i < 5; i++) {
+      const a = i * 0.4;
+      k.box('iron', -0.78 + Math.sin(a) * 0.245, 0.93, -0.7 + Math.cos(a) * 0.245, 0.012, 0.18, 0.012);
+    }
+    k.tube('iron', -0.72, 0.96, -0.62, 0.3, 0.012, 0.008, 0.25, -Q);
+    for (const [x, z] of [[0.68, -0.6], [-0.62, 0.66]]) {
+      k.box('olive', x, 0.2, z, 0.42, 0.14, 0.2);
+      k.box('cloth', x, 0.34, z, 0.44, 0.012, 0.1);
+    }
+    return { height: 1.7, muzzle: 1.3, mount: 0.34, gun: 'flak' };
+  }
+  k.cyl('glow', 0, 0.34, 0, 0.62, 0.62, 0.015, 40);
+  k.cyl('iron', 0, 0.34, 0, 0.59, 0.6, 0.03, 40);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + Q;
+    k.box('iron', Math.cos(a) * 0.76, 0.2, Math.sin(a) * 0.76, 0.2, 0.46, 0.16, -a);
+    k.box('glow', Math.cos(a) * 0.87, 0.3, Math.sin(a) * 0.87, 0.02, 0.24, 0.06, -a);
+  }
+  return { height: 2.0, muzzle: 1.6, mount: 0.36, gun: 'flak' };
 }
 
 /** A slim square tower with an open fighting deck and a fast-shooting engine on it. */
@@ -170,8 +248,8 @@ function repeater(k: Kit, w: Kit, era: number, level: number): Works {
     top += 0.12;
   } else {
     top = 1.15;
-    k.cyl(CONCRETE, 0, 0, 0, 0.62, 0.8, 0.45, 8, Math.PI / 8);
-    k.cyl(CONCRETE, 0, 0.45, 0, 0.5, 0.56, 0.55, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0, 0, 0.62, 0.8, 0.45, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0.45, 0, 0.5, 0.56, 0.55, 8, Math.PI / 8);
     k.cyl(DARK, 0, 0.66, 0, 0.545, 0.55, 0.09, 8, Math.PI / 8);
     k.cyl('iron', 0, 1.0, 0, 0.66, 0.6, 0.15, 16);
     if (era >= 7) {
@@ -246,7 +324,7 @@ function repeater(k: Kit, w: Kit, era: number, level: number): Works {
 }
 
 /** A squat, massive tower built to carry one great engine. */
-function bombard(k: Kit, w: Kit, era: number, level: number): Works {
+function bombard(k: Kit, era: number): Works {
   const style = eraStyle(era);
   let top: number;
   if (style <= 1) {
@@ -262,76 +340,47 @@ function bombard(k: Kit, w: Kit, era: number, level: number): Works {
       k.box(STONE_DARK, Math.cos(a) * 0.86, 0, Math.sin(a) * 0.86, 0.22, 0.85, 0.2, -a);
       k.box(DARK, Math.cos(a + 0.52) * 0.81, 0.86, Math.sin(a + 0.52) * 0.81, 0.06, 0.2, 0.06, -a - 0.52);
     }
-    k.box(WOOD_DARK, 0.62, 0.02, 0.66, 0.1, 0.5, 0.3, Q);
+    k.box(STONE_DARK, 0.655, 0, 0.655, 0.1, 0.62, 0.42, -Q);
+    k.box(WOOD_DARK, 0.68, 0, 0.68, 0.1, 0.5, 0.28, -Q);
+    for (const y of [0.12, 0.36]) k.box('iron', 0.684, y, 0.684, 0.1, 0.03, 0.29, -Q);
     top += 0.08;
     // Shot piled ready behind the parapet.
     for (const [x, z] of [[-0.55, 0.3], [-0.42, 0.42], [-0.6, 0.12]]) k.ball(era === 4 ? 'iron' : STONE, x, top + 0.07, z, 0.08);
   } else {
     top = 0.95;
-    k.cyl(CONCRETE, 0, 0, 0, 0.88, 1.0, 0.5, 8, Math.PI / 8);
-    k.cyl(CONCRETE, 0, 0.5, 0, 0.8, 0.84, 0.35, 8, Math.PI / 8);
-    k.cyl('iron', 0, 0.85, 0, 0.74, 0.78, 0.1, 24);
+    k.cyl(FORT_CONCRETE, 0, 0, 0, 0.88, 1.0, 0.5, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0.5, 0, 0.8, 0.84, 0.35, 8, Math.PI / 8);
+    k.cyl(FORT_CONCRETE, 0, 0.85, 0, 0.78, 0.82, 0.1, 32);
+    k.cyl('iron', 0, 0.94, 0, 0.6, 0.62, 0.02, 32);
+    // Guard rail round the deck, access ladder, blast door, vision slits, vents.
+    for (let i = 0; i < 16; i++) {
+      const [a, b] = [(i / 16) * TAU, ((i + 1) / 16) * TAU];
+      k.cyl('iron', Math.cos(a) * 0.75, 0.95, Math.sin(a) * 0.75, 0.009, 0.009, 0.15, 5);
+      const [dx, dz] = [(Math.cos(b) - Math.cos(a)) * 0.75, (Math.sin(b) - Math.sin(a)) * 0.75];
+      for (const y of [1.02, 1.1]) k.tube('iron', Math.cos(a) * 0.75, y, Math.sin(a) * 0.75, Math.hypot(dx, dz), 0.007, 0.007, 0, Math.atan2(-dz, dx));
+    }
+    for (const s of [0, 1]) for (const u of [-0.42, 0.42]) {
+      const c = 0.8;
+      const [x, z] = s ? [u, c] : [c, u];
+      k.box(DARK, x, 0.62, z, s ? 0.2 : 0.05, 0.05, s ? 0.05 : 0.2);
+      k.box(FORT_CONCRETE, x, 0.68, z, s ? 0.26 : 0.12, 0.03, s ? 0.12 : 0.26);
+    }
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU + Q;
-      k.box(CONCRETE, Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9, 0.24, 0.72, 0.3, -a);
+      k.box(FORT_CONCRETE, Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9, 0.24, 0.72, 0.3, -a);
       if (era >= 7) k.box('glow', Math.cos(a) * 1.0, 0.3, Math.sin(a) * 1.0, 0.06, 0.3, 0.08, -a);
     }
     if (era >= 7) k.cyl('glow', 0, 0.62, 0, 0.83, 0.84, 0.05, 24);
-    k.box('cloth', 0.93, 0.15, 0, 0.06, 0.24, 0.26);
-    k.box('cloth', 0, 0.15, 0.93, 0.26, 0.24, 0.06);
+    k.box('iron', 0.95, 0.02, 0, 0.05, 0.4, 0.26);
+    k.box(DARK, 0.972, 0.28, 0, 0.012, 0.05, 0.12);
+    for (const u of [-0.09, 0.09]) k.box('olive', 0.975, 0.06, u, 0.015, 0.3, 0.02);
+    k.box(FORT_CONCRETE, 0.95, 0.42, 0, 0.16, 0.05, 0.36);
+    for (const s of [-1, 1]) k.box('iron', s * 0.09, 0, 0.965, 0.02, 0.95, 0.02);
+    for (let i = 0; i < 9; i++) k.box('iron', 0, 0.08 + i * 0.1, 0.965, 0.18, 0.014, 0.014);
+    k.box('cloth', 0.965, 0.5, 0, 0.012, 0.15, 0.3);
   }
 
-  const big = 1 + (level - 1) * 0.1;
-  if (era <= 3) {
-    // Mangonel: a frame, a wound rope bundle and a long arm with its bucket.
-    for (const s of [-1, 1]) {
-      w.box(WOOD_DARK, 0, 0.04, s * 0.27, 1.15, 0.12, 0.1);
-      w.box(WOOD, 0.12, 0.16, s * 0.27, 0.1, 0.55 * big, 0.09);
-      w.tube(WOOD, -0.42, 0.14, s * 0.27, 0.72, 0.035, 0.035, 0.72);
-    }
-    w.box(WOOD_DARK, 0.12, 0.16 + 0.55 * big, 0, 0.14, 0.12, 0.66);
-    w.tube('#c8b080', -0.02, 0.2, 0.27, 0.54, 0.08, 0.08, 0, Math.PI / 2);
-    w.tube(WOOD, -0.02, 0.2, 0, 0.98 * big, 0.055, 0.04, Math.PI - 0.62);
-    w.ball(STONE, -0.8 * big, 0.88 * big - 0.05, 0, 0.13);
-    w.cyl('iron', -0.8 * big, 0.68 * big, 0, 0.15, 0.08, 0.1, 12);
-    w.tube('iron', -0.45, 0.22, 0.34, 0.68, 0.03, 0.03, 0, Math.PI / 2);
-  } else if (era === 4) {
-    w.box(WOOD, -0.18, 0.1, 0, 0.8, 0.2, 0.36);
-    for (const s of [-1, 1]) for (const x of [-0.42, 0.08]) w.tube(WOOD_DARK, x, 0.13, s * 0.19, 0.08, 0.13, 0.13, 0, s * -Math.PI / 2);
-    w.tube('bronze', -0.5, 0.36, 0, 1.45 * big, 0.17 * big, 0.12 * big, 0.12);
-    for (const t of [0.05, 0.5, 0.95]) w.tube('bronze', -0.5 + t * 1.4 * big, 0.36 + t * 0.17, 0, 0.07, 0.19 * big - t * 0.045, 0.19 * big - t * 0.045, 0.12);
-    w.ball('bronze', -0.56, 0.35, 0, 0.08);
-  } else if (era === 5) {
-    w.cyl('iron', 0, 0, 0, 0.42, 0.5, 0.12, 20);
-    for (const s of [-1, 1]) w.box('olive', -0.05, 0.12, s * 0.24, 0.6, 0.36, 0.06);
-    w.tube('iron', -0.4, 0.3, 0, 1.45 * big, 0.17 * big, 0.12 * big, 0.42);
-    w.tube('olive', -0.3, 0.48, 0, 0.75, 0.06, 0.06, 0.42);
-    w.box('olive', 0.2, 0.16, 0, 0.05, 0.6, 0.86);
-  } else if (era === 6) {
-    w.cyl('olive', 0, 0, 0, 0.36, 0.45, 0.16, 20);
-    for (const s of [-1, 1]) w.box('olive', -0.1, 0.16, s * 0.4, 0.34, 0.3, 0.07);
-    const rows = level >= 3 ? 3 : 2;
-    const c = Math.cos(0.42);
-    const n = Math.sin(0.42);
-    for (let r = 0; r < rows; r++) for (let i = 0; i < 3; i++) {
-      const up = 0.24 + r * 0.22;
-      const x = -0.42 - n * r * 0.22;
-      const z = (i - 1) * 0.22;
-      w.tube('olive', x, up, z, 0.98, 0.105, 0.105, 0.42);
-      w.tube(DARK, x + c * 0.97, up + n * 0.97, z, 0.02, 0.09, 0.09, 0.42);
-      w.tube('#d9d5ca', x + c * 0.9, up + n * 0.9, z, 0.18, 0.07, 0.01, 0.42);
-    }
-  } else {
-    w.cyl('iron', 0, 0, 0, 0.42, 0.5, 0.16, 24);
-    w.box('iron', -0.32, 0.16, 0, 0.5, 0.36, 0.5);
-    for (const s of [-1, 1]) {
-      w.tube('iron', -0.2, 0.36, s * 0.13, 1.5 * big, 0.075, 0.05, 0.12);
-      w.tube('glow', -0.05, 0.38, s * 0.045, 1.25 * big, 0.02, 0.02, 0.12);
-    }
-    for (let i = 0; i < 4; i++) w.tube('iron', 0.1 + i * 0.28, 0.4 + i * 0.034, 0.2, 0.4, 0.03, 0.03, 0, Math.PI / 2);
-    w.ball('glow', -0.45, 0.58, 0, 0.12);
-  }
-  return { height: top + 1.05, muzzle: top + 0.5, mount: top };
+  return { height: top + 1.05, muzzle: top + 0.5, mount: top, gun: 'bombard' };
 }
 
 /** Dark hexagonal tower crowned by an open fire (later: fuel tanks and a flame projector). */
@@ -387,7 +436,7 @@ function fireTower(k: Kit, w: Kit, era: number, level: number): Works {
     return { height: top + 1.0, muzzle: top + 0.6, mount: top + 0.36, flame: top + 0.62 };
   }
   // Modern: armoured pump house with fuel tanks and a projector; nuclear: a caged plasma orb.
-  k.cyl(CONCRETE, 0, 0, 0, 0.66, 0.84, 0.5, 6);
+  k.cyl(FORT_CONCRETE, 0, 0, 0, 0.66, 0.84, 0.5, 6);
   k.cyl('iron', 0, 0.5, 0, 0.5, 0.56, 0.4, 6);
   if (era <= 6) {
     for (const [x, z] of [[-0.62, 0.55], [0.55, -0.62], ...(level >= 2 ? [[-0.7, -0.62]] : [])]) {
@@ -420,7 +469,7 @@ function fireTower(k: Kit, w: Kit, era: number, level: number): Works {
 
 /** The castle (4x4 tiles): curtain walls, corner towers, gatehouse and keep, by era and level. */
 export function castle(k: Kit, w: Kit, era: number, level: number): Works {
-  return eraStyle(era) === 2 ? fortress(k, w, era, level) : stoneCastle(k, w, era, level);
+  return eraStyle(era) === 2 ? fortress(k, w, era, level) : stoneCastle(k, era, level);
 }
 
 /** Handrail on thin posts from (ax, az) to (bx, bz), axis-aligned. */
@@ -490,21 +539,21 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
   const nuclear = era >= 7;
   const steel = nuclear ? 'iron' : 'olive';
   // Sloped apron and main deck.
-  k.cyl(CONCRETE, 0, 0, 0, 2.35, 2.72, 0.42, 4, Q);
-  k.box(CONCRETE, 0, 0.42, 0, 3.0, 0.5, 3.0);
+  k.cyl(FORT_CONCRETE, 0, 0, 0, 2.35, 2.72, 0.42, 4, Q);
+  k.box(FORT_CONCRETE, 0, 0.42, 0, 3.0, 0.5, 3.0);
   k.box(DARK, 0, 0.6, 0, 3.03, 0.08, 2.3);
   k.box(DARK, 0, 0.6, 0, 2.3, 0.08, 3.03);
-  k.box(CONCRETE, 0, 0.92, 0, 3.16, 0.12, 3.16);
+  k.box(FORT_CONCRETE, 0, 0.92, 0, 3.16, 0.12, 3.16);
   if (nuclear) {
     k.box('glow', 0, 0.8, 0, 3.04, 0.05, 3.04);
     k.cyl('glow', 0, 0.36, 0, 2.38, 2.42, 0.04, 4, Q);
   }
   for (const s of [-1, 1]) for (const o of [-0.9, -0.3, 0.3, 0.9]) {
-    k.box(CONCRETE, s * 1.56, 0.1, o, 0.22, 0.85, 0.14);
-    k.box(CONCRETE, o, 0.1, s * 1.56, 0.14, 0.85, 0.22);
+    k.box(FORT_CONCRETE, s * 1.56, 0.1, o, 0.22, 0.85, 0.14);
+    k.box(FORT_CONCRETE, o, 0.1, s * 1.56, 0.14, 0.85, 0.22);
   }
   // Blast doors.
-  k.box(CONCRETE, 0, 0, 1.72, 0.9, 0.78, 0.4);
+  k.box(FORT_CONCRETE, 0, 0, 1.72, 0.9, 0.78, 0.4);
   k.box('iron', 0, 0.02, 1.93, 0.62, 0.6, 0.04);
   k.box(DARK, 0, 0.02, 1.955, 0.02, 0.6, 0.02);
   for (let i = 0; i < 6; i++) k.box(i % 2 ? DARK : 'gold', -0.375 + i * 0.15, 0.64, 1.94, 0.15, 0.07, 0.04);
@@ -514,13 +563,13 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
     const [x, z] = [sx * 1.36, sz * 1.36];
     const a = Math.atan2(sz, sx);
     if (nuclear) {
-      k.cyl(CONCRETE, x, 0, z, 0.36, 0.5, 1.2, 8);
+      k.cyl(FORT_CONCRETE, x, 0, z, 0.36, 0.5, 1.2, 8);
       k.cyl('iron', x, 1.2, z, 0.12, 0.3, 0.7 + level * 0.12, 8);
       k.ball('glow', x, 2.05 + level * 0.12, z, 0.13 + level * 0.015);
       for (let i = 0; i < 3; i++) k.cyl('glow', x, 1.3 + i * 0.2, z, 0.27 - i * 0.045, 0.27 - i * 0.045, 0.035, 12);
       continue;
     }
-    k.cyl(CONCRETE, x, 0, z, 0.44, 0.52, 1.12, 12);
+    k.cyl(FORT_CONCRETE, x, 0, z, 0.44, 0.52, 1.12, 12);
     k.cyl(steel, x, 1.12, z, 0.38, 0.42, 0.12, 18);
     k.ball(steel, x, 1.22, z, 0.32);
     for (const d of level >= 2 ? [-0.1, 0.1] : [0]) k.tube('iron', x + Math.sin(a) * d, 1.32, z - Math.cos(a) * d, 0.8, 0.055, 0.045, 0.1, -a);
@@ -531,9 +580,9 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
   const bh = 0.62 + level * 0.18;
   const bx = -0.35;
   const bz = -0.35;
-  k.box(CONCRETE, bx, 1.04, bz, 1.5, bh, 1.5);
+  k.box(FORT_CONCRETE, bx, 1.04, bz, 1.5, bh, 1.5);
   k.box(nuclear ? 'glow' : DARK, bx, 1.04 + bh * 0.55, bz, 1.53, 0.12, 1.53);
-  k.box(CONCRETE, bx, 1.04 + bh, bz, 1.62, 0.1, 1.62);
+  k.box(FORT_CONCRETE, bx, 1.04 + bh, bz, 1.62, 0.1, 1.62);
   banner(k, bx + 0.78, 1.04 + bh * 0.95, bz + 0.45, 'x', 0.26, 0.5);
   banner(k, bx + 0.45, 1.04 + bh * 0.95, bz + 0.78, 'z', 0.26, 0.5);
   const deck = 1.14 + bh;
@@ -542,7 +591,7 @@ function fortress(k: Kit, w: Kit, era: number, level: number): Works {
   k.box('iron', bx - 0.6, deck + 0.6, bz - 0.6, 0.4, 0.02, 0.02);
   k.box('iron', bx - 0.6, deck + 0.75, bz - 0.6, 0.26, 0.02, 0.02);
   k.cyl('iron', bx + 0.55, deck, bz - 0.6, 0.03, 0.05, 0.28, 8);
-  k.tube(CONCRETE, bx + 0.52, deck + 0.36, bz - 0.58, 0.1, 0.05, 0.26, 0.5, -0.9);
+  k.tube(FORT_CONCRETE, bx + 0.52, deck + 0.36, bz - 0.58, 0.1, 0.05, 0.26, 0.5, -0.9);
   k.box('iron', bx - 0.55, deck, bz + 0.55, 0.26, 0.14, 0.26);
   pennant(k, bx + 0.7, deck, bz + 0.7, 0.55);
   // Crates and sandbags on the open deck.
