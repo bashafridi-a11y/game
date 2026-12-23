@@ -5,10 +5,11 @@ import { defOf, garrisonOf, populationOf, populationWithQueued, say, type Entity
 import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
 import { TOWER_KINDS, isStronghold, isTower } from '../entities/defences';
 import { ERAS } from '../entities/eras';
-import { ARMY_KINDS, COUNTERS, KINDS, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
+import { ARMY_KINDS, COUNTERS, KINDS, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { blockReason, costOf, itemCost } from './production';
-import { isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
+import { isLineItem, isResearch, lineOf, parseResearch, researchAt } from '../entities/upgrades';
+import { isStudy, studiesAt } from '../entities/studies';
 import { applyCommand } from './commands';
 import { difficulty } from '../entities/difficulty';
 import { cooldownTicks, damageFor, levelOf, maxHpFor, rangeFor } from '../engine/stats';
@@ -84,8 +85,8 @@ export function keepsPaths(s: GameState, kind: EntityKind, x: number, y: number)
   return ring.every((i) => seen[i]);
 }
 
-/** Free spot for a building near (cx, cy), keeping a one-tile walkway around it. */
-export function findSpot(s: GameState, kind: EntityKind, cx: number, cy: number, minR: number, maxR: number): [number, number] | null {
+/** Free spot for a building near (cx, cy), keeping a one-tile walkway around it. With `from`, only ground that builder can walk to. */
+export function findSpot(s: GameState, kind: EntityKind, cx: number, cy: number, minR: number, maxR: number, from?: EntityId): [number, number] | null {
   const size = KINDS[kind].size;
   for (let r = minR; r <= maxR; r++) {
     for (let k = 0; k < r * 8; k++) {
@@ -96,6 +97,7 @@ export function findSpot(s: GameState, kind: EntityKind, cx: number, cy: number,
       const x = Math.floor(cx + dx - size / 2);
       const y = Math.floor(cy + dy - size / 2);
       if (!canPlace(s, kind, x, y)) continue;
+      if (from !== undefined && !canReach(s, s.c.owner[from], s.c.position[from].x, s.c.position[from].y, x, y, x + size, y + size)) continue;
       let ok = true;
       for (let yy = y - 1; yy <= y + size && ok; yy++)
         for (let xx = x - 1; xx <= x + size && ok; xx++) {
@@ -397,7 +399,7 @@ function think(s: GameState, p: number): void {
     if (!canAfford(res, costOf(kind, pl.faction))) return false;
     const b = pickBuilder();
     if (b === null) return false;
-    const spot = findSpot(s, kind, near[0], near[1], minR, maxR);
+    const spot = findSpot(s, kind, near[0], near[1], minR, maxR, b);
     if (!spot) return false;
     issue(s, { type: 'build', player: p, ids: [b], kind, x: spot[0], y: spot[1] });
     return true;
@@ -431,21 +433,25 @@ function think(s: GameState, p: number): void {
   }
 
   // --- Drop-off points near distant resources.
-  const storehouses = mine(s, p, 'storehouse');
-  if (storehouses.length < 3 && !sites.some((id) => s.c.kind[id] === 'storehouse') && res.wood >= 100 + 30) {
-    for (const w of workers) {
-      const job = s.c.worker[w];
-      if (job.task !== 'gather') continue;
-      const drop = nearestDropSite(s, p, job.resX, job.resY);
-      if (drop !== null && distToEntity(s, job.resX + 0.5, job.resY + 0.5, drop) > 9) {
-        if (build('storehouse', [job.resX + 0.5, job.resY + 0.5], 2, 6)) break;
-      }
-    }
+  // Each trade gets its own yard: wood to a lumber yard, stone and gold to a quarry, food to a storehouse.
+  const DROPS: Partial<Record<EntityKind, { max: number; far: number }>> = { lumberyard: { max: 3, far: 6 }, quarry: { max: 3, far: 6 }, storehouse: { max: 2, far: 9 } };
+  for (const w of workers) {
+    const job = s.c.worker[w];
+    const name = job.task === 'gather' ? RESOURCE_NAME[job.resKind as ResourceKind] : undefined;
+    if (!name) continue;
+    const kind: EntityKind = name === 'wood' ? 'lumberyard' : name === 'food' ? 'storehouse' : 'quarry';
+    const { max, far } = DROPS[kind]!;
+    if (res.wood < (KINDS[kind].cost.wood ?? 0) + 30 || mine(s, p, kind).length >= max || sites.some((id) => s.c.kind[id] === kind)) continue;
+    const drop = nearestDropSite(s, p, job.resX, job.resY, name);
+    if (drop !== null && distToEntity(s, job.resX + 0.5, job.resY + 0.5, drop) > far && build(kind, [job.resX + 0.5, job.resY + 0.5], 2, 6)) break;
   }
 
   // --- Military buildings, unlocked as eras arrive.
   const want: Array<[EntityKind, number, number]> = [
     ['barracks', pl.era >= 3 ? 2 : 1, 8],
+    ['stable', 1, 12],
+    ['workshop', 1, 14],
+    ['academy', lv.research === 'refits' ? 0 : 1, 15],
     ['factory', 1, 14],
     ['airfield', 1, 16],
     ['silo', 1, 18],
@@ -461,13 +467,17 @@ function think(s: GameState, p: number): void {
   const towers = mine(s, p).filter((id) => isTower(s.c.kind[id]));
   const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
   if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
-    const ang = [0, 0.8, -0.8, Math.PI][towers.length] ?? 0;
-    const dx = ex * Math.cos(ang) - ey * Math.sin(ang);
-    const dy = ex * Math.sin(ang) + ey * Math.cos(ang);
     // One of each type in turn; a plain tower while the next type is locked or too dear.
     const next = TOWER_KINDS[towers.length % TOWER_KINDS.length];
     const kind = unlocked(next, pl.era) && canAfford(res, costOf(next, pl.faction)) ? next : 'tower';
-    build(kind, [home[0] + dx * 8, home[1] + dy * 8], 0, 4);
+    // Each tower watches another side; when that side is full of town, the next one will do.
+    const sides = [0, 0.8, -0.8, Math.PI];
+    for (let i = 0; i < sides.length; i++) {
+      const ang = sides[(towers.length + i) % sides.length];
+      const dx = ex * Math.cos(ang) - ey * Math.sin(ang);
+      const dy = ex * Math.sin(ang) + ey * Math.cos(ang);
+      if (build(kind, [home[0] + dx * 8, home[1] + dy * 8], 0, i ? 7 : 4)) break;
+    }
   }
   if (!ai.walled && pl.era >= 2 && workers.length >= 14 && res.stone >= 150 && res.wood >= 100) {
     let gx = Math.floor(home[0] + ex * 11);
@@ -512,16 +522,19 @@ function think(s: GameState, p: number): void {
   }
   const roster = (b: EntityId): ProductionItem[] => {
     const k = s.c.kind[b];
-    if (k === 'factory') return ['tank'];
-    if (k === 'airfield') return ['aircraft'];
-    // Barracks: a mix that leans on newer units as they unlock.
-    const opts: ProductionItem[] = ['melee', 'melee', 'ranged'];
-    if (unlocked('cavalry', pl.era)) opts.push('cavalry');
-    if (unlocked('siege', pl.era) && ai.thinkCount % 4 === 0) opts.push('siege');
-    if (unlocked('unique', pl.era)) opts.push('unique', 'unique');
+    const opts = (kindDefOf(k, pl.faction).trains ?? []).filter((it) => isUnitItem(it) && unlocked(it, pl.era));
+    // Barracks: mostly foot, leaning on the elite once they unlock.
+    if (k === 'barracks') opts.push('melee');
+    if (opts.includes('unique')) opts.push('unique');
     return opts;
   };
-  const producers = mine(s, p).filter((id) => ['barracks', 'factory', 'airfield'].includes(s.c.kind[id]));
+  const producers = mine(s, p).filter((id) => ['barracks', 'stable', 'workshop', 'factory', 'airfield'].includes(s.c.kind[id]));
+  // Every building trains its own arm now, so riders and engines are kept to a share of the army.
+  const SHARE: Partial<Record<EntityKind, number>> = { cavalry: 0.3, siege: 0.15 };
+  const enough = (item: ProductionItem): boolean => {
+    const share = SHARE[item as EntityKind];
+    return share !== undefined && army.filter((id) => s.c.kind[id] === item).length >= Math.max(1, Math.ceil((army.length + 1) * share));
+  };
 
   // --- Upgrades: refit outdated lines right away; buy stat upgrades for lines
   // in use when there is money to spare. One research per building at a time.
@@ -530,7 +543,7 @@ function think(s: GameState, p: number): void {
     const pr = s.c.production[b];
     if (s.c.construction[b] !== undefined || pr.queue.length >= 2 || pr.queue.some((q) => isResearch(q))) continue;
     const kinds = roster(b);
-    const options = researchAt(s.c.kind[b]).filter((it) => {
+    const options = researchAt(s.c.kind[b]).filter(isLineItem).filter((it) => {
       const r = parseResearch(it);
       return (inUse.has(r.line.id) || r.line.kinds.some((k) => kinds.includes(k))) && !blockReason(s, b, it);
     });
@@ -543,6 +556,21 @@ function think(s: GameState, p: number): void {
     const cost = itemCost(s, b, pick)!;
     const reserve = refit ? 50 : lv.research === 'eager' ? 120 : 200;
     if (res.food - (cost.food ?? 0) >= reserve && res.gold - (cost.gold ?? 0) >= (refit ? 0 : 60)) issue(s, { type: 'train', player: p, ids: [b], item: pick });
+  }
+  // --- Studies: better tools for the trades and the academy's sciences, one at a time, from spare stock.
+  if (lv.research !== 'refits' && !saving && workers.length >= 10 && army.length >= 3) {
+    const schools = mine(s, p).filter((id) => s.c.construction[id] === undefined && s.c.production[id] && !s.c.production[id].queue.length && studiesAt(s.c.kind[id]).length > 0);
+    const busyStudying = mine(s, p).some((id) => s.c.production[id]?.queue.some((q) => isStudy(q)));
+    const reserve = lv.research === 'eager' ? 80 : 150;
+    const options = busyStudying ? [] : schools.flatMap((id) => studiesAt(s.c.kind[id]).map((d) => ({ id, item: `study.${d.id}` as const }))).filter(({ id, item }) => {
+      if (blockReason(s, id, item)) return false;
+      const c = itemCost(s, id, item)!;
+      return (['food', 'wood', 'gold', 'stone'] as const).every((k) => !c[k] || res[k] - c[k]! >= reserve);
+    });
+    if (options.length) {
+      const o = options[ai.thinkCount % options.length];
+      issue(s, { type: 'train', player: p, ids: [o.id], item: o.item });
+    }
   }
   for (const b of producers) {
     if (saving) break;
@@ -561,6 +589,7 @@ function think(s: GameState, p: number): void {
         }
       }
     }
+    if (enough(item)) continue;
     const cost = itemCost(s, b, item);
     if (cost && res.food - (cost.food ?? 0) >= 50 && canAfford(res, cost)) issue(s, { type: 'train', player: p, ids: [b], item });
   }

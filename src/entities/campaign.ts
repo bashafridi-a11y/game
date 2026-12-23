@@ -163,7 +163,7 @@ export const CHAPTERS: ChapterDef[] = [
     briefing: [
       'Hollowmere lived through its first winter, and in spring it discovered a new problem: its axes kept breaking. River stones are soft. Good flint, the old folk said, came from a quarry in the eastern hills, which nobody had seen since before the flood.',
       'Kell Reedhand, Ama’s grandson, volunteered to find it. Kell volunteered for everything; it was a family weakness. The trouble was that the Ashen hunters had found the hills first, and they did not like visitors.',
-      'Lead Kell’s party into the hills, find the flint quarry, and claim it with a storehouse. Then bring home enough stone to make every axe in Hollowmere a proper axe.',
+      'Lead Kell’s party into the hills, find the flint quarry, and claim it with a Stone Pit or a Cache Pit. Then bring home enough stone to make every axe in Hollowmere a proper axe.',
     ],
     intro: [
       { caption: 'The Stone Age · The flint hills', text: 'Hollowmere survived its first winter. In spring, every axe in the village broke.', focus: 'home' },
@@ -172,7 +172,7 @@ export const CHAPTERS: ChapterDef[] = [
     ],
     goals: [
       { id: 'find', text: 'Find the flint quarry in the hills and clear its guards' },
-      { id: 'claim', text: 'Build a Cache Pit (storehouse) beside the quarry' },
+      { id: 'claim', text: 'Build a Stone Pit or a Cache Pit beside the quarry' },
       { id: 'stone', text: 'Store 200 stone' },
       { id: 'band', text: 'Drive off the Ashen hunting band', hidden: true },
       { id: 'hearth', text: 'Keep the Hearth Camp standing', keep: true },

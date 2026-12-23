@@ -3,7 +3,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
 import { alarmOn, alarmWorkers, allClear, assignShelter, letOut } from './alarm';
 import { defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
-import { canAfford, canPlace, pay } from '../engine/world';
+import { canAfford, canPlace, pay, takes } from '../engine/world';
 import { KINDS, STRIKE, hasRally, unlocked } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { orderAttack, orderAttackMove, setPassive } from './combat';

@@ -1,7 +1,7 @@
 import { CHAPTERS, SPEAKERS, chapterById, CAMPAIGN, type ChapterDef } from '../entities/campaign';
 import { TOWER_KINDS } from '../entities/defences';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
-import { KINDS, type EntityKind } from '../entities/types';
+import { KINDS, unlocked, type EntityKind } from '../entities/types';
 import { LINES } from '../entities/upgrades';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState } from '../engine/state';
@@ -144,6 +144,14 @@ function housing(s: GameState, p: number, spare = 6): void {
     const cap = own(s, p).reduce((a, id) => a + KINDS[s.c.kind[id]].popCap, 0);
     if (cap >= pop + spare || place(s, 'house', p, h.x, h.y, 3, 14) === null) return;
   }
+}
+
+/** Sides that open with a barracks also get the stables and siege workshop of their era. */
+function armsYards(s: GameState, p: number): void {
+  if (!own(s, p, 'barracks').length) return;
+  const h = home(s, p);
+  for (const k of ['stable', 'workshop'] as EntityKind[])
+    if (unlocked(k, s.players[p].era) && !own(s, p, k).length) place(s, k, p, h.x, h.y, 3, 14);
 }
 
 const hearth = (s: GameState) => (own(s, P, 'capital').length === 0 ? GOAL.failed : undefined);
@@ -399,7 +407,7 @@ const SCRIPTS: Record<string, Script> = {
     },
     checks: {
       find: (s, m) => (aliveIn(s, m.groups.qguards).length === 0 && near(s, own(s, P), m.vars.qx, m.vars.qy, 7) > 0 ? GOAL.done : undefined),
-      claim: (s, m) => (built(s, P, 'storehouse').some((id) => Math.hypot(centre(s, id).x - m.vars.qx, centre(s, id).y - m.vars.qy) < 10) ? GOAL.done : undefined),
+      claim: (s, m) => ([...built(s, P, 'storehouse'), ...built(s, P, 'quarry')].some((id) => Math.hypot(centre(s, id).x - m.vars.qx, centre(s, id).y - m.vars.qy) < 10) ? GOAL.done : undefined),
       stone: (s) => (s.players[P].resources.stone >= 200 ? GOAL.done : undefined),
       band: allDead('band'),
       hearth,
@@ -824,6 +832,8 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   for (const g of ch.goals) m.goals[g.id] = g.hidden ? GOAL.hidden : GOAL.open;
   s.mission = m;
   script.setup(s, m);
+  armsYards(s, P);
+  if (enemyAi) armsYards(s, E);
   housing(s, P);
   if (enemyAi) housing(s, E);
   for (const id of s.entities) s.c.health[id] = maxHpFor(s, id);

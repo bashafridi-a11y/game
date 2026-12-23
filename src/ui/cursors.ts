@@ -1,3 +1,4 @@
+import { takes } from '../engine/world';
 import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';

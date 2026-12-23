@@ -169,7 +169,7 @@ const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'ca
   },
 };
 
-export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle';
+export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'castle' | 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy';
 
 const FORT_BOX: Record<number, BoxStyle> = {
   0: { wall: ['#8a6234', '#7a5428', '#5e4020', '#3a2814'], top: '#9a7040', pattern: 'plank', roof: 'none' },
@@ -241,6 +241,79 @@ function castleSprite(ctx: CanvasRenderingContext2D, style: number, ox: number, 
   tower(ox, front - 16, 40);
   px(ctx, ox - 46, front - 54, color, 8, 14);
   px(ctx, ox + 38, front - 54, color, 8, 14);
+}
+
+/** The work yards, stables, siege workshop and academy: each shows the tool of its trade. */
+function worksSprite(ctx: CanvasRenderingContext2D, kind: 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy', style: number, ox: number, front: number, fw: number, fh: number, color: string): void {
+  const modern = style === 2;
+  const plank: BoxStyle = modern
+    ? { wall: ['#9aa3a8', '#8a9398', '#6a7378', '#4a5358'], top: '#7a8388', pattern: 'panel', roof: 'flat' }
+    : { wall: ['#a07a4a', '#8a6a40', '#6e5232', '#3a2816'], top: '#6b5a3a', pattern: 'plank', roof: 'pyramid', roofCols: style ? ['#a0563a', '#7a3e2a', '#3a2016'] : ['#c09a5a', '#94743e', '#4a3818'] };
+  const wood = '#7a5230';
+  if (kind === 'lumberyard') {
+    isoBox(ctx, ox - 10, front - 26, 20, 10, 16, plank);
+    // Stacked logs, cut ends toward us.
+    for (const [i, row] of [3, 2, 1].entries())
+      for (let k = 0; k < row; k++) {
+        const x = ox + 8 + k * 9 + i * 4.5;
+        const y = front - 14 - i * 8;
+        px(ctx, x - 6, y - 7, '#5e3e22', 8, 8);
+        blob(ctx, x + 2, y - 3, 4, 4, (dx, dy) => (dx * dx + dy * dy < 4 ? '#b98a50' : '#e2bd86'));
+      }
+    flag(ctx, ox - 28, front - 34, color, 18);
+  } else if (kind === 'quarry') {
+    blob(ctx, ox, front - 20, 27, 11, (_dx, dy) => (dy < -4 ? '#7c7a74' : dy < 0 ? '#5e5c57' : '#46443f'));
+    for (const [x, y, w, h] of [[-24, -20, 13, 10], [-14, -13, 14, 10], [2, -10, 12, 9], [-8, -22, 11, 8]]) {
+      px(ctx, ox + x, front + y - h, '#d3d5d3', w, 3);
+      px(ctx, ox + x, front + y - h + 3, '#a3a7a8', w, h - 3);
+    }
+    blob(ctx, ox + 19, front - 14, 6, 5, (dx) => (dx < 0 ? '#ffd968' : '#c98a22'));
+    // A lifting crane over the pit.
+    const beam = modern ? '#e0a020' : wood;
+    px(ctx, ox + 5, front - 58, beam, 3, 40);
+    for (let i = 0; i < 24; i++) px(ctx, ox + 7 - i, front - 58 + (i >> 2), beam, 2, 3);
+    px(ctx, ox - 15, front - 52, '#d8caa0', 1, 14);
+    px(ctx, ox - 19, front - 39, '#d3d5d3', 9, 6);
+    flag(ctx, ox + 25, front - 24, color, 16);
+  } else if (kind === 'stable') {
+    isoBox(ctx, ox, front - 16, fw / 2 - 22, fh / 2 - 12, 26, plank);
+    // Open stalls and a horseshoe sign.
+    for (const x of [-46, -30, -14]) px(ctx, ox + x + 4, front - 34 + (x + 46) / 4, '#1e140c', 11, 15);
+    ctx.strokeStyle = '#2a1a0e';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(ox + 26, front - 40, 12, Math.PI * 0.75, Math.PI * 2.25);
+    ctx.stroke();
+    ctx.strokeStyle = modern ? '#d8dde2' : '#e0b860';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    flag(ctx, ox, front - 72, color, 22);
+  } else if (kind === 'workshop') {
+    isoBox(ctx, ox + 14, front - 26, fw / 2 - 34, fh / 2 - 16, 26, plank);
+    // An engine on its wheels out front.
+    px(ctx, ox - 40, front - 26, wood, 40, 5);
+    for (let i = 0; i < 26; i++) px(ctx, ox - 14 - i, front - 28 - i, modern ? '#4a5358' : wood, 4, 3);
+    blob(ctx, ox - 40, front - 55, 5, 5, (dx) => (dx < 0 ? '#c8c6be' : '#7a7770'));
+    for (const x of [-34, -8]) {
+      blob(ctx, ox + x, front - 18, 8, 8, () => '#3a2414');
+      blob(ctx, ox + x, front - 18, 5, 5, () => '#b98a50');
+      blob(ctx, ox + x, front - 18, 2, 2, () => '#3a2414');
+    }
+    flag(ctx, ox + 40, front - 52, color, 20);
+  } else {
+    // Academy: a columned front under a pediment or dome.
+    const stone: BoxStyle = { wall: style ? ['#e8e2d2', '#d8d0bc', '#a8a08c', '#6a6250'] : ['#d8b888', '#c4a272', '#957648', '#54401f'], top: '#c8c0ac', pattern: 'panel', roof: 'none' };
+    isoBox(ctx, ox, front - 12, fw / 2 - 20, fh / 2 - 10, 8, stone);
+    isoBox(ctx, ox, front - 24, fw / 2 - 34, fh / 2 - 17, 28, stone);
+    for (let i = 0; i < 4; i++) {
+      px(ctx, ox - 44 + i * 13, front - 50 + i * 5, '#fbf6e8', 5, 28);
+      px(ctx, ox + 5 + i * 13, front - 35 - i * 5, '#cfc6b0', 5, 28);
+    }
+    const domeCol = modern ? ['#bfe4ee', '#6aa8bc'] : style ? ['#6f9a8c', '#466e62'] : ['#c09a5a', '#8a6c38'];
+    blob(ctx, ox, front - 64, 24, 18, (dx) => domeCol[dx < 0 ? 0 : 1]);
+    px(ctx, ox - 2, front - 90, '#e0b860', 4, 10);
+    flag(ctx, ox + 34, front - 56, color, 20);
+  }
 }
 
 /** Building sprite for a kind/era style/owner colour. Anchor = footprint top corner. */
@@ -326,6 +399,10 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
       px(ctx, ox + 3, midY - 20, '#a8a8a8', 1, 16);
       flag(ctx, ox + fw / 2 - 12, midY, color, 18);
     }
+    return { canvas: c, ax: ox, ay: oy };
+  }
+  if (kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'academy') {
+    worksSprite(ctx, kind, style, ox, front, fw, fh, color);
     return { canvas: c, ax: ox, ay: oy };
   }
   if (style === 0) {
