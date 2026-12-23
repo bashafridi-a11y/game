@@ -94,7 +94,9 @@ import { PictureBooth } from './pictures';
 import { STEPS, makeQuality, pace } from './quality';
 import { Scatter, inView, type ViewBox } from './scatter';
 import { Wildlife } from './wildlife';
+import { makeLand } from './cliffs';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
+import { makeTracks } from './tracks';
 import { groundY } from './height';
 import { isFort, makeBridges, makeFort, wallMask } from './fort3d';
 import { type Action, makeAction } from './action';
@@ -541,9 +543,13 @@ export class Renderer3D {
     this.scene.add(this.frontier.root);
     if (this.assets.done) {
       this.mode = 'model';
-      this.terrain = makeTerrain(m, s.seed);
+      // Roads run to where each side's seat stands.
+      const seats = s.entities.filter((id) => s.c.kind[id] === 'capital').map((id) => ({ x: s.c.position[id].x + KINDS.capital.size / 2, y: s.c.position[id].y + KINDS.capital.size / 2 }));
+      const land = makeLand(m, s.seed);
+      const tracks = makeTracks(m, s.seed, seats);
+      this.terrain = makeTerrain(m, s.seed, tracks, land);
       this.scene.add(this.terrain.ground, this.terrain.water);
-      this.scatter = new Scatter(m, s.seed, this.assets);
+      this.scatter = new Scatter(m, s.seed, this.assets, land, tracks);
       this.scene.add(this.scatter.root);
       const homes = s.entities.filter((id) => KINDS[s.c.kind[id]].isBuilding).map((id) => s.c.position[id]);
       this.wildlife = new Wildlife(m, this.assets, homes);

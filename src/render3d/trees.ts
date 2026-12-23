@@ -348,7 +348,7 @@ export function vegetationMaterials() {
     plantSway(m, 0.09);
     return m;
   };
-  vegMats = { grass: make('#a4ad6c') };
+  vegMats = { grass: make('#c8d183') };
   return vegMats;
 }
 
