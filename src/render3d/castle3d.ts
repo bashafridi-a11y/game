@@ -1,4 +1,5 @@
 import type { TowerGun } from './arms3d';
+import { launcherWorks } from './launchers3d';
 import { CylinderGeometry, Euler, SphereGeometry, Vector3 } from 'three';
 import { eraStyle } from '../entities/eras';
 import type { EntityKind } from '../entities/types';
@@ -142,6 +143,7 @@ export function specialTower(k: Kit, w: Kit, kind: EntityKind, era: number, leve
   if (kind === 'repeater') return repeater(k, w, era, level);
   if (kind === 'bombard') return bombard(k, era);
   if (kind === 'flak') return flak(k, era);
+  if (kind === 'rocketpost' || kind === 'rockettower' || kind === 'missilesite') return launcherWorks(k, kind, era);
   return fireTower(k, w, era, level);
 }
 

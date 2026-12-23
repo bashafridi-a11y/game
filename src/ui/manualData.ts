@@ -37,7 +37,7 @@ export interface Page {
   blocks: Block[];
 }
 
-const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
+const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
 const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
@@ -142,6 +142,9 @@ function defencesTable(): Block {
     bombard: 'groups, siege, vehicles, ships; no aircraft, nothing right beside it',
     firetower: 'crowds of foot soldiers and riders up close',
     flak: 'aircraft only: long reach, bursts hurt whole formations',
+    rockettower: 'aircraft and crowds: follows its targets by itself, spreads its rockets over several',
+    rocketpost: 'the same salvos from the ground, for less',
+    missilesite: 'buildings, siege and vehicles far away; no aircraft, nothing close',
     castle: 'everything: fires at several enemies at once',
   };
   return {
@@ -150,7 +153,7 @@ function defencesTable(): Block {
       rows: [...TOWER_KINDS, 'castle' as EntityKind].map((k) => {
         const d = KINDS[k];
         const a = d.attack!;
-        const shots = d.shots?.[0] ?? 1;
+        const shots = d.salvo?.rockets[0] ?? d.shots?.[0] ?? 1;
         return [eraName(k, d.minEra ?? 0, d.name), ERAS[d.minEra ?? 0].name, `${a.damage}${shots > 1 ? ` ×${shots}` : ''}`, num(1 / a.cooldown), `${a.range}${d.minRange ? ` (not under ${d.minRange})` : ''}`, d.splash ? `${d.splash[0]}` : '-', best[k]];
       }),
     },
@@ -455,6 +458,8 @@ export function manualPages(): Page[] {
             'Fighters look for enemy aircraft first and hit them hardest. They hardly scratch the ground.',
             'Bombers drop their load on whatever they fly over: devastating against buildings and packed troops, helpless against anything in the sky. Escort them.',
             'Flak vehicles march with your army; flak batteries (Defences page) guard your town. Both hit aircraft far harder than any tower does.',
+            'From the Modern Era, salvo trucks, rocket posts and rocket towers fire a burst of small rockets that find their own targets, on the ground or in the air, and spread over a whole group.',
+            'Missile trucks and missile sites reach further than they see: send a drone or a scout ahead, or use a satellite scan. They cannot hit anything closer than 4 tiles, nor aircraft.',
             `Damaged aircraft mend by themselves within ${MEND_RANGE} tiles of your own airfield once left alone for a few seconds.`,
             'The airfield studies heavier bombs, the flak battery studies radar.',
           ],

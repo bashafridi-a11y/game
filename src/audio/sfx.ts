@@ -5,7 +5,7 @@ import { missileKey } from '../systems/missiles';
 import { defOf } from '../engine/state';
 import { dugGun, unitEra } from '../engine/stats';
 import { hiddenFrom } from '../engine/depth';
-import { KINDS, type EntityKind } from '../entities/types';
+import { KINDS, isVehicle, type EntityKind } from '../entities/types';
 
 /**
  * Battle and world sound effects, derived from sim state each frame (like the
@@ -80,7 +80,7 @@ export function sfxPath(id: SfxId): string {
 
 /** The weapon sound of a unit or building firing, from its kind and era (same buckets as the 3D shots). */
 export function shotSound(kind: EntityKind, era: number, range: number, heal: boolean, gun = false): SfxId | null {
-  if (heal || KINDS[kind].missile) return null; // missiles are heard on their own
+  if (heal || KINDS[kind].missile || KINDS[kind].salvo) return null; // missiles are heard on their own
   if (gun) return era >= 7 ? 'railgun' : 'mg';
   if (kind === 'siege' || kind === 'siegeship' || kind === 'bombard') return era <= 3 ? 'catapult' : era >= 6 ? 'rocket' : 'cannon';
   if (kind === 'castle') return era <= 3 ? 'bow' : era >= 7 ? 'railgun' : era === 6 ? 'rocket' : 'cannon';
@@ -158,13 +158,16 @@ export class SfxDirector {
       if (m.start > s.tick) continue;
       const key = missileKey(m);
       now.add(key);
-      if (!this.flying.has(key) && !first && tileVisible(Math.floor(m.x0), Math.floor(m.y0))) this.out.emit(KINDS[m.kind].missile?.under ? 'torpedo' : 'rocket', m.x0, m.y0);
+      // Of a salvo every third rocket is heard, or it would be one long roar.
+      if (!this.flying.has(key) && !first && !(KINDS[m.kind].salvo && m.start % 3) && tileVisible(Math.floor(m.x0), Math.floor(m.y0))) this.out.emit(KINDS[m.kind].missile?.under ? 'torpedo' : 'rocket', m.x0, m.y0);
       this.flying.set(key, { ...m });
     }
     for (const [key, m] of this.flying) {
       if (now.has(key)) continue;
       this.flying.delete(key);
-      if (tileVisible(Math.floor(m.x), Math.floor(m.y))) this.out.emit(KINDS[m.kind].missile?.under ? 'waterblast' : 'expl_large', m.x, m.y);
+      const small = !!KINDS[m.kind].salvo;
+      if (small && m.start % 3) continue;
+      if (tileVisible(Math.floor(m.x), Math.floor(m.y))) this.out.emit(KINDS[m.kind].missile?.under ? 'waterblast' : small ? 'expl_small' : 'expl_large', m.x, m.y);
     }
   }
 
@@ -185,7 +188,7 @@ export class SfxDirector {
       const era = owner ? (def.isBuilding ? owner.era : unitEra(owner, kind)) : 0;
       const cx = def.isBuilding ? pos.x + def.size / 2 : pos.x;
       const cy = def.isBuilding ? pos.y + def.size / 2 : pos.y;
-      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: kind === 'tank' || kind === 'flaktrack' || !!def.flying || !!def.naval || kind === 'siege', visible });
+      this.seen.set(id, { kind, x: cx, y: cy, building: def.isBuilding, machine: isVehicle(kind) || !!def.flying || !!def.naval, visible });
 
       // Weapons: a new lastShot means the unit just attacked.
       const cb = s.c.combat[id];
@@ -219,10 +222,10 @@ export class SfxDirector {
 
       // Engines and hooves while moving.
       const moving = !!s.c.mover[id] || !!def.winged; // aeroplanes never stop
-      if (moving && (kind === 'tank' || kind === 'flaktrack' || kind === 'cavalry' || def.flying)) {
+      if (moving && ((isVehicle(kind) && kind !== 'siege') || kind === 'cavalry' || def.flying)) {
         const due = this.nextEngine.get(id) ?? s.tick;
         if (s.tick >= due) {
-          const id2: SfxId = kind === 'tank' || kind === 'flaktrack' ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
+          const id2: SfxId = isVehicle(kind) && kind !== 'siege' ? 'tank_move' : def.flying ? (era >= 7 || (era === 6 && def.winged) ? 'jet' : 'heli') : era >= 6 ? 'tank_move' : 'gallop';
           this.out.emit(id2, cx, cy);
           this.nextEngine.set(id, s.tick + (def.flying ? 80 : 50) + Math.floor(this.rand() * 30));
         }

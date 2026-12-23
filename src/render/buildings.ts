@@ -169,7 +169,7 @@ const STYLE_BOX: Record<number, Record<'house' | 'storehouse' | 'barracks' | 'ca
   },
 };
 
-export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'flak' | 'castle' | 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy' | 'satstation';
+export type BuildingArt = 'house' | 'storehouse' | 'barracks' | 'capital' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'repeater' | 'bombard' | 'firetower' | 'flak' | 'rocketpost' | 'rockettower' | 'missilesite' | 'castle' | 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'academy' | 'satstation';
 
 const FORT_BOX: Record<number, BoxStyle> = {
   0: { wall: ['#8a6234', '#7a5428', '#5e4020', '#3a2814'], top: '#9a7040', pattern: 'plank', roof: 'none' },
@@ -178,11 +178,12 @@ const FORT_BOX: Record<number, BoxStyle> = {
 };
 
 /** The special towers: each carries its weapon on the roof so the icons are easy to tell apart. */
-function towerSprite(ctx: CanvasRenderingContext2D, kind: 'repeater' | 'bombard' | 'firetower' | 'flak', style: number, ox: number, front: number, color: string): void {
+function towerSprite(ctx: CanvasRenderingContext2D, kind: 'repeater' | 'bombard' | 'firetower' | 'flak' | 'rocketpost' | 'rockettower' | 'missilesite', style: number, ox: number, front: number, color: string): void {
   const base = FORT_BOX[style];
   const box: BoxStyle = kind === 'firetower' ? { ...base, wall: ['#6a5a50', '#5c4c44', '#443832', '#261e1a'], top: '#4a3c34' } : base;
-  const wide = kind === 'bombard' || kind === 'flak';
-  const height = kind === 'flak' ? 12 : wide ? 32 : kind === 'repeater' ? 50 : 42;
+  const low = kind === 'flak' || kind === 'rocketpost' || kind === 'missilesite';
+  const wide = kind === 'bombard' || low;
+  const height = low ? 12 : wide ? 32 : kind === 'repeater' ? 50 : 42;
   const hw = wide ? 24 : 17;
   const hh = wide ? 12 : 8;
   const footY = front - 22;
@@ -211,6 +212,21 @@ function towerSprite(ctx: CanvasRenderingContext2D, kind: 'repeater' | 'bombard'
       for (let i = 0; i < 26; i++) px(ctx, ox - 8 + i, top - 6 - (i >> 1), metal, 2, 9);
       px(ctx, ox + 17, top - 20, '#8a8a8a', 3, 11);
     }
+  } else if (kind === 'rocketpost' || kind === 'rockettower') {
+    // A tilted block of tubes with red-tipped rockets.
+    px(ctx, ox - 5, top - 8, metal, 10, 10);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 14; j++) px(ctx, ox - 16 + i * 6 + j, top - 8 - j + i * 3, i % 2 ? '#59603f' : '#6e774f', 5, 6);
+    for (let i = 0; i < 4; i++) {
+      blob(ctx, ox + i * 6, top - 21 + i * 3, 3, 3, () => '#23261c');
+      px(ctx, ox - 1 + i * 6, top - 22 + i * 3, '#d2452e', 2, 2);
+    }
+    px(ctx, ox - 14, top - 2, color, 22, 3);
+  } else if (kind === 'missilesite') {
+    // One great missile raised on its rail.
+    for (let i = 0; i < 34; i++) px(ctx, ox - 16 + (i >> 1), top - 2 - i, metal, 5, 2);
+    for (let i = 0; i < 40; i++) px(ctx, ox - 13 + (i >> 1), top - 6 - i, i > 33 ? '#c23a28' : i > 24 && i < 28 ? color : '#e6e2d6', i > 37 ? 4 : 8, 2);
+    px(ctx, ox - 17, top - 12, '#59603f', 5, 8);
+    px(ctx, ox - 3, top - 6, '#59603f', 5, 8);
   } else if (kind === 'flak') {
     // Two long guns pointing at the sky behind sandbags.
     for (const o of [-7, 5]) for (let i = 0; i < 30; i++) px(ctx, ox + o + (i >> 1) - 6, top - 6 - i, i > 25 ? '#1a1e20' : metal, 4, 2);
@@ -332,7 +348,7 @@ export function buildingSprite(kind: BuildingArt, style: number, color: string, 
   const oy = extra;
   const midY = oy + fh / 2;
   const front = oy + fh;
-  if (kind === 'repeater' || kind === 'bombard' || kind === 'firetower' || kind === 'flak') {
+  if (kind === 'repeater' || kind === 'bombard' || kind === 'firetower' || kind === 'flak' || kind === 'rocketpost' || kind === 'rockettower' || kind === 'missilesite') {
     towerSprite(ctx, kind, style, ox, front, color);
     return { canvas: c, ax: ox, ay: oy };
   }

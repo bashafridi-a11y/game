@@ -479,7 +479,7 @@ function think(s: GameState, p: number): void {
   // --- Defences: towers on the approaches, then a wall with a gate across the enemy's road.
   const [ex, ey] = enemyDir(s, p, home);
   // (Flak batteries are the air wing's business, see aiAir.ts.)
-  const GROUND_TOWERS = TOWER_KINDS.filter((k) => !KINDS[k].airOnly);
+  const GROUND_TOWERS = TOWER_KINDS.filter((k) => !KINDS[k].airOnly && !KINDS[k].salvo && !KINDS[k].missile);
   const towers = mine(s, p).filter((id) => GROUND_TOWERS.includes(s.c.kind[id]));
   const towerWant = Math.min(4, 1 + Math.floor(pl.era / 2));
   if (unlocked('tower', pl.era) && workers.length >= 12 && towers.length < towerWant && !sites.some((id) => isStronghold(s.c.kind[id])) && res.stone >= 160) {
@@ -494,6 +494,13 @@ function think(s: GameState, p: number): void {
       const dy = ex * Math.sin(ang) + ey * Math.cos(ang);
       if (build(kind, [home[0] + dx * 8, home[1] + dy * 8], 0, i ? 7 : 4)) break;
     }
+  }
+  // The Modern Era's launchers come on top: rocket towers and posts by the road the enemy takes, a missile site behind.
+  const launchers = lv.research === 'refits' ? [] : (['rockettower', 'rocketpost', 'missilesite'] as const);
+  const nextLauncher = launchers.find((k) => unlocked(k, pl.era) && !mine(s, p, k).length && !sites.some((id) => s.c.kind[id] === k));
+  if (nextLauncher && workers.length >= 12 && towers.length >= 2 && !sites.some((id) => isStronghold(s.c.kind[id])) && canAfford(res, costOf(nextLauncher, pl.faction))) {
+    const out = nextLauncher === 'missilesite' ? -5 : 7;
+    build(nextLauncher, [home[0] + ex * out, home[1] + ey * out], 0, 8);
   }
   if (!ai.walled && pl.era >= 2 && workers.length >= 14 && res.stone >= 150 && res.wood >= 100) {
     let gx = Math.floor(home[0] + ex * 11);
@@ -555,7 +562,7 @@ function think(s: GameState, p: number): void {
   };
   const producers = mine(s, p).filter((id) => ['barracks', 'stable', 'workshop', 'factory', 'airfield'].includes(s.c.kind[id]));
   // Every building trains its own arm now, so riders and engines are kept to a share of the army.
-  const SHARE: Partial<Record<EntityKind, number>> = { cavalry: 0.3, siege: 0.15, aircraft: 0.25, flaktrack: (ai.intel.air ?? 0) >= 1 ? 0.2 : 0.08 };
+  const SHARE: Partial<Record<EntityKind, number>> = { cavalry: 0.3, siege: 0.15, aircraft: 0.25, salvotruck: 0.15, missiletruck: 0.1, flaktrack: (ai.intel.air ?? 0) >= 1 ? 0.2 : 0.08 };
   const enough = (item: ProductionItem): boolean => {
     const share = SHARE[item as EntityKind];
     return share !== undefined && army.filter((id) => s.c.kind[id] === item).length >= Math.max(1, Math.ceil((army.length + 1) * share));

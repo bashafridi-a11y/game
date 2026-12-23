@@ -12,7 +12,7 @@ import { factionOf } from '../entities/factions';
 import { orderPath, passFor } from './movement';
 import { ahead } from './flight';
 import { throughCover } from './digin';
-import { launch } from './missiles';
+import { launch, salvo } from './missiles';
 import { moraleOnDeath, shake } from './morale';
 import { GUARD_LEASH, GUARD_RADIUS, follow, fromWard, keepPost } from './guard';
 import { MORALE } from '../entities/upgrades';
@@ -188,7 +188,7 @@ export function useMove(s: GameState, id: EntityId, ab: AbilityId): void {
 }
 
 /** Enemies (other than `target`) within `radius` of the target, nearest first. */
-function besides(s: GameState, attacker: EntityId, target: EntityId, radius: number): EntityId[] {
+export function besides(s: GameState, attacker: EntityId, target: EntityId, radius: number): EntityId[] {
   const tp = s.c.position[target];
   return s.entities
     .filter((o) => o !== target && isEnemy(s, attacker, o) && !KINDS[s.c.kind[o]].isBuilding && canHit(s, attacker, o))
@@ -245,7 +245,9 @@ function blastOf(s: GameState, id: EntityId): number {
 
 /** One attack from `id` on `target`, including offensive battle moves. */
 function attackOnce(s: GameState, id: EntityId, target: EntityId): void {
-  if (KINDS[s.c.kind[id]].isBuilding) return volley(s, id, target);
+  const kd = KINDS[s.c.kind[id]];
+  if (kd.salvo) return salvo(s, id, target);
+  if (kd.isBuilding) return kd.missile ? launch(s, id, target) : volley(s, id, target);
   let dmg = hitDamage(s, id, target);
   if (moveReady(s, id, 'charge')) {
     useMove(s, id, 'charge');
@@ -453,6 +455,8 @@ export function combatSystem(s: GameState): void {
       cb.target = 0;
       cb.forced = false;
     }
+    // A missile site only keeps firing at what its side still sees.
+    if (cb.target && !mobile && def.missile && !spotted(s, s.c.owner[id], cb.target)) cb.target = 0;
     const w = s.c.worker[id];
     const busyWorker = w && w.task !== 'idle';
     // Look for trouble.

@@ -13,7 +13,7 @@ const ERA = Number(process.env.ERA ?? 5);
 const LEVEL = Number(process.env.LEVEL ?? 2);
 const MINUTES = Number(process.env.MINUTES ?? 15);
 const SEEDS = (process.env.SEEDS ?? '1').split(',').map(Number);
-const WATCH: EntityKind[] = ['aircraft', 'fighter', 'bomber', 'flaktrack', 'flak', 'tank', 'melee', 'ranged'];
+const WATCH: EntityKind[] = ['aircraft', 'fighter', 'bomber', 'flaktrack', 'flak', 'salvotruck', 'missiletruck', 'rocketpost', 'rockettower', 'missilesite', 'tank', 'melee', 'ranged'];
 
 function run(seed: number): string {
   const s: GameState = createGame(seed, 64, { ai: [true, true], factions: ['ashen', 'iron'], difficulty: LEVEL });
