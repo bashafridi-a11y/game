@@ -1360,6 +1360,12 @@ export function storyName(s: GameState, id: EntityId): { name: string; title: st
   return f && s.mission!.groups[f.group]?.includes(id) ? f : undefined;
 }
 
+/** Whether the chapter still counts on this unit: it is one of those a goal of the same name keeps watch over (the courier, the salt carts). */
+export function storyNeeds(s: GameState, id: EntityId): boolean {
+  const m = s.mission;
+  return !!m && Object.keys(m.groups).some((g) => (m.goals[g] === GOAL.open || m.goals[g] === GOAL.hidden) && m.groups[g].includes(id));
+}
+
 /** Every named spot of the chapter right now: the fixed ones and those the open goals point to. */
 export function storyPlaces(s: GameState): StoryPlace[] {
   const m = s.mission;
