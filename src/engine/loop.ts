@@ -22,7 +22,7 @@ export function startLoop(h: LoopHooks, speed = 1): () => void {
   const report = (err: unknown, where: 'tick' | 'render') => {
     try {
       if (h.onError) h.onError(err, where);
-      else console.error(`Epochs ${where} error`, err);
+      else console.error(`Nations Through Fire ${where} error`, err);
     } catch {
       /* never let error reporting stop the loop */
     }

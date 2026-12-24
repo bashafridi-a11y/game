@@ -225,7 +225,7 @@ export class Hud {
       this.onIdle?.();
     });
     resWrap.append(this.idle);
-    const title = el('div', 'game-title', 'EPOCHS');
+    const title = el('div', 'game-title', 'NATIONS THROUGH FIRE');
     const help = el('button', 'top-btn', 'Help');
     help.title = `User manual (${keyLabel(keyOf('help'))})`;
     help.dataset.tag = 'help';

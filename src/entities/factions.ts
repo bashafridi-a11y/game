@@ -9,7 +9,7 @@ import { FACTION_PATCHES, kindDef, type EntityKind, type KindPatch } from './typ
  * barracks, or the stables for riders, from the Medieval Era) and a hero (one at a time, from the Iron Age).
  * The first four are our own inventions; the nations of history (nations.ts) follow them. Every
  * people also has its own war engine (`signature`) and its own names for its soldiers (arsenal.ts).
- * Leaders, special units and bonuses are original to Epochs throughout.
+ * Leaders, special units and bonuses are original to Nations Through Fire throughout.
  */
 export interface FactionDef {
   id: string;

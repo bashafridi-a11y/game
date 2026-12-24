@@ -20,7 +20,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 /**
  * Tiny modelling kit: every model is built from primitives with baked vertex
  * colours, then merged into one geometry per part (few draw calls, one shared
- * material). All models in Epochs are original and built in code.
+ * material). All models in Nations Through Fire are original and built in code.
  */
 export const MAT = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.82, metalness: 0.05, side: DoubleSide });
 export const MAT_SHINY = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.35, metalness: 0.55 });

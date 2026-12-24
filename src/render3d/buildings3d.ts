@@ -5,7 +5,7 @@ import { ball, block, box, cone, cyl, gable, merge, part, shade, sphere } from '
 /**
  * Low-poly building models per era style (0 primitive, 1 classic, 2 modern).
  * Local origin = footprint centre on the ground; footprint spans +-size/2.
- * Every design here is original to Epochs.
+ * Every design here is original to Nations Through Fire.
  */
 type G = BufferGeometry;
 

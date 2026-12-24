@@ -1,4 +1,4 @@
-# Epochs
+# Nations Through Fire
 
 An original isometric real-time strategy game for macOS, from the Stone Age to the Nuclear Era.
 Gather wood, food, gold and stone, build up your settlement, advance through eight eras and

@@ -47,7 +47,7 @@ export function introBeats(chapterId: string): Beat[] {
   if (!ch) return [];
   const beats: Beat[] = [];
   if (CHAPTERS[0].id === ch.id) {
-    beats.push({ card: { kicker: 'Epochs', title: CAMPAIGN.title, sub: CAMPAIGN.subtitle } });
+    beats.push({ card: { kicker: 'Nations Through Fire', title: CAMPAIGN.title, sub: CAMPAIGN.subtitle } });
     PROLOGUE.forEach((line, i) => beats.push({ line, clip: `prologue-${i}` }));
   }
   beats.push({ card: { kicker: `${ch.number} · ${ERAS[ch.era].name}`, title: ch.title, sub: ch.place } });

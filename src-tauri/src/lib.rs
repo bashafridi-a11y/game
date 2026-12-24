@@ -86,5 +86,5 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![save_write, save_read, save_list, save_delete, quit_app])
         .run(tauri::generate_context!())
-        .expect("error while running Epochs");
+        .expect("error while running Nations Through Fire");
 }

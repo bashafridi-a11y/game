@@ -6,7 +6,7 @@ import { MAT, MAT_GLOW, MAT_SHINY, ball, box, cone, cyl, merge, part, rock, shad
  * Animated low-poly unit models. Each unit is a small rig (legs, torso,
  * head, arms with held items; horses, treads, turrets and rotors for the
  * rest) posed every frame from what the simulation says the unit is doing.
- * All designs are original to Epochs.
+ * All designs are original to Nations Through Fire.
  */
 export type Anim3 = 'idle' | 'walk' | 'attack' | 'work';
 export type Tool3 = 'none' | 'axe' | 'pick' | 'basket' | 'hammer' | 'hoe';

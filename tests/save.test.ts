@@ -114,7 +114,7 @@ describe('old and bad saves', () => {
     const newer = JSON.stringify({ magic: SAVE_MAGIC, version: SAVE_VERSION + 1, meta: {}, state: '{}' });
     expect(() => parseSave(newer)).toThrow(/newer version/);
     expect(() => parseSave('{not json')).toThrow(SaveError);
-    expect(() => parseSave('{"hello":1}')).toThrow(/not an Epochs save/);
+    expect(() => parseSave('{"hello":1}')).toThrow(/not a Nations Through Fire save/);
     expect(() => parseSave(JSON.stringify({ magic: SAVE_MAGIC, version: 1, state: '{"tick":1}' }))).toThrow(/damaged/);
   });
 

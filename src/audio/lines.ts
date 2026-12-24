@@ -1,5 +1,5 @@
 /**
- * Unit voice lines. All lines are original to Epochs.
+ * Unit voice lines. All lines are original to Nations Through Fire.
  *
  * Voices are grouped by who is speaking (`VoiceGroup`) and by era band:
  * band 0 (Stone to Iron Age) speaks an invented "Old Tongue" murmur,

@@ -1,6 +1,6 @@
 # Art credits
 
-Every 3D model and ground texture in Epochs comes from free asset packs released under
+Every 3D model and ground texture in Nations Through Fire comes from free asset packs released under
 **CC0 1.0 (public domain)**. Credit is not required by the licence, but we gladly give it.
 The game's names, factions, heroes, maps, rules and text are original. No model was taken
 from, or made to look like, another game.

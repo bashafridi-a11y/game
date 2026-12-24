@@ -358,7 +358,7 @@ startLoop({
     const key = `${where}:${err instanceof Error ? err.message : String(err)}`;
     if (loopErrors.has(key)) return;
     loopErrors.add(key);
-    console.error(`Epochs ${where} error`, err);
+    console.error(`Nations Through Fire ${where} error`, err);
   },
   tick() {
     if (modalOpen() || story) return; // paused while a window or the story intro is open
