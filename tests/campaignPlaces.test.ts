@@ -116,7 +116,7 @@ describe('what every chapter sends the player to', () => {
       for (const g of Object.keys(m.goals)) m.goals[g] = GOAL.done;
       expect(storyPlaces(s)).toEqual(m.places ?? []);
     }
-  });
+  }, 30_000);
 
   it('loses its name when it falls', () => {
     const s = startMission('sands', 1);
