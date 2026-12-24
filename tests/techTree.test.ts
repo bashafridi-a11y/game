@@ -36,7 +36,7 @@ describe('tech tree', () => {
 
     it(`${f.id}: leaves no unit out`, () => {
       const shown = new Set(tree.flatMap(makes).flatMap((m) => (m.type === 'kind' ? [m.kind] : [])));
-      expect([...shown].sort()).toEqual(kinds.filter((k) => !KINDS[k].isBuilding).sort());
+      expect([...shown].sort()).toEqual(kinds.filter((k) => !KINDS[k].story && !KINDS[k].isBuilding).sort());
     });
 
     it(`${f.id}: lists all research at its building`, () => {

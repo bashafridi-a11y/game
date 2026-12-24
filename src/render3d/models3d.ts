@@ -5,11 +5,12 @@ import { eraStyle } from '../entities/eras';
 import { KINDS, type EntityKind } from '../entities/types';
 import type { Assets } from './assets';
 import { gaitFor, makeGait, type GaitRig } from './gait';
-import { buildingSpec, unitSpec, type Team } from './catalog';
+import { FACE_Z, buildingSpec, unitSpec, type Team } from './catalog';
 import { adornRank, adornRider, boneOf, dressHorse } from './gear';
 import { dressFolk, makePoser, makeVisor, wearHat, type Load, type Poser } from './folk';
 import { makeProp } from './props';
 import { type Action, makeAction } from './action';
+import { CART_WHEEL } from './places3d';
 import { fitTrim, hasTrim } from './trims3d';
 import { makeTown } from './town3d';
 import { craftPaint, repaint } from './craftKit';
@@ -249,6 +250,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
   /** The bone a sculpted soldier's gun hangs on. */
   let gun: Object3D | null = null;
   let hull: Waterline | undefined;
+  let cartWheels: Object3D | null = null;
   {
     const v = assets.fitted(spec.ride, spec.rigH ? { height: spec.rigH } : { length: spec.rideLen ?? 1 }, spec.rideYaw ?? 0);
     if (!v) return null;
@@ -345,6 +347,17 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
         d.position.set(spec.deck.z, spec.deck.y, 0);
         d.rotation.y = Math.PI / 2;
         body.add(d);
+      }
+    }
+    if (spec.tow) {
+      // The horse steps forward into the shafts and the cart rolls behind it.
+      const t = assets.fitted(spec.tow.model, { length: spec.tow.len }, FACE_Z);
+      if (t) {
+        repaint(t, color, LOOKS[faction]?.livery);
+        v.position.x = 0.42;
+        t.position.x = -0.3;
+        body.add(t);
+        cartWheels = t.getObjectByName('wheels') ?? null;
       }
     }
     if (hasTrim(spec.ride)) fitTrim(v.children[0].children[0], spec.ride, gear, rank, color, LOOKS[faction]?.livery);
@@ -451,6 +464,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       if (!dead) {
         if (rideMixer) playRide(anim === 'walk' ? (kind === 'cavalry' || spec.ride?.includes('horse') ? 'run' : 'walk') : anim === 'attack' && spec.ride?.includes('Tank') ? 'idle' : anim === 'attack' ? (spec.folk ? 'idle' : 'attack') : anim === 'work' && rideActions.work && (tool === 'basket' || tool === 'hoe') ? 'work' : 'idle');
         for (const [o, axis, rate] of spinners) o.rotation[axis] += rate * s * power;
+        if (cartWheels && anim === 'walk') cartWheels.rotation.x += (speed / CART_WHEEL) * s;
         for (const r of rotors) r.rotation.y += s * 34 * power;
         if (oars.length) {
           pull += ((anim === 'walk' ? 1 : 0) - pull) * (1 - Math.exp(-s / 0.35));

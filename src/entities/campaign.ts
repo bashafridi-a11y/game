@@ -32,8 +32,8 @@ export const CAMPAIGN = {
 export interface StoryLine {
   text: string;
   caption?: string;
-  /** Camera target: Hollowmere's start, the opponent's, or the land between. */
-  focus?: 'home' | 'enemy' | 'between';
+  /** Camera target: Hollowmere's start, the opponent's, the land between, or the chapter's named place. */
+  focus?: 'home' | 'enemy' | 'between' | 'place';
 }
 
 /** The campaign's opening, narrated before Chapter I. */
@@ -257,7 +257,7 @@ export const CHAPTERS: ChapterDef[] = [
       'Get the salt carts to Saltmouth. At least four must arrive, or the trip will not pay for itself, and Bryn will never hear the end of it from her aunt.',
     ],
     intro: [
-      { caption: 'The Bronze Age · The Saltmouth road', text: 'With the treaty signed, Hollowmere sent its first great caravan down the salt road.', focus: 'home' },
+      { caption: 'The Bronze Age · The Saltmouth road', text: 'With the treaty signed, Hollowmere sent its first great caravan down the salt road.', focus: 'place' },
       { text: 'Six carts of salt, a handful of spears, and Bryn Saltgiver, who had packed four hats.', focus: 'home' },
       { text: 'Along the road waited the Clanless: outcasts who had signed nothing and wanted everything.', focus: 'between' },
     ],

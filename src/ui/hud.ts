@@ -707,7 +707,7 @@ export class Hud {
       const hp = Math.ceil(s.c.health[id]);
       const max = maxHpFor(s, id);
       const uEra = unitEra(owner, kind);
-      const name = displayName(kind, uEra, owner.faction);
+      const name = s.mission?.places?.find((p) => p.building === id)?.title ?? displayName(kind, uEra, owner.faction);
       const frame = el('div', 'portrait');
       const img = el('img');
       showUnit(img, kind, uEra, owner.faction, owner.color, 72);

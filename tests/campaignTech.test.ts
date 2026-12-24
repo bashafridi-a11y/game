@@ -26,7 +26,7 @@ describe('technology in the campaign', () => {
       expect(u.kinds.length + (u.era === null ? 0 : 1) + (u.research === null ? 0 : 1), c.id).toBeGreaterThan(0);
     });
     const kinds = CHAPTERS.flatMap((_, i) => unlocksOf(i).kinds);
-    expect([...kinds].sort()).toEqual(Object.keys(KINDS).sort());
+    expect([...kinds].sort()).toEqual((Object.keys(KINDS) as EntityKind[]).filter((k) => !KINDS[k].story).sort());
     expect(CHAPTERS.map((_, i) => unlocksOf(i).era).filter((e) => e !== null)).toEqual(ERAS.map((_, e) => e));
     expect(CHAPTERS.map((_, i) => unlocksOf(i).research).filter((e) => e !== null)).toEqual(ERAS.map((_, e) => e));
   });

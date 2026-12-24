@@ -33,7 +33,7 @@ export function speakerOf(s: GameState, id: EntityId): Speaker | null {
     return { id, group: arm, band: eraStyle(unitEra(owner, kind)) };
   }
   const band = eraStyle(unitEra(owner, kind));
-  if (s.c.worker[id] || kind === 'worker') return { id, group: 'worker', band };
+  if (s.c.worker[id] || kind === 'worker' || kind === 'saltcart') return { id, group: 'worker', band };
   if (kind === 'healer' || def.heal) return { id, group: 'healer', band };
   if (isSiege(kind) || kind === 'tank' || def.role === 'air') return { id, group: 'crew', band };
   switch (def.role) {

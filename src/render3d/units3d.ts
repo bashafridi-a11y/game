@@ -498,7 +498,7 @@ export function makeRig(look: Look3): Rig {
   const { kind, faction } = look;
   if (kindDef(kind, faction).role === 'cavalry') return horse(look);
   if (kind === 'tank') return tank(look);
-  if (isSiege(kind)) return siege(look);
+  if (isSiege(kind) || kind === 'saltcart') return siege(look);
   if (kind === 'aircraft' || kind === 'drone') return aircraft(look);
   return humanoid(look);
 }

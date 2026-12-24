@@ -74,6 +74,20 @@ export interface Message {
   color?: string;
 }
 
+/** A named spot a chapter sends the player to: marked on the map and the minimap from the start. */
+export interface StoryPlace {
+  name: string;
+  x: number;
+  y: number;
+  /** Arriving within this many tiles counts. */
+  r: number;
+  /** The goal that is met here; the ring on the ground goes once it is settled. */
+  goal: string;
+  /** The building at its heart, and what that is called. */
+  building: EntityId;
+  title: string;
+}
+
 /** Progress of a story mission (scripts in systems/mission.ts, story in entities/campaign.ts). */
 export interface MissionState {
   /** ChapterDef id. */
@@ -86,6 +100,8 @@ export interface MissionState {
   vars: Record<string, number>;
   /** Named entity lists the script tracks (raiders, smelters, the hero). */
   groups: Record<string, EntityId[]>;
+  /** Named spots on the map (absent in chapters without any). */
+  places?: StoryPlace[];
   /** '' while playing, then 'won' or 'lost'. */
   result: '' | 'won' | 'lost';
 }

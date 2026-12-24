@@ -886,6 +886,31 @@ function flakSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   return { canvas: c, ax: gx, ay: gy };
 }
 
+/** A horse and a two-wheeled cart heaped with salt. */
+function cartSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
+  const [c, ctx] = makeCanvas(64, 44);
+  const gx = 32;
+  const gy = 38;
+  groundShadow(ctx, gx, gy - 1, 26, 5);
+  // Horse in the shafts.
+  const step = anim === 'walk' && frame % 2 ? 2 : 0;
+  for (const x of [8, 11, 20, 23]) line(ctx, gx + x, gy - 10, gx + x + (x % 2 ? step : -step), gy - 1, '#5a3a22', 2);
+  ellipse(ctx, gx + 15, gy - 13, 10, 5, '#7a4e2c');
+  line(ctx, gx + 22, gy - 15, gx + 27, gy - 24, '#7a4e2c', 5);
+  ellipse(ctx, gx + 29, gy - 24, 4, 2, '#7a4e2c');
+  rect(ctx, gx + 11, gy - 18, 7, 6, look.color);
+  line(ctx, gx - 4, gy - 11, gx + 18, gy - 11, '#8a6238', 2);
+  // Cart, salt and wheel.
+  ellipse(ctx, gx - 14, gy - 17, 11, 6, '#f4f2ea');
+  rect(ctx, gx - 27, gy - 16, 25, 7, '#8a6238');
+  rect(ctx, gx - 27, gy - 14, 25, 2, look.color);
+  ellipse(ctx, gx - 14, gy - 7, 7, 7, '#5f4122');
+  ellipse(ctx, gx - 14, gy - 7, 5, 5, '#a87c4a');
+  ellipse(ctx, gx - 14, gy - 7, 2, 2, '#3a2816');
+  outline(c);
+  return { canvas: c, ax: gx, ay: gy };
+}
+
 /** Launcher trucks: a tilted block of rocket tubes, or one great missile on its rail. */
 function launcherSprite(look: UnitLook, anim: Anim, frame: number): Sprite {
   const [c, ctx] = makeCanvas(64, 50);
@@ -921,6 +946,7 @@ export function unitFrame(look: UnitLook, anim: Anim, frame: number, tick = 0): 
   const { kind, faction } = look;
   if (kindDef(kind, faction).role === 'cavalry') return horseRider(look, anim, frame);
   if (kind === 'tank') return tankSprite(look, anim, frame);
+  if (kind === 'saltcart') return cartSprite(look, anim, frame);
   if (isSiege(kind)) return siegeSprite(look, anim, frame);
   if (kind === 'aircraft') return aircraftSprite(look, anim, frame, tick);
   if (kind === 'fighter' || kind === 'bomber') return planeSprite(look, anim, frame, tick);
