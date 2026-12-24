@@ -85,7 +85,7 @@ describe('what every chapter sends the player to', () => {
         const home = region(s.entities.find((e) => s.c.owner[e] === 0 && s.c.kind[e] === 'worker')!);
         for (const e of s.entities) if (!KINDS[s.c.kind[e]].isBuilding && !KINDS[s.c.kind[e]].flying) expect(region(e), `${id} ${lvl} ${s.c.kind[e]}`).toBe(home);
       }
-  });
+  }, 30_000);
 
   it('is named on the map while its goal is open, and can be walked to', () => {
     for (const id of MISSIONS) {

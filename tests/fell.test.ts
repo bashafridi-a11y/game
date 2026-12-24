@@ -54,16 +54,15 @@ describe('siege engines clear trees', () => {
     expect(s.c.position[t].x).toBeLessThan(36);
   });
 
-  it('works for every nation and era', () => {
-    for (const f of FACTIONS)
-      for (const [kind, era] of [['siege', 2], ['siege', 4], ['siege', 6], ['siege', 7], ['signature', 3], ['signature', 7]] as Array<[EntityKind, number]>) {
-        const s = forest([f.id, f.id]);
-        s.players[0].era = era;
-        const t = spawn(s, kind, 0, 31.5, 30.5);
-        step(s, [{ type: 'fell', player: 0, ids: [t], x: 37.5, y: 30.5 }]);
-        run(s, 20 * 120);
-        expect(treesNear(s, 37.5, 30.5), `${f.id} ${kind} ${era}`).toBe(0);
-      }
+  it.each(FACTIONS.map((f) => f.id))('works in every era for %s', (id) => {
+    for (const [kind, era] of [['siege', 2], ['siege', 4], ['siege', 6], ['siege', 7], ['signature', 3], ['signature', 7]] as Array<[EntityKind, number]>) {
+      const s = forest([id, id]);
+      s.players[0].era = era;
+      const t = spawn(s, kind, 0, 31.5, 30.5);
+      step(s, [{ type: 'fell', player: 0, ids: [t], x: 37.5, y: 30.5 }]);
+      for (let k = 0; k < 20 * 120 && (k === 0 || s.c.fell[t]); k++) step(s, []);
+      expect(treesNear(s, 37.5, 30.5), `${kind} ${era}`).toBe(0);
+    }
   });
 
   it('are quicker together', () => {
