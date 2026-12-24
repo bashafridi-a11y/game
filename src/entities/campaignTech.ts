@@ -78,7 +78,7 @@ export interface Unlocks {
 }
 
 export function unlocksOf(chapter: number): Unlocks {
-  const kinds = (Object.keys(KINDS) as EntityKind[]).filter((k) => kindChapter(k) === chapter);
+  const kinds = (Object.keys(KINDS) as EntityKind[]).filter((k) => !KINDS[k].story && kindChapter(k) === chapter);
   const era = ERAS.findIndex((_, e) => eraChapter(e) === chapter);
   const research = ERAS.findIndex((_, e) => researchChapter(e) === chapter);
   return {

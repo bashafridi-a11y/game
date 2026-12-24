@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { GOAL, armyOf, startMission } from '../src/systems/mission';
 import { step } from '../src/systems';
-import { removeEntity, spawn, type GameState } from '../src/engine/state';
-import { KINDS } from '../src/entities/types';
+import { deserialize, removeEntity, serialize, spawn, type GameState } from '../src/engine/state';
+import { ResourceKind, idx } from '../src/engine/map';
+import { canReach } from '../src/engine/world';
+import { CHAPTERS } from '../src/entities/campaign';
+import { unlocksOf } from '../src/entities/campaignTech';
+import { KINDS, type EntityKind } from '../src/entities/types';
+import { moveBlock } from '../src/systems/relocate';
+import { canShelter } from '../src/systems/commands';
 
 const run = (s: GameState, sec: number, until?: () => boolean) => {
   for (let i = 0; i < sec * 20 && !(until && until()); i++) step(s, []);
@@ -48,6 +54,53 @@ describe('story campaign, new chapters', () => {
     kill(t, t.mission!.groups.carts.slice(0, 3));
     run(t, 3, () => t.winner >= 0);
     expect(t.mission!.result).toBe('lost');
+  });
+
+  it('caravan: six real carts in the open, and Saltmouth a named town they can reach', () => {
+    for (const lvl of [0, 1, 2, 3]) {
+      const s = startMission('caravan', lvl);
+      const m = s.mission!;
+      const mine = (kind: EntityKind) => s.entities.filter((id) => s.c.owner[id] === 0 && s.c.kind[id] === kind);
+      expect(m.groups.carts).toEqual(mine('saltcart'));
+      expect(m.groups.carts.length).toBe(6);
+      const [town] = m.places!;
+      expect([town.name, s.c.kind[town.building]]).toEqual(['Saltmouth', 'storehouse']);
+      const by = (ids: number[]) => ids.filter((id) => Math.hypot(s.c.position[id].x - town.x, s.c.position[id].y - town.y) < 14).length;
+      expect(by(mine('house'))).toBe(3);
+      expect(mine('house').length).toBeGreaterThan(4);
+      expect(by(mine('dock'))).toBe(1);
+      expect(moveBlock(s, town.building)).not.toBeNull();
+      for (const id of m.groups.carts) {
+        const p = s.c.position[id];
+        expect(canReach(s, 0, p.x, p.y, Math.floor(town.x) - 2, Math.floor(town.y) - 2, Math.floor(town.x) + 2, Math.floor(town.y) + 2)).toBe(true);
+        // No tree hides them from the camera.
+        for (let d = 1; d <= 2; d++) expect(s.map.resource[idx(s.map, Math.floor(p.x) + d, Math.floor(p.y) + d)]).not.toBe(ResourceKind.Tree);
+      }
+      // Nobody is drawn into a fight before the caravan sets out.
+      const hp = () => s.entities.filter((id) => s.c.owner[id] === 0).reduce((a, id) => a + s.c.health[id], 0);
+      const before = hp();
+      run(s, 75);
+      expect(hp()).toBe(before);
+      expect(deserialize(serialize(s)).mission!.places).toEqual(m.places);
+    }
+  });
+
+  it('caravan: driving the carts to the market behind the escort wins', () => {
+    const s = startMission('caravan', 1);
+    const m = s.mission!;
+    const town = m.places![0];
+    step(s, [{ type: 'attackMove', player: 0, ids: armyOf(s, 0), x: town.x - 3, y: town.y - 3 }]);
+    run(s, 60, () => s.winner >= 0);
+    step(s, [{ type: 'move', player: 0, ids: [...m.groups.carts], x: town.x - 3, y: town.y - 3 }]);
+    run(s, 90, () => s.winner >= 0);
+    expect(m.result).toBe('won');
+  });
+
+  it('salt carts belong to the story: not trained, not listed, no shelter', () => {
+    expect(CHAPTERS.some((_, i) => unlocksOf(i).kinds.includes('saltcart'))).toBe(false);
+    expect((Object.keys(KINDS) as EntityKind[]).some((k) => KINDS[k].trains?.includes('saltcart'))).toBe(false);
+    const s = startMission('caravan', 1);
+    expect(canShelter(s, s.mission!.groups.carts[0])).toBe(false);
   });
 
   it('sands: burning the three camps wins', () => {

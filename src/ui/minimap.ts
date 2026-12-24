@@ -159,6 +159,25 @@ export class Minimap {
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
+    // The places a story chapter sends you to, named.
+    for (const w of s.mission?.places ?? []) {
+      const c = this.toMini(w.x, w.y);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 5.5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#1a120a';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffd35a';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.font = '600 11px Palatino, Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(12,8,4,0.9)';
+      ctx.strokeText(w.name, c.x, c.y - 9);
+      ctx.fillStyle = '#ffe08a';
+      ctx.fillText(w.name, c.x, c.y - 9);
+    }
     ctx.fillStyle = '#ffe98a';
     for (const k of s.frontier?.caches ?? []) {
       if (this.vis.fog && !this.vis.fog[idx(s.map, Math.floor(k.x), Math.floor(k.y))]) continue;

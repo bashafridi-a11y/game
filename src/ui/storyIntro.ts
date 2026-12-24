@@ -143,6 +143,8 @@ export class StoryIntro {
     };
     const a = base(0);
     const b = base(1);
+    const spot = this.s.mission?.places?.[0];
+    if (focus === 'place' && spot) return spot;
     if (focus === 'enemy') return b;
     if (focus === 'between') return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     return a;

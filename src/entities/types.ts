@@ -12,7 +12,8 @@ export type EntityKind =
   | 'fisher' | 'warship' | 'siegeship' | 'transport' | 'submarine' | 'destroyer' | 'carrier' | 'missileship'
   | 'fighter' | 'bomber' | 'flaktrack' | 'flak'
   | 'satstation' | 'drone'
-  | 'missiletruck' | 'salvotruck' | 'missilesite' | 'rocketpost' | 'rockettower';
+  | 'missiletruck' | 'salvotruck' | 'missilesite' | 'rocketpost' | 'rockettower'
+  | 'saltcart';
 /** What a building can queue: units, era advancement, strikes, satellite scans, raising a tower or castle a level (`fortify`), and research (see upgrades.ts). */
 export type ProductionItem = EntityKind | 'advance' | 'strike' | 'scan' | 'fortify' | ResearchItem;
 
@@ -130,6 +131,8 @@ export interface KindDef {
   deck?: boolean;
   /** Shoots homing missiles that take time to arrive (systems/missiles.ts): tiles per second, `under` for torpedoes. */
   missile?: { speed: number; under?: boolean };
+  /** Only a story chapter puts it on the map: never trained, never listed among the unlocks. */
+  story?: boolean;
   /** Building that must stand on the shore of open water (docks). */
   coastal?: boolean;
 }
@@ -188,6 +191,8 @@ export const KINDS: Record<EntityKind, KindDef> = {
   worker: { name: 'Worker', size: 1, maxHp: 25, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.6, cost: { food: 50 }, buildTime: 12, attack: { damage: 3, range: 0.6, cooldown: 1.5 }, role: 'civilian' },
   melee: { name: 'Infantry', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 5, speed: 1.4, cost: { food: 45, wood: 15, gold: 5 }, buildTime: 15, attack: { damage: 6, range: 0.7, cooldown: 1.5 }, firearm: { era: 5, range: 3, cooldown: 2.1 }, role: 'infantry' },
   ranged: { name: 'Ranged', size: 1, maxHp: 30, isBuilding: false, popCap: 0, pop: 1, sight: 7, speed: 1.5, cost: { food: 20, wood: 40, gold: 5 }, buildTime: 16, attack: { damage: 5, range: 5, cooldown: 2 }, antiAir: true, role: 'archer' },
+  // The Salt Caravan's cargo: a horse, a driver and a heap of salt. It only drives; the escort does the fighting.
+  saltcart: { name: 'Salt Cart', size: 1, maxHp: 45, isBuilding: false, popCap: 0, pop: 1, sight: 4, speed: 1.4, cost: {}, buildTime: 0, story: true, role: 'civilian' },
   siege: { name: 'Siege Engine', size: 1, maxHp: 60, isBuilding: false, popCap: 0, pop: 2, sight: 7, speed: 0.9, cost: { wood: 120, gold: 60 }, buildTime: 25, attack: { damage: 16, range: 6, cooldown: 4 }, vsBuildings: 3, minEra: 2, role: 'siege' },
   // A nation's own war engine: its weapon and stats live in factions.ts, its names in arsenal.ts.
   signature: { name: 'War Engine', size: 1, maxHp: 65, isBuilding: false, popCap: 0, pop: 3, sight: 8, speed: 0.9, cost: { wood: 130, gold: 110 }, buildTime: 30, attack: { damage: 14, range: 6.5, cooldown: 4 }, vsBuildings: 1, minEra: 3, role: 'siege' },

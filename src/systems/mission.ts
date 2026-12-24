@@ -27,6 +27,8 @@ export const GOAL = { hidden: 0, open: 1, done: 2, failed: 3 } as const;
 const P = 0;
 const E = 1;
 const MIN = 20 * 60;
+/** Tiles from the market at Saltmouth within which a salt cart has arrived. */
+const ARRIVE = 6;
 
 interface Script {
   /** Build the opening position (runs once, after createGame). */
@@ -475,14 +477,22 @@ const SCRIPTS: Record<string, Script> = {
       s.players[P].resources = { wood: 200, food: 200, gold: 100, stone: 100 };
       const h = home(s, P);
       const at = clearStart(s, E);
+      // Saltmouth: a market, its dock on the sea and a few homes, the road side left open.
       const market = place(s, 'storehouse', P, at.x, at.y, 0, 8);
       const mc = market !== null ? centre(s, market) : at;
       m.vars.mx = mc.x;
       m.vars.my = mc.y;
-      m.groups.carts = squad(s, P, h.x + 4, h.y + 4, [['worker', 6]]);
-      squad(s, P, h.x + 6, h.y + 6, [['melee', 4], ['ranged', 2], ['cavalry', 2]]);
+      if (market !== null) m.places = [{ name: 'Saltmouth', x: mc.x, y: mc.y, r: ARRIVE, goal: 'deliver', building: market, title: 'Saltmouth Market' }];
+      // Three pairs of carts on the open grass below the Longhouse, the escort ahead of them on the road.
+      m.groups.carts = [];
+      for (let i = 0; i < 6; i++) m.groups.carts.push(...squad(s, P, h.x + 1 + (i % 3) * 2, h.y + 7 + Math.floor(i / 3) * 2, [['saltcart', 1]]));
+      squad(s, P, h.x + 8, h.y + 10, [['melee', 4], ['ranged', 2], ['cavalry', 2]]);
+      // Hollowmere's own houses first, or the homes at Saltmouth would stand in for them.
+      housing(s, P);
+      place(s, 'dock', P, mc.x - 9, mc.y + 5, 0, 6);
+      for (const [dx, dy] of [[6, -3], [6, 1], [1, 6]]) place(s, 'house', P, mc.x + dx, mc.y + dy, 0, 3);
       const a1 = along(h, mc, 0.5, -4);
-      const a2 = along(h, mc, 0.78, 4);
+      const a2 = along(h, mc, 0.7, 4);
       m.vars.a1x = a1.x;
       m.vars.a1y = a1.y;
       m.vars.a2x = a2.x;
@@ -496,14 +506,14 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, E, c.x, c.y, [['melee', n(m, 2)]]);
     },
     checks: {
-      deliver: (s, m) => (near(s, aliveIn(s, m.groups.carts), m.vars.mx, m.vars.my, 6) >= 4 ? GOAL.done : undefined),
+      deliver: (s, m) => (near(s, aliveIn(s, m.groups.carts), m.vars.mx, m.vars.my, ARRIVE) >= 4 ? GOAL.done : undefined),
       carts: (s, m) => (aliveIn(s, m.groups.carts).length < 4 ? GOAL.failed : undefined),
       camp: allDead('camp'),
       hearth,
     },
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'bryn', 'Six carts, four hats, one road. How hard can it be? Don’t answer that.'));
-      once(s, m, 'hint', secs(s) >= 15, () => line(s, 'maro', 'The salt carts are the six Laborers by the Longhouse. Send the escort ahead, then bring the carts down the road to the market at Saltmouth.'));
+      once(s, m, 'hint', secs(s) >= 15, () => line(s, 'maro', 'The six salt carts stand loaded below the Longhouse. Send the escort ahead, then bring the carts down the road to Saltmouth: the gold mark on your minimap.'));
       const carts = aliveIn(s, m.groups.carts);
       for (const k of ['1', '2']) {
         const x = m.vars[`a${k}x`];

@@ -62,6 +62,8 @@ import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
+import { drawPlaces } from '../render/places';
+import { Places3D, registerCarts } from './places3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawCrewBadges, type CrewBadge } from '../render/crew';
 import { drawGuardMarks, type GuardMark } from '../render/guard';
@@ -367,6 +369,7 @@ export class Renderer3D {
   private scatter: Scatter | null = null;
   private bridges: Group | null = null;
   private frontier: Frontier3D | null = null;
+  private places: Places3D | null = null;
   private wildlife: Wildlife | null = null;
   private blocked = new Set<number>();
   private seed = -1;
@@ -466,6 +469,7 @@ export class Renderer3D {
     registerArms(this.assets);
     registerLaunchers(this.assets);
     registerEngines(this.assets);
+    registerCarts(this.assets);
     registerVehicles(this.assets);
     registerRecon(this.assets);
     void this.assets.load(allModels());
@@ -539,10 +543,11 @@ export class Renderer3D {
   }
 
   private clearWorld(): void {
-    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root, this.bridges, this.frontier?.root]) if (o) this.scene.remove(o);
+    for (const o of [this.groundMesh, this.terrain?.ground, this.terrain?.water, this.nature?.root, this.scatter?.root, this.wildlife?.root, this.bridges, this.frontier?.root, this.places?.root]) if (o) this.scene.remove(o);
     this.fog = new SoftFog();
     this.bridges = null;
     this.frontier = null;
+    this.places = null;
     this.groundMesh = null;
     this.terrain = null;
     this.nature = null;
@@ -572,10 +577,13 @@ export class Renderer3D {
     this.scene.add(this.bridges);
     this.frontier = new Frontier3D(s, this.assets);
     this.scene.add(this.frontier.root);
+    this.places = new Places3D(s);
+    this.scene.add(this.places.root);
     if (this.assets.done) {
       this.mode = 'model';
       // Roads run to where each side's seat stands.
       const seats = s.entities.filter((id) => s.c.kind[id] === 'capital').map((id) => ({ x: s.c.position[id].x + KINDS.capital.size / 2, y: s.c.position[id].y + KINDS.capital.size / 2 }));
+      for (const p of s.mission?.places ?? []) seats.push({ x: p.x, y: p.y });
       const land = makeLand(m, s.seed);
       const tracks = makeTracks(m, s.seed, seats);
       this.terrain = makeTerrain(m, s.seed, tracks, land);
@@ -659,6 +667,7 @@ export class Renderer3D {
     if (this.scatter) this.scatter.update(this.blocked, view);
     this.terrain?.tick(t);
     this.frontier?.update(s, t);
+    this.places?.update(s);
     if (this.wildlife) {
       // Animals keep clear of every unit and building and bolt from soldiers.
       const threats: Array<{ x: number; y: number }> = [];
@@ -811,7 +820,7 @@ export class Renderer3D {
       // Units.
       const look = { kind, era, faction: owner.faction, team: owner.color };
       const ul = unitLook(s, id);
-      const variant = kind === 'worker' ? Math.floor(hash2(id, 3, 7) * 3) : 0;
+      const variant = kind === 'worker' || kind === 'saltcart' ? Math.floor(hash2(id, 3, 7) * 3) : 0;
       const key = models ? `m|${rigKey(look)}|${ul.rank}|${ul.gear}|${variant}` : `u|${rigKey(look)}`;
       let e = this.ents.get(id);
       if (!e || e.key !== key) {
@@ -819,7 +828,7 @@ export class Renderer3D {
         const ringAt = e?.ringAt ?? -1e9;
         const cover = e?.cover;
         if (e) this.scene.remove(e.obj);
-        const big = isVehicle(kind) || !!def.flying || def.role === 'cavalry';
+        const big = isVehicle(kind) || kind === 'saltcart' || !!def.flying || def.role === 'cavalry';
         const mu = models ? makeModelUnit(this.assets, kind, era, owner.faction, owner.color, ul.rank, ul.gear, variant) : null;
         if (mu) {
           e = this.makeEnt(key, false, mu.root, big ? 0.48 : 0.34, owner.color);
@@ -959,7 +968,7 @@ export class Renderer3D {
         }
       }
       if (moving) {
-        const heavy = isVehicle(kind) || kind === 'cavalry';
+        const heavy = isVehicle(kind) || kind === 'saltcart' || kind === 'cavalry';
         if (!def.flying && !def.naval && Math.random() < dt * (heavy ? 7 : 0.9)) this.fx3.emit('dust', ix, uy, iz, 1, heavy ? 0.6 : 0.3);
       }
       if (onScreen && dt > 0 && s.c.mend[id]?.since >= 0 && !s.c.mend[id].broke && Math.random() < dt * 5) {
@@ -1032,7 +1041,7 @@ export class Renderer3D {
       const group = this.groupBadge(id);
       if (sel || hpRatio < 1 || carry || rank || fleeing || group) {
         const top = project(ix, (e.air ? e.air.y + flightAlt(kind) * (e.air.up - 1) : uy) + e.height + 0.1, iz);
-        const big = isVehicle(kind) || kind === 'cavalry' || !!def.winged;
+        const big = isVehicle(kind) || kind === 'saltcart' || kind === 'cavalry' || !!def.winged;
         bars.push({ x: top.x, y: top.y - 4, w: big ? 22 : 16, hp: sel || hpRatio < 1 ? hpRatio : -1, carry, rank, flare, fleeing, group });
       }
     }
@@ -1582,6 +1591,7 @@ export class Renderer3D {
 
     drawCrewBadges(b, crews, left, top, cam.zoom);
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
+    drawPlaces(b, s, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.guards?.length) drawGuardMarks(b, overlay.guards, left, top, cam.zoom, this.time, (x, y, alt) => (groundY(m, x, y) + alt) * HEIGHT_PX);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.scans?.length) drawScans(b, overlay.scans, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);

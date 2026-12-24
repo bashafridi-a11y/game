@@ -313,10 +313,10 @@ export function lineTiles(x0: number, y0: number, x1: number, y1: number): Array
   return out;
 }
 
-/** Foot soldiers, workers, healers and heroes can shelter; machines and riders can't. */
+/** Foot soldiers, workers, healers and heroes can shelter; machines, carts and riders can't. */
 export function canShelter(s: GameState, id: EntityId): boolean {
   const role = defOf(s, id).role;
-  return !KINDS[s.c.kind[id]].isBuilding && (role === 'infantry' || role === 'archer' || role === 'civilian' || role === 'support');
+  return !KINDS[s.c.kind[id]].isBuilding && s.c.kind[id] !== 'saltcart' && (role === 'infantry' || role === 'archer' || role === 'civilian' || role === 'support');
 }
 
 /** Anyone who walks can board a transport (soldiers, riders, machines, workers); ships and aircraft can't. */

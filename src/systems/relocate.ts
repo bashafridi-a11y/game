@@ -41,6 +41,7 @@ function foesNear(s: GameState, player: number, x: number, y: number, size: numb
 export function moveBlock(s: GameState, id: EntityId): string | null {
   const def = KINDS[s.c.kind[id]];
   if (!def?.isBuilding) return 'Only buildings can be moved';
+  if (s.mission?.places?.some((p) => p.building === id)) return 'The story needs it here';
   if (s.c.construction[id] !== undefined) return s.c.moving[id] ? 'Already moving' : 'Finish building it first';
   const p = s.c.position[id];
   return foesNear(s, s.c.owner[id], p.x, p.y, def.size) ? 'Enemies are too close' : null;

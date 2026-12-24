@@ -12,7 +12,7 @@ import type { Tack } from './gear';
  * Yaw offsets turn a model so that it faces +X, the renderer's forward axis.
  * KayKit and Quaternius characters face +Z (yaw +PI/2).
  */
-const FACE_Z = Math.PI / 2;
+export const FACE_Z = Math.PI / 2;
 
 export type Team = 'blue' | 'red';
 
@@ -105,6 +105,8 @@ export interface UnitSpec {
   broadside?: boolean;
   /** Ship: a model carried on deck (siege engine), fitted to `len` tiles, `y` tiles above the waterline and `z` ahead of the middle. */
   deck?: { model: string; len: number; y: number; z: number };
+  /** A cart behind the horse: its model and length in tiles. */
+  tow?: { model: string; len: number };
   /** Rocket pods on the roof (rocket artillery). */
   rack?: boolean;
   /** Paint the model's owner-colour material (`baked-owner`) in the team colour. */
@@ -224,6 +226,8 @@ function commonSpec(kind: EntityKind, era: number, faction: string, variant = 0)
         engine('proc/rockettruck', 1.65),
         engine('proc/railcrawler', 1.65),
       ], era);
+    case 'saltcart':
+      return { ride: `real/horse-${(['bay', 'chestnut', 'grey'] as const)[variant % 3]}`, rideLen: 0.92, rideYaw: FACE_Z, tack: 'blanket', tow: { model: 'proc/saltcart', len: 1.15 } };
     case 'signature':
       return warEngine(faction, era);
     case 'tank':
