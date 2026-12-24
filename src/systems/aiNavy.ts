@@ -1,4 +1,4 @@
-import { ResourceKind, SEA_MIN, idx, inBounds, isSailable } from '../engine/map';
+import { coastRange, ResourceKind, SEA_MIN, idx, inBounds, isSailable } from '../engine/map';
 import { populationOf, populationWithQueued, type EntityId, type GameState, type Resources } from '../engine/state';
 import { SEA, canAfford, distToEntity, nearestResource, regionLabels, regionSizes } from '../engine/world';
 import { hiddenFrom } from '../engine/depth';
@@ -18,9 +18,9 @@ import { findSpot } from './ai';
  */
 
 /** How far from home the AI looks for a coast to build on. */
-const COAST_RANGE = 24;
+const COAST_RANGE = coastRange;
 /** How far from the enemy's town their coast may be for a fleet to be worth it. */
-const FOE_COAST_RANGE = 20;
+const FOE_COAST_RANGE = (size: number) => coastRange(size) - 4;
 
 function mine(s: GameState, p: number, kind: EntityKind): EntityId[] {
   return s.entities.filter((id) => s.c.owner[id] === p && s.c.kind[id] === kind);
@@ -102,7 +102,7 @@ export function navyThink(s: GameState, p: number, ctx: NavyContext): Partial<Re
   const res = pl.resources;
   const { home, workers, saving, foeHome } = ctx;
   const issue = (cmd: Parameters<typeof applyCommand>[1]) => applyCommand(s, cmd);
-  const coast = coastNear(s, home[0], home[1], COAST_RANGE);
+  const coast = coastNear(s, home[0], home[1], COAST_RANGE(s.map.width));
   if (!coast) return null;
   const sea = seaOf(s, coast);
   const docks = mine(s, p, 'dock');
@@ -142,7 +142,7 @@ export function navyThink(s: GameState, p: number, ctx: NavyContext): Partial<Re
   }
 
   // A fleet, if this sea reaches the enemy's shore.
-  const foeCoast = foeHome && coastNear(s, foeHome[0], foeHome[1], FOE_COAST_RANGE, sea);
+  const foeCoast = foeHome && coastNear(s, foeHome[0], foeHome[1], FOE_COAST_RANGE(s.map.width), sea);
   if (!foeCoast || !available(s, p, 'warship')) return null;
   const ships = s.entities.filter((id) => s.c.owner[id] === p && FLEET_KINDS.includes(s.c.kind[id]));
   const shipWant = Math.min(10, Math.round((2 + pl.era) * lv.waveSize));

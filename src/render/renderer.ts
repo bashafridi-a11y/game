@@ -397,7 +397,7 @@ export class Renderer {
 
     // Fog of war: a low-res alpha map blitted with smoothing for soft edges.
     if (vis.fog) {
-      this.fog.update(m, vis.fog, this.time);
+      this.fog.update(m, vis.fog, this.time, { left, top, width: bw, height: bh });
       this.fog.draw(b, left, top, bw, bh);
     }
 

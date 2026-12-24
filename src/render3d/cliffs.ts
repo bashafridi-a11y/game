@@ -156,3 +156,31 @@ export function landMesh(m: TileMap, land: Land, pad: number): { pos: Float32Arr
     }
   return { pos: new Float32Array(pos), index: new Uint32Array(index) };
 }
+
+/** Sort a mesh's triangles into squares of `size` tiles, each with a sphere round its corners. */
+export function cells(pos: Float32Array, index: Uint32Array, size: number): Array<{ index: Uint32Array; centre: [number, number, number]; radius: number }> {
+  const lists = new Map<number, number[]>();
+  for (let k = 0; k < index.length; k += 3) {
+    const [a, b, c] = [index[k] * 3, index[k + 1] * 3, index[k + 2] * 3];
+    const cx = Math.floor((pos[a] + pos[b] + pos[c]) / 3 / size) + 64;
+    const cz = Math.floor((pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3 / size) + 64;
+    const key = cz * 1024 + cx;
+    let l = lists.get(key);
+    if (!l) lists.set(key, (l = []));
+    l.push(index[k], index[k + 1], index[k + 2]);
+  }
+  return [...lists.values()].map((l) => {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const i of l)
+      for (let d = 0; d < 3; d++) {
+        lo[d] = Math.min(lo[d], pos[i * 3 + d]);
+        hi[d] = Math.max(hi[d], pos[i * 3 + d]);
+      }
+    return {
+      index: Uint32Array.from(l),
+      centre: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2],
+      radius: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2,
+    };
+  });
+}

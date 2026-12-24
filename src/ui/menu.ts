@@ -6,7 +6,7 @@ import { openControls } from './controls';
 import { openManual } from './manual';
 import { modalOpen } from './modal';
 import { confirmQuit } from './quit';
-import { MAP_TYPES } from '../entities/maptypes';
+import { MAP_SIZES, MAP_TYPES, mapSizeOf } from '../entities/maptypes';
 import { showCampaignMenu } from './campaign';
 
 export interface GameSetup {
@@ -20,6 +20,8 @@ export interface GameSetup {
   difficulty: number;
   /** Land type id (entities/maptypes.ts). */
   map: string;
+  /** Map size id (entities/maptypes.ts). */
+  size?: string;
 }
 
 /** The order of the tiles and of the number keys. */
@@ -56,6 +58,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     opponent: saved?.opponent && (saved.opponent === 'random' || FACTIONS.some((f) => f.id === saved.opponent)) ? saved.opponent : 'random',
     difficulty: typeof saved?.difficulty === 'number' && DIFFICULTIES[saved.difficulty] ? saved.difficulty : DEFAULT_DIFFICULTY,
     map: [options.initialMap, saved?.map].find((m) => MAP_TYPES.some((t) => t.id === m)) ?? MAP_TYPES[0].id,
+    size: mapSizeOf(saved?.size).id,
   };
 
   return new Promise((resolve) => {
@@ -156,8 +159,25 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
       landChips.append(b);
     }
     landRow.append(landChips);
+    // Size: how far apart the homes lie.
+    const sizeRow = div('setup-row');
+    sizeRow.append(div('setup-label', 'Map size'));
+    const sizeChips = div('chips');
+    const sizeEls = new Map<string, HTMLButtonElement>();
+    for (const m of MAP_SIZES) {
+      const b = chip(m.name);
+      b.dataset.size = m.id;
+      b.title = m.blurb;
+      b.addEventListener('click', () => {
+        pick.size = m.id;
+        refresh();
+      });
+      sizeEls.set(m.id, b);
+      sizeChips.append(b);
+    }
+    sizeRow.append(sizeChips);
     const landBlurb = div('setup-blurb');
-    opts.append(landRow, landBlurb, oppRow, diffRow, diffBlurb);
+    opts.append(landRow, sizeRow, landBlurb, oppRow, diffRow, diffBlurb);
 
     // --- Buttons.
     const actions = div('setup-actions');
@@ -199,11 +219,12 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
       diffEls.forEach((el, i) => el.classList.toggle('active', i === pick.difficulty));
       diffBlurb.textContent = DIFFICULTIES[pick.difficulty].blurb;
       for (const [id, el] of landEls) el.classList.toggle('active', id === pick.map);
-      landBlurb.textContent = MAP_TYPES.find((m) => m.id === pick.map)!.blurb;
+      for (const [id, el] of sizeEls) el.classList.toggle('active', id === pick.size);
+      landBlurb.textContent = `${MAP_TYPES.find((m) => m.id === pick.map)!.blurb} ${mapSizeOf(pick.size).blurb}`;
     };
     const go = (mode: GameSetup['mode']) => {
       window.removeEventListener('keydown', onKey);
-      store()?.setItem(STORE, JSON.stringify({ faction: pick.faction, opponent: pick.opponent, difficulty: pick.difficulty, map: pick.map }));
+      store()?.setItem(STORE, JSON.stringify({ faction: pick.faction, opponent: pick.opponent, difficulty: pick.difficulty, map: pick.map, size: pick.size }));
       wrap.remove();
       resolve({ ...pick, mode });
     };

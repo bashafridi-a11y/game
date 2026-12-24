@@ -87,6 +87,17 @@ describe('what every chapter sends the player to', () => {
       }
   }, 30_000);
 
+  it('puts the player\'s people where no tree hides them', () => {
+    for (const id of MISSIONS) {
+      const s = startMission(id, 1);
+      for (const e of s.entities) {
+        const def = KINDS[s.c.kind[e]];
+        if (s.c.owner[e] !== 0 || def.isBuilding || def.flying || def.naval) continue;
+        for (let d = 1; d <= 2; d++) expect(s.map.resource[idx(s.map, Math.floor(at(s, e).x) + d, Math.floor(at(s, e).y) + d)], `${id} ${s.c.kind[e]}`).not.toBe(ResourceKind.Tree);
+      }
+    }
+  }, 30_000);
+
   it('is named on the map while its goal is open, and can be walked to', () => {
     for (const id of MISSIONS) {
       const s = startMission(id, 1);
@@ -105,7 +116,7 @@ describe('what every chapter sends the player to', () => {
       for (const g of Object.keys(m.goals)) m.goals[g] = GOAL.done;
       expect(storyPlaces(s)).toEqual(m.places ?? []);
     }
-  });
+  }, 30_000);
 
   it('loses its name when it falls', () => {
     const s = startMission('sands', 1);

@@ -1,5 +1,5 @@
 import { hash2 } from './rng';
-import { Biome, mapTypeOf } from '../entities/maptypes';
+import { BASE_TILES, Biome, mapTypeOf } from '../entities/maptypes';
 
 export const enum Terrain {
   Grass = 0,
@@ -154,6 +154,20 @@ export interface StartSpot {
   y: number;
 }
 
+/** How far from its town a side can expect the sea, in tiles: 24 on the smallest maps, more on larger ones. */
+export function coastRange(size: number): number {
+  return 24 + Math.round(Math.max(0, size - BASE_TILES) * 0.2);
+}
+
+/** The two homes, in opposite corners. Larger maps leave more country behind each. */
+export function startSpots(size: number): StartSpot[] {
+  const inset = 14 + Math.round(Math.max(0, size - BASE_TILES) * 0.1);
+  return [
+    { x: inset, y: inset },
+    { x: size - 1 - inset, y: size - 1 - inset },
+  ];
+}
+
 const N4: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /**
@@ -174,6 +188,8 @@ export interface Homeland {
 export function generateMap(width: number, height: number, seed: number, starts: StartSpot[], type = 'greenvale', homelands: Homeland[] = []): TileMap {
   const T = mapTypeOf(type);
   const n = width * height;
+  /** How many times the land of the smallest map this one has. */
+  const area = Math.max(1, n / (BASE_TILES * BASE_TILES));
   const m: TileMap = {
     width,
     height,
@@ -230,6 +246,8 @@ export function generateMap(width: number, height: number, seed: number, starts:
   // the map's far corners so land bridges still join the two shores.
   if (T.sea) {
     const umax = (width - 1) / Math.SQRT2;
+    // On larger maps the sea widens rather than the shores: harbours stay within reach of the towns.
+    const reach = Math.max(width * 0.11, Math.hypot(width / 2 - starts[0].x, height / 2 - starts[0].y) - (32 + Math.max(0, width - BASE_TILES) * 0.1));
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
         const u = (x + 0.5 - (y + 0.5)) / Math.SQRT2;
@@ -237,7 +255,7 @@ export function generateMap(width: number, height: number, seed: number, starts:
         const t = Math.abs(u) / umax;
         const taper = t < 0.48 ? 1 : t > 0.7 ? 0 : 1 - (t - 0.48) / 0.22;
         if (taper <= 0 || distToStart(x, y) < 13) continue;
-        const half = (width * 0.11 + valueNoise(u / 7, 9.5, seed + 451) * 3) * Math.sqrt(taper);
+        const half = (reach + valueNoise(u / 7, 9.5, seed + 451) * 3) * Math.sqrt(taper);
         const off = (valueNoise(u / 10, 1.5, seed + 450) - 0.5) * 6;
         if (Math.abs(d - off) < half) m.terrain[idx(m, x, y)] = Terrain.Water;
       }
@@ -282,13 +300,15 @@ export function generateMap(width: number, height: number, seed: number, starts:
   if (T.river) {
     const span = width * Math.SQRT2;
     const kinds = T.climate === 'mixed' ? [Terrain.Ford, Terrain.Bridge, Terrain.Ford] : [Terrain.Bridge, Terrain.Ford, Terrain.Bridge];
-    [0.24, 0.5, 0.76].forEach((f, k) => {
+    // Three crossings, and two more for every further 64 tiles or so of river.
+    const count = 3 + 2 * Math.round(Math.max(0, width - BASE_TILES) / BASE_TILES);
+    Array.from({ length: count }, (_, k) => 0.24 + (0.52 * k) / (count - 1)).forEach((f, k) => {
       const u = (f - 0.5) * span * 0.9;
       const d = riverOff(u);
       // x - y = u*sqrt2, x + y = (W-1) + d*sqrt2
       const cx = Math.round((u * Math.SQRT2 + width - 1 + d * Math.SQRT2) / 2);
       const cy = Math.round((width - 1 + d * Math.SQRT2 - u * Math.SQRT2) / 2);
-      const kind = kinds[k];
+      const kind = kinds[k % 2];
       const rows = kind === Terrain.Bridge ? 2 : 3;
       for (let r = 0; r < rows; r++) {
         const y = cy - (rows >> 1) + r;
@@ -409,7 +429,8 @@ export function generateMap(width: number, height: number, seed: number, starts:
   });
 
   // --- Contested mines and berry patches mid-map (plateaus favoured: worth holding).
-  for (let k = 0; k < 8; k++) {
+  const wild = Math.round(8 * (1 + (area - 1) * 0.8));
+  for (let k = 0; k < wild; k++) {
     const x = 8 + Math.floor(hash2(k, 1, seed + 50) * (width - 16));
     const y = 8 + Math.floor(hash2(k, 2, seed + 50) * (height - 16));
     if (distToStart(x, y) < 14) continue;
@@ -480,9 +501,10 @@ function placeFish(m: TileMap, starts: StartSpot[], seed: number): void {
   for (const st of starts) {
     // Nearest open water within reach of the town: a fishing ground of up to five shoals.
     let best: [number, number] | null = null;
-    let bestD = 24;
-    for (let y = Math.max(0, st.y - 24); y <= Math.min(m.height - 1, st.y + 24); y++)
-      for (let x = Math.max(0, st.x - 24); x <= Math.min(m.width - 1, st.x + 24); x++) {
+    const range = coastRange(m.width);
+    let bestD = range;
+    for (let y = Math.max(0, st.y - range); y <= Math.min(m.height - 1, st.y + range); y++)
+      for (let x = Math.max(0, st.x - range); x <= Math.min(m.width - 1, st.x + range); x++) {
         const d = Math.hypot(x - st.x, y - st.y);
         if (d < bestD && open(x, y)) {
           bestD = d;
@@ -507,12 +529,13 @@ function placeFish(m: TileMap, starts: StartSpot[], seed: number): void {
  * Forests must never seal a start off from the others. If no open path joins
  * two starts, cut the cheapest one through the woods (two tiles wide, so an
  * army can march it): trees cost a little more to cross than open ground,
- * mines and water can't be crossed.
+ * water and cliffs a great deal more, and mines can't be crossed.
  */
 function forestRoad(m: TileMap, a: StartSpot, b: StartSpot): void {
   const n = m.width * m.height;
   const ground = (i: number) => m.terrain[i] !== Terrain.Water && m.terrain[i] !== Terrain.Cliff;
-  const cost = (i: number) => (!ground(i) ? -1 : m.resource[i] === ResourceKind.Tree ? 6 : m.resource[i] === ResourceKind.None || m.resource[i] === ResourceKind.Crop ? 1 : -1);
+  // Last resort, where water or rock parts them: a ford, or a way cut up the cliff.
+  const cost = (i: number) => (!ground(i) ? 30 : m.resource[i] === ResourceKind.Tree ? 6 : m.resource[i] === ResourceKind.None || m.resource[i] === ResourceKind.Crop ? 1 : -1);
   const from = idx(m, a.x, a.y);
   const to = idx(m, b.x, b.y);
   if (reachable(m, from, to)) return;
@@ -544,10 +567,12 @@ function forestRoad(m: TileMap, a: StartSpot, b: StartSpot): void {
     for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]] as const) {
       if (!inBounds(m, x + dx, y + dy)) continue;
       const j = idx(m, x + dx, y + dy);
-      if (m.resource[j] === ResourceKind.Tree) {
+      if (m.resource[j] === ResourceKind.Tree || m.resource[j] === ResourceKind.Fish) {
         m.resource[j] = ResourceKind.None;
         m.amount[j] = 0;
       }
+      if (m.terrain[j] === Terrain.Water) m.terrain[j] = Terrain.Ford;
+      else if (m.terrain[j] === Terrain.Cliff && dx === 0 && dy === 0) makeRamp(m, j);
     }
   }
 }
@@ -580,42 +605,44 @@ function reachable(m: TileMap, i: number, j: number): boolean {
 function connectRegions(m: TileMap, home: StartSpot, seed: number): void {
   const n = m.width * m.height;
   const walk = (i: number) => m.terrain[i] !== Terrain.Water && m.terrain[i] !== Terrain.Cliff;
-  for (let guard = 0; guard < 60; guard++) {
-    const comp = new Int32Array(n).fill(-1);
+  /** Regions nothing can be done for (islands), by their first tile. */
+  const cutOff = new Set<number>();
+  const rounds = Math.ceil(60 * Math.max(1, n / (BASE_TILES * BASE_TILES)));
+  const comp = new Int32Array(n);
+  const q = new Int32Array(n);
+  const w = m.width;
+  for (let guard = 0; guard < rounds; guard++) {
+    comp.fill(-1);
     const sizes: number[] = [];
+    const firsts: number[] = [];
     const startI = idx(m, home.x, home.y);
     let c = 0;
-    const order = [startI, ...Array.from({ length: n }, (_, i) => i)];
-    for (const s0 of order) {
+    for (let k = -1; k < n; k++) {
+      const s0 = k < 0 ? startI : k;
       if (comp[s0] >= 0 || !walk(s0)) continue;
-      const q = [s0];
+      // Written out plainly: this runs over the whole map once for every cliff that needs a way up.
+      let head = 0;
+      let size = 1;
+      q[0] = s0;
       comp[s0] = c;
-      let size = 0;
-      while (q.length) {
-        const cur = q.pop()!;
-        size++;
-        const x = cur % m.width;
-        const y = (cur / m.width) | 0;
-        for (const [dx, dy] of N4) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (!inBounds(m, nx, ny)) continue;
-          const ni = idx(m, nx, ny);
-          if (comp[ni] < 0 && walk(ni)) {
-            comp[ni] = c;
-            q.push(ni);
-          }
-        }
+      while (head < size) {
+        const cur = q[head++];
+        const x = cur % w;
+        if (x > 0 && comp[cur - 1] < 0 && walk(cur - 1)) comp[(q[size++] = cur - 1)] = c;
+        if (x < w - 1 && comp[cur + 1] < 0 && walk(cur + 1)) comp[(q[size++] = cur + 1)] = c;
+        if (cur >= w && comp[cur - w] < 0 && walk(cur - w)) comp[(q[size++] = cur - w)] = c;
+        if (cur < n - w && comp[cur + w] < 0 && walk(cur + w)) comp[(q[size++] = cur + w)] = c;
       }
       sizes.push(size);
+      firsts.push(s0);
       c++;
     }
     // Component 0 holds the home start. Link the largest unlinked one.
     let target = -1;
-    for (let k = 1; k < c; k++) if (sizes[k] >= 6 && (target < 0 || sizes[k] > sizes[target])) target = k;
+    for (let k = 1; k < c; k++) if (sizes[k] >= 6 && !cutOff.has(firsts[k]) && (target < 0 || sizes[k] > sizes[target])) target = k;
     if (target < 0) {
       // Leftover pockets too small to matter become rock.
-      for (let i = 0; i < n; i++) if (comp[i] > 0 && m.terrain[i] !== Terrain.Ford && m.terrain[i] !== Terrain.Bridge) m.terrain[i] = Terrain.Cliff;
+      for (let i = 0; i < n; i++) if (comp[i] > 0 && sizes[comp[i]] < 6 && m.terrain[i] !== Terrain.Ford && m.terrain[i] !== Terrain.Bridge) m.terrain[i] = Terrain.Cliff;
       return;
     }
     // Rim tiles touching both the home region and the target region.
@@ -649,7 +676,7 @@ function connectRegions(m: TileMap, home: StartSpot, seed: number): void {
             changed = true;
           }
         }
-      if (!changed) return;
+      if (!changed) cutOff.add(firsts[target]);
       continue;
     }
     const pick = (list: number[]) => list.reduce((b, i) => (hash2(i, 3, seed + 31) < hash2(b, 3, seed + 31) ? i : b), list[0]);
