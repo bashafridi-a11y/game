@@ -1,3 +1,4 @@
+import { storyName, storyUnits } from '../systems/mission';
 import { isSecondary } from './selection';
 import { ResourceKind, Terrain, idx } from '../engine/map';
 import { scanRadius, type GameState } from '../engine/state';
@@ -163,7 +164,11 @@ export class Minimap {
     for (const w of s.mission?.places ?? []) {
       const c = this.toMini(w.x, w.y);
       ctx.beginPath();
-      ctx.arc(c.x, c.y, 5.5, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y, w.short ? 6.5 : 5.5, 0, Math.PI * 2);
+      if (w.short) {
+        ctx.fillStyle = '#1a120a';
+        ctx.fill();
+      }
       ctx.strokeStyle = '#1a120a';
       ctx.lineWidth = 3.5;
       ctx.stroke();
@@ -174,9 +179,33 @@ export class Minimap {
       ctx.textAlign = 'center';
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(12,8,4,0.9)';
-      ctx.strokeText(w.name, c.x, c.y - 9);
+      // A numbered stop carries its number inside the ring.
+      const ty = w.short ? c.y + 4 : c.y - 9;
+      if (!w.short) ctx.strokeText(w.name, c.x, ty);
       ctx.fillStyle = '#ffe08a';
-      ctx.fillText(w.name, c.x, c.y - 9);
+      ctx.fillText(w.short ?? w.name, c.x, ty);
+    }
+    // Whoever the story turns on: a gold dot each, and the name when there is only one.
+    const lead = storyUnits(s);
+    for (const id of lead) {
+      const p = s.c.position[id];
+      const c = this.toMini(p.x, p.y);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd35a';
+      ctx.fill();
+      ctx.strokeStyle = '#1a120a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      if (lead.length > 1) continue;
+      const name = storyName(s, id)!.name;
+      ctx.font = '600 11px Palatino, Georgia, serif';
+      ctx.textAlign = 'left';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(12,8,4,0.9)';
+      ctx.strokeText(name, c.x + 6, c.y + 4);
+      ctx.fillStyle = '#ffe08a';
+      ctx.fillText(name, c.x + 6, c.y + 4);
     }
     ctx.fillStyle = '#ffe98a';
     for (const k of s.frontier?.caches ?? []) {

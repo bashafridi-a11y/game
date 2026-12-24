@@ -4,7 +4,7 @@ import { drawLoadMark, type ResourceGlyph } from './glyphs';
 import { drawAttackLines, type AttackLines } from './attackLines';
 import { drawScans, type ScanMark } from './scans';
 import { drawGuardMarks, type GuardMark } from './guard';
-import { drawPlaces } from './places';
+import { drawPlaces, drawStoryUnits } from './places';
 import { drawRallyFlags, type RallyFlag } from './rally';
 import { HALF_W, TILE_H, worldToScreen } from '../engine/iso';
 import { ResourceKind, idx, inBounds } from '../engine/map';
@@ -403,6 +403,7 @@ export class Renderer {
 
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time);
     drawPlaces(b, s, left, top, cam.zoom, this.time);
+    drawStoryUnits(b, s, left, top, cam.zoom, this.time, interp);
     if (overlay.attacks?.lines.length) drawAttackLines(b, overlay.attacks.lines, overlay.attacks.age, left, top, cam.zoom, this.time);
     if (overlay.guards?.length) drawGuardMarks(b, overlay.guards, left, top, cam.zoom, this.time);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time);

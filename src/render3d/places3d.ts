@@ -125,7 +125,7 @@ export class Places3D {
 
   constructor(s: GameState) {
     for (const place of s.mission?.places ?? []) {
-      if (!alive(s, place.building)) continue;
+      if (place.plain || !alive(s, place.building)) continue;
       const color = s.players[s.c.owner[place.building]].color;
       const group = new Group();
       for (const p of MARKET) {
