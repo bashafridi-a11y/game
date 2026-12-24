@@ -1,6 +1,6 @@
 import { HALF_W, worldToScreen } from '../engine/iso';
 import type { GameState } from '../engine/state';
-import { GOAL, storyName, storyUnits } from '../systems/mission';
+import { GOAL, storyName, storyPlaces, storyUnits } from '../systems/mission';
 
 /**
  * Name of each place a story chapter sends the player to, and the ring to reach
@@ -8,8 +8,8 @@ import { GOAL, storyName, storyUnits } from '../systems/mission';
  * everyone knows the way to market. `lift` is the ground height in zoom-1 screen px.
  */
 export function drawPlaces(ctx: CanvasRenderingContext2D, s: GameState, left: number, top: number, zoom: number, timeMs: number, lift: (x: number, y: number) => number = () => 0): void {
-  const places = s.mission?.places;
-  if (!places?.length) return;
+  const places = storyPlaces(s);
+  if (!places.length) return;
   const k = Math.max(0.7, 1 / zoom);
   ctx.save();
   ctx.textAlign = 'center';

@@ -431,6 +431,7 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'camp', text: 'Burn the Ashen war camp on the moor', hidden: true },
       { id: 'hearth', text: 'Keep the Keep standing', keep: true },
     ],
+    follow: { group: 'warlord', name: 'Brannagh', title: 'Brannagh the Unburnt' },
     debrief:
       'Brannagh limped home to the moor without his banner, which Rowan hung over her fireplace. The harvest came in, the taxes went out, and the vale ate well that winter. The next Brannagh, sadly, went looking for something more impressive than a banner.',
     defeat: 'The Black Banner flies over the vale. Rowan would not stand for it. Neither should you.',
@@ -463,6 +464,7 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'admiral', text: 'Admiral Quillon Vane must survive', keep: true },
       { id: 'hearth', text: 'Keep the highland camp standing', keep: true },
     ],
+    follow: { group: 'admiral', name: 'Vane', title: 'Admiral Quillon Vane' },
     debrief:
       'The Cinder Crown was melted down and recast as a very ugly bell, which Hollowmere rings at every new year. The Ashen and the river folk have been rude to each other ever since, but they have not been at war.',
     defeat: 'The Cinder Crown still sits on Brannagh’s head. The Admiral would like another go.',

@@ -84,12 +84,14 @@ export interface StoryPlace {
   /** The goal that is met here; the ring on the ground goes once it is settled. */
   goal: string;
   /** The building at its heart, and what that is called. */
-  building: EntityId;
-  title: string;
+  building?: EntityId;
+  title?: string;
   /** A number for the minimap, drawn inside the ring in place of the name. */
   short?: string;
   /** Just the building: no market stalls round it. */
   plain?: boolean;
+  /** A prison pen stands here, with the captives inside, until the goal is met. */
+  pen?: boolean;
   /** Not the next stop on the way: no ring yet, or no longer. */
   wait?: boolean;
 }

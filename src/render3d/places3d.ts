@@ -1,6 +1,7 @@
 import { Group } from 'three';
 import { Terrain, idx, inBounds } from '../engine/map';
 import { alive, type GameState, type StoryPlace } from '../engine/state';
+import { storyPlaces } from '../systems/mission';
 import type { Assets } from './assets';
 import { Craft, type Paint, type V } from './craftKit';
 import { groundY } from './height';
@@ -8,7 +9,7 @@ import { cask, chest, sailor } from './shipKit';
 
 /**
  * Story scenery: the salt carts of the caravan (`proc/saltcart`) and the open-air
- * market round a named place of a chapter. Metres, front toward +Z, ground at y = 0.
+ * market round a named place of a chapter, and the pen that holds the captives of The Cinder Crown. Metres, front toward +Z, ground at y = 0.
  */
 
 /** Tiles per metre for the market's stalls, a little larger than life like the people. */
@@ -111,6 +112,49 @@ const MARKET: Array<{ at: [number, number]; yaw: number; make: (c: Craft) => voi
   { at: [1.0, -2.5], yaw: Math.PI / 4, make: gatePost },
 ];
 
+/** Half the width of the prison pen, in metres. */
+const PEN = 4.2;
+
+/** A pen of sharpened stakes with a barred gate, straw on the ground, and the captive farmers looking out. */
+function pen(c: Craft): void {
+  const stake = (x: number, z: number, i: number) => {
+    const h = 1.75 + ((i * 7) % 5) * 0.09;
+    c.rod(i % 3 ? 'wood' : 'woodDark', [x, 0, z], [x + ((i % 4) - 1.5) * 0.025, h, z], 0.13, 0.11, 7);
+    c.rod('wood', [x, h, z], [x, h + 0.32, z], 0.11, 0.01, 7);
+  };
+  const n = 26;
+  for (let i = 0; i < n; i++) {
+    const t = ((i + 0.5) / n - 0.5) * 2 * PEN;
+    // The two far sides are a solid palisade; the near ones an open rail, so the captives can be seen.
+    stake(t, -PEN, i);
+    stake(-PEN, t, i + 3);
+  }
+  for (const y of [0.6, 1.35]) {
+    c.beam('woodDark', [-PEN, y, -PEN + 0.16], [PEN, y, -PEN + 0.16], 0.1);
+    c.beam('woodDark', [-PEN + 0.16, y, -PEN], [-PEN + 0.16, y, PEN], 0.1);
+  }
+  for (let i = 0; i <= 6; i++) {
+    const t = (i / 6 - 0.5) * 2 * PEN;
+    stake(PEN, t, i * 3);
+    stake(t, PEN, i * 3 + 1);
+  }
+  for (const y of [0.4, 0.85, 1.3]) {
+    c.beam('wood', [PEN, y, -PEN], [PEN, y, PEN], 0.1);
+    c.beam('wood', [-PEN, y, PEN], [PEN, y, PEN], 0.1);
+  }
+  // The gate, chained shut.
+  for (let i = 0; i < 5; i++) c.rod('iron', [-0.8 + i * 0.4, 0, PEN + 0.12], [-0.8 + i * 0.4, 1.9, PEN + 0.12], 0.05);
+  c.box('iron', 0, 1.0, PEN + 0.16, 1.9, 0.12, 0.06);
+  c.box('gold', 0, 0.9, PEN + 0.24, 0.24, 0.3, 0.1);
+  for (const [x, z, r] of [[-2.2, -2.3, 1.3], [1.6, -1.4, 1.1], [0.2, 1.4, 1.4]]) c.ball('sail', x, 0, z, r, 0.09, r * 0.8);
+  const coats: Paint[] = ['canvas', 'buff', 'leather', 'white'];
+  const folk: Array<[number, number, number, 'stand' | 'sit' | 'haul']> = [
+    [2.9, 1.0, 1.3, 'haul'], [1.0, 3.1, 0.1, 'haul'], [-1.5, 3.0, 0.3, 'stand'], [2.7, -1.9, 1.0, 'stand'],
+    [0.2, 0.6, 0.7, 'stand'], [-2.4, 0.4, 0.8, 'sit'], [-0.4, -2.2, 0.5, 'sit'], [-2.9, -2.6, 0.8, 'stand'],
+  ];
+  folk.forEach(([x, z, yaw, pose], i) => sailor(c, x, 0, z, yaw, { coat: coats[i % 4], legs: i % 2 ? 'leather' : 'canvasDark', hat: i % 3 ? 'leather' : 'canvas', pose, scale: 1.3 }));
+}
+
 const open = (s: GameState, x: number, y: number) => {
   const [tx, ty] = [Math.floor(x), Math.floor(y)];
   if (!inBounds(s.map, tx, ty)) return false;
@@ -123,9 +167,11 @@ export class Places3D {
   readonly root = new Group();
   private sites: Array<{ place: StoryPlace; group: Group }> = [];
 
+  private pen: Group | null = null;
+
   constructor(s: GameState) {
     for (const place of s.mission?.places ?? []) {
-      if (place.plain || !alive(s, place.building)) continue;
+      if (place.plain || place.building === undefined || !alive(s, place.building)) continue;
       const color = s.players[s.c.owner[place.building]].color;
       const group = new Group();
       for (const p of MARKET) {
@@ -146,6 +192,17 @@ export class Places3D {
   }
 
   update(s: GameState): void {
-    for (const { place, group } of this.sites) group.visible = alive(s, place.building);
+    for (const { place, group } of this.sites) group.visible = alive(s, place.building!);
+    // The pen stands until its captives are out; a loaded game may gain or lose one.
+    const at = storyPlaces(s).find((p) => p.pen);
+    if (at && !this.pen) {
+      const c = new Craft();
+      pen(c);
+      this.pen = c.build();
+      this.pen.scale.setScalar(M);
+      this.root.add(this.pen);
+    }
+    if (this.pen) this.pen.visible = !!at;
+    if (this.pen && at) this.pen.position.set(at.x, groundY(s.map, at.x, at.y), at.y);
   }
 }
