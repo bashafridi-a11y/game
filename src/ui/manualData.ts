@@ -16,6 +16,7 @@ import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, LINES, linesAt, MORALE, RANKS
 import { REPAIR } from '../systems/economy';
 import { MEND } from '../systems/mend';
 import { MAX_QUEUE } from '../systems/production';
+import { MOVE, MOVE_FOES } from '../systems/relocate';
 import { SCHEMES, keyLabel, keyOf, type KeyAction } from './settings';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || navigator.userAgent);
@@ -347,6 +348,7 @@ export function manualPages(): Page[] {
             [k('attackMove'), 'Attack-move: then click the ground; units fight anything on the way'],
             [k('repair'), 'Repair: the selected damaged siege engines and vehicles drive to the nearest repair workshop'],
             [k('guard'), 'Guard: then click the ground, one of your buildings, or one of your units. Any troops can guard; they fight off attackers, return to their posts, and follow a unit that moves'],
+            [k('moveBuilding'), 'Move: with one of your buildings selected, then click where it should stand'],
             [k('stop'), 'Stop'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
             [k('strike'), 'Launch a strike from a charged silo, or aim a satellite scan from a satellite station'],
@@ -405,6 +407,16 @@ export function manualPages(): Page[] {
           list: [
             ...DEFENCE_LEVELS.slice(1).map((l, i) => `Level ${l.name}: ${levelBonus(i + 2)}. Opens ${i ? 'two eras' : 'one era'} after the building itself.`),
             'Higher levels of the stone and shell towers also blast a wider area. At level III the arrow tower fires two shots at once, and a castle fires six.',
+          ],
+        },
+        { h: 'Moving a building' },
+        { p: `Any finished building, tower, wall or gate can be moved for free: select it, press ${k('moveBuilding')} (Move) and click the new place (right-click or Esc cancels). It packs up and sets itself up again there, and workers sent to help make it quicker. Its level, damage, queue and rally point come along.` },
+        {
+          list: [
+            `It takes ${MOVE.min} to ${MOVE.max} seconds by its size, and longer the further it goes. Until it stands again it cannot shoot, train or shelter anyone; soldiers inside step out.`,
+            `Nothing moves while enemies are within ${MOVE_FOES} tiles of it or of the new place.`,
+            'The new place must be explored, level, free and reachable by land; docks need a shore.',
+            'Aircraft take off and circle until their airport is ready.',
           ],
         },
         { p: `Each building can queue up to ${MAX_QUEUE} items. Units wait if you are out of housing.` },

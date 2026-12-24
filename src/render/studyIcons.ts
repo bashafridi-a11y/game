@@ -206,6 +206,18 @@ export function studyIcon(id: StudyId, level: number, size = 60): HTMLCanvasElem
 }
 
 /** Submarine button: the boat at the waterline with an arrow down (dive) or up (surface). */
+export function moveIcon(size = 60): HTMLCanvasElement {
+  const c = cache.get(`move|${size}`) ?? glyphCanvas((g) => {
+    // A house on its way: the old plot dashed, the new one solid.
+    stroke(g, 'M2.6 19.4L2.6 13.4L6 10.4L8.4 12.4M2.6 19.4L8 19.4', 1, 'rgba(240, 212, 138, 0.55)');
+    shape(g, 'M11.4 13L11.4 20L21 20L21 13L16.2 8.6Z', IRON, [12, 9], [20, 20]);
+    shape(g, 'M14.8 20L14.8 15.6L17.6 15.6L17.6 20Z', ['#5b4028', '#3a2817'], [15, 15], [17, 20]);
+    stroke(g, 'M4 7.4C7 3.2 12.4 2.8 15.4 5.4M15.8 2.4L15.8 6L12.2 6', 1.5, '#f0d48a');
+  }, size);
+  cache.set(`move|${size}`, c);
+  return c;
+}
+
 export function diveIcon(down: boolean, size = 60): HTMLCanvasElement {
   const key = `dive|${down}|${size}`;
   const c = cache.get(key) ?? glyphCanvas((g) => {

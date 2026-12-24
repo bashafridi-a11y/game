@@ -14,6 +14,7 @@ import { available } from './unlocks';
 import { groupMove, passableFn } from './movement';
 import { cancelLast, costOf, enqueue } from './production';
 import { proclaim } from './decrees';
+import { moveSpotBlock, relocate } from './relocate';
 import { startSurvey } from './recon';
 import { airportOf, assignBay } from './airport';
 import { canGuard, orderGuard } from './guard';
@@ -208,6 +209,14 @@ export function applyCommand(s: GameState, cmd: Command): void {
       }
       // Builders start at the first segment and work along the line.
       if (first) for (const id of workers) orderBuild(s, id, first);
+      break;
+    }
+    case 'relocate': {
+      const id = owned[0];
+      const [x, y] = [Math.floor(cmd.x), Math.floor(cmd.y)];
+      if (id === undefined || moveSpotBlock(s, id, x, y)) break;
+      relocate(s, id, x, y);
+      evictUnits(s, id);
       break;
     }
     case 'garrison': {
