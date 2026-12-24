@@ -1,3 +1,4 @@
+import { BASE_TILES, mapSizeOf } from './entities/maptypes';
 import { contextTool, cursorCss, type CursorTool } from './ui/cursors';
 import './style.css';
 import { CommandQueue } from './engine/commands';
@@ -82,7 +83,7 @@ const training = setup?.mode === 'training';
 const factions: [string, string] | undefined = setup && setup.mode !== 'load' && setup.mode !== 'campaign' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
 const campaign = setup?.mode === 'campaign' && setup.mission ? setup.mission : null;
 if (campaign && !params.has('mission')) history.replaceState(null, '', `?mission=${campaign}&difficulty=${DIFFICULTIES[setup!.difficulty]?.id ?? 'normal'}`);
-const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, 64, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training });
+const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, training ? BASE_TILES : mapSizeOf(params.get('size') ?? setup?.size).tiles, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 let missionPanel: MissionPanel | null = null;
@@ -231,6 +232,8 @@ registerSaveExtra('camera', {
   },
 });
 saves.onLoaded = () => {
+  // Saves keep the map they were made on, which may be larger or smaller than this one.
+  cam.setMap(state.map.width, state.map.height);
   prev.clear();
   selected.clear();
   selection.override?.cancel();

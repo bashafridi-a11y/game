@@ -79,7 +79,7 @@ import { RANKS } from '../entities/upgrades';
 import { Effects3D, type Projectile } from './effects3d';
 import { shotLook } from './shotLooks';
 import { SoftFog } from '../render/fog';
-import { bakeGround, type Ground } from '../render/ground';
+import { bakeGround } from '../render/ground';
 import { tileFill } from '../render/sprites';
 import { Assets } from './assets';
 import { buildingGeometry } from './buildings3d';
@@ -369,7 +369,6 @@ export class Renderer3D {
   private smaa: SMAAPass;
   readonly assets = new Assets();
   private mode: 'none' | 'basic' | 'model' = 'none';
-  private ground: Ground | null = null;
   private groundMesh: Mesh | null = null;
   private terrain: TerrainMeshes | null = null;
   private nature: Nature | null = null;
@@ -582,7 +581,6 @@ export class Renderer3D {
     let snow = 0;
     for (let i = 0; i < m.biome.length; i++) if (m.biome[i] === Biome.Snow) snow++;
     this.bloom.threshold = snow > m.biome.length * 0.05 ? 2.4 : 0.95;
-    this.ground = bakeGround(m, s.seed, true);
     this.bridges = makeBridges(m);
     this.scene.add(this.bridges);
     this.frontier = new Frontier3D(s, this.assets);
@@ -609,7 +607,7 @@ export class Renderer3D {
       return;
     }
     this.mode = 'basic';
-    const tex = new CanvasTexture(this.ground.canvas);
+    const tex = new CanvasTexture(bakeGround(m, s.seed, true).canvas);
     tex.colorSpace = SRGBColorSpace;
     tex.minFilter = LinearMipmapLinearFilter;
     tex.anisotropy = this.gl.capabilities.getMaxAnisotropy();
@@ -1645,7 +1643,7 @@ export class Renderer3D {
 
 
     if (vis.fog) {
-      this.fog.update(m, vis.fog, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
+      this.fog.update(m, vis.fog, this.time, { left, top, width: bw, height: bh }, (x, y) => groundY(m, x, y) * HEIGHT_PX);
       this.fog.draw(b, left, top, bw, bh);
     }
 

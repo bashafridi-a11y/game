@@ -30,6 +30,8 @@ import { portrait, showUnit } from './portrait';
 import { ICONS } from './icons';
 import { idleWorkers, workerJob } from './workers';
 import { guardLine } from './guard';
+import { canPutDown } from '../systems/putDown';
+import { KillConfirm } from './killConfirm';
 import { moveBlock } from '../systems/relocate';
 import { canGuard } from '../systems/guard';
 import { storyName, storyPlaces } from '../systems/mission';
@@ -178,6 +180,10 @@ export class Hud {
   private current: Action[] = [];
   /** The alarm button of the player's capital, null without one. */
   private alarm: Action | null = null;
+  /** Kill button in the corner of the command panel: always there, never in the way of the twelve command buttons. */
+  private killBtn = el('button', 'kill-btn');
+  private kill: Action | null = null;
+  private killConfirm = new KillConfirm();
   private lastPl = { era: 0, faction: '' };
   /** Armory page for the selected military building: index into its lines, -1 = training page. */
   private armory = -1;
@@ -247,7 +253,9 @@ export class Hud {
 
     const bottom = el('div', 'hud-bottom');
     const left = el('div', 'panel panel-actions');
-    left.append(this.actionsTitle, this.actions);
+    this.killBtn.dataset.tag = 'killUnits';
+    this.killBtn.addEventListener('click', () => this.kill?.enabled && this.kill.run());
+    left.append(this.actionsTitle, this.killBtn, this.actions);
     const center = el('div', 'panel panel-status');
     center.append(this.status);
     const right = el('div', 'panel panel-minimap');
@@ -261,7 +269,7 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || modalOpen() || isTyping(e)) return;
       // The alarm can be rung from anywhere, not only with the capital selected.
-      const a = this.current.find((x) => x.key === e.key.toLowerCase()) ?? (isKey(e, 'alarm') ? this.alarm : null);
+      const a = this.current.find((x) => x.key === e.key.toLowerCase()) ?? (isKey(e, 'alarm') ? this.alarm : isKey(e, 'killUnits') ? this.kill : null);
       if (a && a.enabled) {
         e.preventDefault();
         a.run();
@@ -294,6 +302,8 @@ export class Hud {
     this.updateFeed(s);
     const sel = selected.filter((id) => s.c.kind[id] !== undefined);
     this.alarm = this.alarmAction(s);
+    this.kill = this.killAction(s, sel);
+    this.showKill();
     const actions = this.buildActions(s, sel);
     const shown = actions.filter((a) => !a.hidden);
     const actionKey = shown.map((a) => `${a.label}:${a.key}:${a.enabled}`).join('|') + `|${this.placement.kind}|${this.placement.moving}`;
@@ -325,6 +335,40 @@ export class Hud {
     const out = alarmWorkers(s, this.player).length;
     const why = !out ? ' (no workers outside)' : !room ? ' (no room left: build towers)' : '';
     return { key: keyOf('alarm'), tag: 'alarm', label: 'Alarm', hint: `Sound the alarm: workers run to the nearest capital, castle or tower with room. ${room >= out ? 'There is room for everyone' : `Room for ${room} of ${out}`}${why}`, enabled: !why, icon: this.bells[0], run: ring(true) };
+  }
+
+  /** Kill the selected units: the first press asks, the second does it. */
+  private killAction(s: GameState, sel: EntityId[]): Action | null {
+    const units = sel.filter((id) => s.c.owner[id] === this.player && !KINDS[s.c.kind[id]].isBuilding);
+    if (!units.length) return null;
+    const ids = units.filter((id) => canPutDown(s, id, this.player));
+    const sure = this.killConfirm.asked(ids, performance.now());
+    const n = ids.length > 1 ? ` ${ids.length}` : '';
+    const spared = units.length - ids.length;
+    return {
+      key: keyOf('killUnits'),
+      tag: 'killUnits',
+      label: sure ? `Sure? Kill${n}` : `Kill${n}`,
+      hint: !ids.length ? 'The story needs this one alive'
+        : `Kill the selected unit${n ? 's' : ''} to make room for others (nothing is refunded). Press twice: the first press only asks${spared ? `. ${spared} the story needs will be spared` : ''}`,
+      enabled: ids.length > 0,
+      lit: sure,
+      run: () => {
+        if (this.killConfirm.press(ids, performance.now())) this.cmds.push({ type: 'putDown', player: this.player, ids });
+      },
+    };
+  }
+
+  private showKill(): void {
+    const a = this.kill;
+    const text = a ? `${a.label} · ${keyLabel(a.key)}` : '';
+    const b = this.killBtn;
+    b.classList.toggle('show', !!a);
+    if (!a) return;
+    if (b.textContent !== text) b.textContent = text;
+    if (b.title !== a.hint) b.title = a.hint;
+    b.disabled = !a.enabled;
+    b.classList.toggle('sure', !!a.lit);
   }
 
   private buildActions(s: GameState, sel: EntityId[]): Action[] {

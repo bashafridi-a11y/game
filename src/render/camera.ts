@@ -18,6 +18,12 @@ export class Camera {
 
   constructor(private mapW: number, private mapH: number) {}
 
+  /** The land changed size (a save from a game on another map was loaded). */
+  setMap(w: number, h: number): void {
+    this.mapW = w;
+    this.mapH = h;
+  }
+
   centerOnTile(tx: number, ty: number): void {
     const s = worldToScreen(tx, ty);
     this.x = s.x;

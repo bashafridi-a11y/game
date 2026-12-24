@@ -90,9 +90,9 @@ describe('story campaign, new chapters', () => {
     const m = s.mission!;
     const town = m.places![0];
     step(s, [{ type: 'attackMove', player: 0, ids: armyOf(s, 0), x: town.x - 3, y: town.y - 3 }]);
-    run(s, 60, () => s.winner >= 0);
+    run(s, 110, () => s.winner >= 0);
     step(s, [{ type: 'move', player: 0, ids: [...m.groups.carts], x: town.x - 3, y: town.y - 3 }]);
-    run(s, 90, () => s.winner >= 0);
+    run(s, 240, () => s.winner >= 0);
     expect(m.result).toBe('won');
   });
 

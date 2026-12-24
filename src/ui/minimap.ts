@@ -34,8 +34,10 @@ export class Minimap {
   readonly canvas = document.createElement('canvas');
   private ctx: CanvasRenderingContext2D;
   private base: ImageData | null = null;
-  private a: number;
-  private pixelTile: Int32Array;
+  private a = 0;
+  private pixelTile = new Int32Array(0);
+  /** Map width the pixels are laid out for. */
+  private laid = 0;
   private frame: ImageData;
   /** Fog + visibility source (set by main). */
   vis: { fog: Uint8Array | null; canSee: (id: number) => boolean } = { fog: null, canSee: () => true };
@@ -45,15 +47,6 @@ export class Minimap {
     this.canvas.height = size / 2;
     this.canvas.className = 'minimap-canvas';
     this.ctx = this.canvas.getContext('2d')!;
-    this.a = size / (2 * s.map.width);
-    this.pixelTile = new Int32Array(this.canvas.width * this.canvas.height).fill(-1);
-    for (let py = 0; py < this.canvas.height; py++)
-      for (let px = 0; px < this.canvas.width; px++) {
-        const w = this.toWorld(px + 0.5, py + 0.5);
-        const tx = Math.floor(w.x);
-        const ty = Math.floor(w.y);
-        if (tx >= 0 && ty >= 0 && tx < s.map.width && ty < s.map.height) this.pixelTile[py * this.canvas.width + px] = idx(s.map, tx, ty);
-      }
     this.frame = this.ctx.createImageData(this.canvas.width, this.canvas.height);
     this.bake();
     let dragging = false;
@@ -91,8 +84,24 @@ export class Minimap {
     return { x: (v + u) / 2, y: (v - u) / 2 };
   }
 
+  /** Fit the map to the panel: which tile each pixel shows. */
+  private layOut(): void {
+    const m = this.s.map;
+    this.laid = m.width;
+    this.a = this.size / (2 * m.width);
+    this.pixelTile = new Int32Array(this.canvas.width * this.canvas.height).fill(-1);
+    for (let py = 0; py < this.canvas.height; py++)
+      for (let px = 0; px < this.canvas.width; px++) {
+        const w = this.toWorld(px + 0.5, py + 0.5);
+        const tx = Math.floor(w.x);
+        const ty = Math.floor(w.y);
+        if (tx >= 0 && ty >= 0 && tx < m.width && ty < m.height) this.pixelTile[py * this.canvas.width + px] = idx(m, tx, ty);
+      }
+  }
+
   bake(): void {
     const m = this.s.map;
+    if (this.laid !== m.width) this.layOut();
     const img = this.ctx.createImageData(this.canvas.width, this.canvas.height);
     for (let py = 0; py < this.canvas.height; py++) {
       for (let px = 0; px < this.canvas.width; px++) {

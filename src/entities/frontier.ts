@@ -52,3 +52,11 @@ export const CACHE_PAIRS: Array<[CacheKind, number, number]> = [
   ['wanderers', 0.12, 0.62],
   ['gold', 0.42, 0.42],
 ];
+
+/** More of them on larger maps, out in the wilds away from the straight road. */
+export const FAR_CACHES: Array<[CacheKind, number, number]> = [
+  ['gold', 0.1, 0.84],
+  ['food', 0.34, 0.3],
+  ['wood', 0.2, 0.74],
+  ['wanderers', 0.36, 0.62],
+];

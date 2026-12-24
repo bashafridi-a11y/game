@@ -1,6 +1,6 @@
 import { KINDS, type EntityKind } from '../entities/types';
 import { RESOURCE_NAME } from './resources';
-import { ResourceKind, SEA_MIN, buildableTerrain, idx, inBounds, isPassable, isSailable } from './map';
+import { ResourceKind, SEA_MIN, buildableTerrain, idx, inBounds, isPassable, isSailable, startSpots } from './map';
 import { onFrontier } from './frontier';
 import type { EntityId, GameState, ResourceName, Resources } from './state';
 
@@ -104,9 +104,8 @@ export function nearestResource(s: GameState, kind: ResourceKind, x: number, y: 
   const r = Math.ceil(radius);
   const cx = Math.floor(x);
   const cy = Math.floor(y);
-  for (let ty = cy - r; ty <= cy + r; ty++) {
-    for (let tx = cx - r; tx <= cx + r; tx++) {
-      if (!inBounds(s.map, tx, ty)) continue;
+  for (let ty = Math.max(0, cy - r); ty <= Math.min(s.map.height - 1, cy + r); ty++) {
+    for (let tx = Math.max(0, cx - r); tx <= Math.min(s.map.width - 1, cx + r); tx++) {
       const i = idx(s.map, tx, ty);
       if (s.map.resource[i] !== kind || s.map.amount[i] === 0) continue;
       const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
@@ -236,4 +235,14 @@ export function canReach(s: GameState, player: number, x: number, y: number, x0:
 /** Did a building that is gone finish as a field (a farm turned into crops), not fall? (x, y) is any spot on it. */
 export function becameField(s: GameState, kind: EntityKind, x: number, y: number): boolean {
   return kind === 'farm' && s.map.resource[idx(s.map, Math.floor(x), Math.floor(y))] === ResourceKind.Crop;
+}
+
+/** Distance between two homes on the smallest map, and the pace of a foot soldier (tiles a second). */
+const SHORT_ROAD = 35 * Math.SQRT2;
+const MARCH = 1.4;
+
+/** Extra ticks a march from home to home takes on this map compared with the smallest one (0 there). */
+export function longerRoad(s: GameState): number {
+  const [a, b] = startSpots(s.map.width);
+  return Math.round(((Math.hypot(b.x - a.x, b.y - a.y) - SHORT_ROAD) / MARCH) * 20);
 }

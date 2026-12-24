@@ -2,6 +2,7 @@ import { CHAPTERS, SPEAKERS, chapterById, CAMPAIGN } from '../entities/campaign'
 import { TOWER_KINDS } from '../entities/defences';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { factionOf } from '../entities/factions';
+import { STORY_TILES } from '../entities/maptypes';
 import { KINDS, type EntityKind } from '../entities/types';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState, type StoryPlace } from '../engine/state';
@@ -11,7 +12,7 @@ import { applyCommand } from './commands';
 import { kill } from './combat';
 import { available } from './unlocks';
 import { passableFn } from './movement';
-import { canPlace, nearestResource } from '../engine/world';
+import { canPlace, longerRoad, nearestResource } from '../engine/world';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 
 /**
@@ -444,7 +445,7 @@ const SCRIPTS: Record<string, Script> = {
       place(s, 'tower', P, h.x + (e.x - h.x) * 0.25, h.y + (e.y - h.y) * 0.25, 0, 8);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 4]]);
       for (const k of ['barracks', 'tower', 'tower', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
-      m.vars['timer:hold'] = 11 * MIN;
+      m.vars['timer:hold'] = 11 * MIN + longerRoad(s);
       m.vars.nextWave = 2 * MIN;
       m.vars.wave = 0;
     },
@@ -457,7 +458,7 @@ const SCRIPTS: Record<string, Script> = {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'oren', 'Relief column’s coming "soon". Until then, Greyford is us. Get stone on that crossing, lads.'));
       once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Pick a worker, choose Wall, then click two points to lay a line. A gate lets your own people through.'));
       once(s, m, 'saffira', secs(s) >= 50, () => line(s, 'saffira', 'Little river fort, I have a dozen legions and a very tight schedule. Kindly fall over.'));
-      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:hold'] - 30 * 20) {
+      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:hold'] - 30 * 20 - longerRoad(s)) {
         const w = ++m.vars.wave;
         m.vars.nextWave = s.tick + 80 * 20;
         const e = home(s, E);
@@ -639,7 +640,7 @@ const SCRIPTS: Record<string, Script> = {
       m.vars.a2y = a2.y;
       m.groups.ambush1 = squad(s, E, a1.x, a1.y, [['melee', n(m, 3)], ['ranged', n(m, 1)]]);
       m.groups.ambush2 = squad(s, E, a2.x, a2.y, [['melee', n(m, 3)], ['cavalry', n(m, 1)]]);
-      const c = along(h, mc, 0.5, 16);
+      const c = along(h, mc, 0.5, 28);
       m.vars.cx = c.x;
       m.vars.cy = c.y;
       m.groups.camp = (['barracks', 'house'] as EntityKind[]).map((k) => place(s, k, E, c.x, c.y, 1, 10)).filter((id): id is EntityId => id !== null);
@@ -664,7 +665,7 @@ const SCRIPTS: Record<string, Script> = {
           line(s, 'clanless', k === '1' ? 'Toll road! The toll is everything!' : 'More salt! You lot never learn!');
         });
       }
-      once(s, m, 'raid', s.tick >= 4 * MIN && carts.length > 0, () => {
+      once(s, m, 'raid', s.tick >= 4 * MIN + longerRoad(s) && carts.length > 0, () => {
         const ids = squad(s, E, m.vars.cx, m.vars.cy, [['melee', n(m, 3)], ['cavalry', n(m, 1)]]);
         attackMove(s, E, ids, centre(s, carts[0]));
         line(s, 'scout', 'Riders from the Clanless camp, coming for the carts!');
@@ -935,7 +936,7 @@ const SCRIPTS: Record<string, Script> = {
       place(s, 'flak', P, h.x, h.y, 3, 10);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 8], ['ranged', 6], ['tank', 4], ['aircraft', 2], ['fighter', 1]]);
       for (const k of ['barracks', 'factory', 'airfield', 'tower', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
-      m.vars['timer:dawn'] = 12 * MIN;
+      m.vars['timer:dawn'] = 12 * MIN + longerRoad(s);
       m.vars.nextWave = 90 * 20;
       m.vars.wave = 0;
     },
@@ -946,7 +947,7 @@ const SCRIPTS: Record<string, Script> = {
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'corin', 'Help comes at dawn. Until then, Fourways is ours and nobody else’s. Dig in.'));
       once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'They will come in waves, heavier each time. Keep your workers repairing and your army near the town.'));
-      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:dawn'] - 40 * 20) {
+      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:dawn'] - 40 * 20 - longerRoad(s)) {
         const w = ++m.vars.wave;
         m.vars.nextWave = s.tick + 75 * 20;
         const e = home(s, E);
@@ -991,7 +992,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.silo = silo !== null ? [silo] : [];
       for (const k of ['tower', 'tower', 'tower', 'barracks', 'factory', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
       squad(s, E, e.x - 6, e.y - 6, [['melee', n(m, 6)], ['ranged', n(m, 4)], ['tank', n(m, 3)]]);
-      m.vars['timer:silo'] = ([18, 15, 13, 12][level(m)] ?? 15) * MIN;
+      m.vars['timer:silo'] = ([18, 15, 13, 12][level(m)] ?? 15) * MIN + 3 * longerRoad(s);
     },
     marks: (s, m) => targets(s, m, 'silo', 'Doomsday Silo', m.groups.silo),
     checks: {
@@ -1177,14 +1178,14 @@ const SCRIPTS: Record<string, Script> = {
           line(s, 'linbao', ['The first beacon is ready. I have dusted it. It was very dusty.', 'Two beacons! I can nearly remember the signals.', 'All three! One fire for riders, two for many riders, three for "come at once".'][[1, 2, 3].filter((k) => beaconAt(s, m, k) !== undefined).length - 1]),
         );
       once(s, m, 'hold', isDone(m, 'beacons') && isDone(m, 'carts'), () => {
-        m.vars['timer:moon'] = s.tick + 7 * MIN;
+        m.vars['timer:moon'] = s.tick + 7 * MIN + longerRoad(s);
         m.vars.nextWave = Math.min(m.vars.nextWave, s.tick + 30 * 20);
         line(s, 'linbao', 'Beacons lit! The next tower has answered, and the next. The army of the south will be here by the autumn moon.');
         line(s, 'yulan', 'Then we hold until the autumn moon. Rocket carts behind the wall, lances in the gaps.');
         reveal(m, 'moon');
       });
       const holding = m.goals.moon === GOAL.open;
-      if (s.tick >= m.vars.nextWave && !(holding && timeLeft(s, 'moon')! < 30 * 20)) {
+      if (s.tick >= m.vars.nextWave && !(holding && timeLeft(s, 'moon')! < 30 * 20 + longerRoad(s))) {
         const w = ++m.vars.wave;
         m.vars.nextWave = s.tick + (holding ? 75 : 150) * 20;
         const e = home(s, E);
@@ -1335,7 +1336,7 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   const aiLevel = Math.max(0, Math.min(DIFFICULTIES.length - 1, lvl + (script.aiOffset ?? 0)));
   const enemyAi = !!script.ai;
   const homelands = ch.lands.map((l) => ({ start: l.side === 'home' ? P : E, biome: l.biome, reach: l.reach }));
-  const s = createGame(ch.seed, 64, { ai: [false, enemyAi], factions: [ch.people ?? CAMPAIGN.faction, ch.enemy], difficulty: aiLevel, mapType: ch.map, homelands });
+  const s = createGame(ch.seed, STORY_TILES, { ai: [false, enemyAi], factions: [ch.people ?? CAMPAIGN.faction, ch.enemy], difficulty: aiLevel, mapType: ch.map, homelands });
   s.players[P].name = ch.people ? factionOf(ch.people).name : CAMPAIGN.home;
   s.players[E].name = factionOf(ch.enemy).name;
   const m: MissionState = { id, goals: {}, fired: {}, vars: { level: lvl }, groups: {}, result: '' };
@@ -1346,6 +1347,7 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   if (enemyAi) armsYards(s, E);
   housing(s, P);
   if (enemyAi) housing(s, E);
+  clearView(s);
   const walk = walkFrom(s);
   letOut(s, walk.seen);
   stepIntoView(s, walk.seen);
@@ -1360,11 +1362,36 @@ export function storyName(s: GameState, id: EntityId): { name: string; title: st
   return f && s.mission!.groups[f.group]?.includes(id) ? f : undefined;
 }
 
+/** Whether the chapter still counts on this unit: it is one of those a goal of the same name keeps watch over (the courier, the salt carts). */
+export function storyNeeds(s: GameState, id: EntityId): boolean {
+  const m = s.mission;
+  return !!m && Object.keys(m.groups).some((g) => (m.goals[g] === GOAL.open || m.goals[g] === GOAL.hidden) && m.groups[g].includes(id));
+}
+
 /** Every named spot of the chapter right now: the fixed ones and those the open goals point to. */
 export function storyPlaces(s: GameState): StoryPlace[] {
   const m = s.mission;
   if (!m) return [];
   return [...(m.places ?? []), ...(SCRIPTS[m.id]?.marks?.(s, m) ?? [])];
+}
+
+/** The player's people start in the open: no tree between them and the camera, which looks from the lower side of the map. */
+function clearView(s: GameState): void {
+  for (const id of s.entities) {
+    const def = KINDS[s.c.kind[id]];
+    if (s.c.owner[id] !== P || def.isBuilding || def.flying || def.naval) continue;
+    const p = s.c.position[id];
+    for (let d = 0; d <= 3; d++)
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) {
+        const x = Math.floor(p.x) + d + dx;
+        const y = Math.floor(p.y) + d + dy;
+        if (!inBounds(s.map, x, y)) continue;
+        const i = idx(s.map, x, y);
+        if (s.map.resource[i] !== ResourceKind.Tree) continue;
+        s.map.resource[i] = ResourceKind.None;
+        s.map.amount[i] = 0;
+      }
+  }
 }
 
 /** Nobody starts walled in by woods or by the houses put up round them: they step out to ground that can be reached. */

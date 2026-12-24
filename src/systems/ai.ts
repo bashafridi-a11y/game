@@ -3,9 +3,10 @@ import { baysFree } from './airport';
 import { ResourceKind, idx, inBounds, isPassable } from '../engine/map';
 import { RESOURCE_NAME } from '../engine/resources';
 import { defOf, garrisonOf, populationOf, populationWithQueued, say, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
-import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity } from '../engine/world';
+import { canAfford, canPlace, canReach, nearestDropSite, nearestResource, distToEntity, longerRoad } from '../engine/world';
 import { isStronghold } from '../entities/defences';
 import { ERAS } from '../entities/eras';
+import { BASE_TILES } from '../entities/maptypes';
 import { available, nextEra } from './unlocks';
 import { ARMY_KINDS, WING_KINDS, COUNTERS, KINDS, isSiege, motorised, isUnitItem, kindDef as kindDefOf, unlocked, type EntityKind, type ProductionItem, type UnitRole } from '../entities/types';
 import { factionOf } from '../entities/factions';
@@ -299,7 +300,7 @@ function think(s: GameState, p: number): void {
   const pl = s.players[p];
   const res = pl.resources;
   const capital = mine(s, p, 'capital')[0];
-  const home: [number, number] = capital ? center(s, capital) : mine(s, p).length ? center(s, mine(s, p)[0]) : [32, 32];
+  const home: [number, number] = capital ? center(s, capital) : mine(s, p).length ? center(s, mine(s, p)[0]) : [s.map.width / 2, s.map.height / 2];
   // A worker out scouting is left alone by the economy.
   const workers = mine(s, p, 'worker').filter((w) => w !== ai.scout);
   const army = mine(s, p).filter((id) => ARMY_KINDS.includes(s.c.kind[id]) || s.c.kind[id] === 'unique' || s.c.kind[id] === 'hero' || s.c.kind[id] === 'healer');
@@ -450,7 +451,9 @@ function think(s: GameState, p: number): void {
 
   // --- Drop-off points near distant resources.
   // Each trade gets its own yard: wood to a lumber yard, stone and gold to a quarry, food to a storehouse.
-  const DROPS: Partial<Record<EntityKind, { max: number; far: number }>> = { lumberyard: { max: 3, far: 6 }, quarry: { max: 3, far: 6 }, storehouse: { max: 2, far: 9 } };
+  // On a larger map the mines that matter lie further out, so more yards are worth having.
+  const yards = 3 + Math.min(3, Math.floor((s.map.width - BASE_TILES) / 32));
+  const DROPS: Partial<Record<EntityKind, { max: number; far: number }>> = { lumberyard: { max: yards, far: 6 }, quarry: { max: yards, far: 6 }, storehouse: { max: 2, far: 9 } };
   for (const w of workers) {
     const job = s.c.worker[w];
     const name = job.task === 'gather' ? RESOURCE_NAME[job.resKind as ResourceKind] : undefined;
@@ -787,9 +790,9 @@ function think(s: GameState, p: number): void {
     } else ai.nextRaid = s.tick + 20 * 20;
   }
   if (ai.raiders.length) {
-    // Pull out once hurt or after a minute and a half out.
+    // Pull out once hurt or after a minute and a half out (and the time a longer road takes).
     const hurt = ai.raiders.filter((id) => s.c.health[id] < maxHpFor(s, id) * 0.4);
-    const done = s.tick > ai.nextRaid - lv.raidEvery + 90 * 20;
+    const done = s.tick > ai.nextRaid - lv.raidEvery + 90 * 20 + longerRoad(s);
     if (done || hurt.length * 2 >= ai.raiders.length) {
       issue(s, { type: 'move', player: p, ids: ai.raiders, x: home[0] + 3, y: home[1] - 3 });
       ai.raiders = [];

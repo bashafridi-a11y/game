@@ -1,4 +1,5 @@
-import { CACHE_PAIRS, WAYSTONES, WAYSTONE_CLEAR, type CacheKind, type WaystoneId } from '../entities/frontier';
+import { BASE_TILES } from '../entities/maptypes';
+import { CACHE_PAIRS, FAR_CACHES, WAYSTONES, WAYSTONE_CLEAR, type CacheKind, type WaystoneId } from '../entities/frontier';
 import { ResourceKind, buildableTerrain, idx, inBounds, isPassable } from './map';
 import type { GameState } from './state';
 
@@ -28,6 +29,8 @@ export interface Frontier {
   caches: Cache[];
 }
 
+/** Distances below are for the smallest maps and grow with the land. */
+const grow = (m: { width: number }) => Math.max(1, m.width / BASE_TILES);
 /** Waystones stand at least this far apart. */
 const STONE_GAP = 9;
 /** And at least this many steps from either home, so nobody gets one for free. */
@@ -115,19 +118,20 @@ export function layFrontier(s: GameState, starts: Array<{ x: number; y: number }
   s.frontier = f; // so later spots keep clear of earlier ones
   // What the lie of the land gives one side at one stone, the next stone gives back to the other.
   let owed = 0;
+  const g = grow(m);
   for (const w of WAYSTONES) {
     const tx = w.at[0] * m.width;
     const ty = w.at[1] * m.height;
     // In dense forest the circle gets a glade of its own.
     // In dense forest the circle gets a glade of its own; between cliffs it makes do with less room.
-    const want = { within: 26, trees: true, fair: 2, owed, walk: STONE_WALK, apart: STONE_GAP };
+    const want = { within: 26 * g, trees: true, fair: 2, owed, walk: STONE_WALK * g, apart: STONE_GAP * g };
     const roomy = clearing(s, walks, tx, ty, { ...want, clear: 2 });
     const tight = clearing(s, walks, tx, ty, { ...want, clear: 1 });
     const spot = roomy && tight && roomy.score > tight.score + 6 ? tight : roomy ?? tight;
     if (!spot) continue;
     const after = owed + walks[1][idx(m, spot.x, spot.y)] - walks[0][idx(m, spot.x, spot.y)];
     // Better two fair stones than three that favour one side.
-    if (f.stones.length && Math.abs(after) > TILT && Math.abs(after) > Math.abs(owed)) continue;
+    if (f.stones.length && Math.abs(after) > TILT * g && Math.abs(after) > Math.abs(owed)) continue;
     owed = after;
     for (let y = spot.y - 2; y <= spot.y + 2; y++)
       for (let x = spot.x - 2; x <= spot.x + 2; x++) {
@@ -138,8 +142,8 @@ export function layFrontier(s: GameState, starts: Array<{ x: number; y: number }
     f.stones.push({ id: w.id, x: spot.x + 0.5, y: spot.y + 0.5, owner: -1, side: -1, hold: 0, contested: false });
   }
   let id = 1;
-  for (const [kind, fx, fy] of CACHE_PAIRS) {
-    const pair = [[fx, fy], [1 - fx, 1 - fy]].map(([ax, ay]) => clearing(s, walks, ax * m.width, ay * m.height, { clear: 0, within: 14 }));
+  for (const [kind, fx, fy] of [...CACHE_PAIRS, ...(g > 1.5 ? FAR_CACHES : [])]) {
+    const pair = [[fx, fy], [1 - fx, 1 - fy]].map(([ax, ay]) => clearing(s, walks, ax * m.width, ay * m.height, { clear: 0, within: 14 * g }));
     // Both or neither, so the land never favours one side.
     if (!pair[0] || !pair[1]) continue;
     for (const p of pair) f.caches.push({ id: id++, kind, x: p!.x + 0.5, y: p!.y + 0.5 });

@@ -478,7 +478,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'greenvale',
     lands: [{ side: 'enemy', biome: Biome.Snow, reach: 1.1 }],
     landNote: 'Green terraces behind the old wall; beyond it, the frozen steppe and the Ashen riders.',
-    seed: 7564,
+    seed: 7591,
     people: 'china',
     enemy: 'ashen',
     hero: 'yulan',

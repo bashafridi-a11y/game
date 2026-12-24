@@ -7,7 +7,7 @@ export type Scheme = 'classic' | 'alternate' | 'trackpad';
 
 export type KeyAction =
   | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'slot6' | 'slot7' | 'slot8' | 'slot9' | 'slot10' | 'slot11' | 'slot12'
-  | 'attackMove' | 'guard' | 'repair' | 'stop' | 'cancel' | 'strike' | 'survey' | 'dive' | 'upgrades' | 'shelter' | 'moveBuilding' | 'dig' | 'alarm'
+  | 'attackMove' | 'guard' | 'repair' | 'stop' | 'cancel' | 'strike' | 'survey' | 'dive' | 'upgrades' | 'shelter' | 'moveBuilding' | 'dig' | 'alarm' | 'killUnits'
   | 'panUp' | 'panDown' | 'panLeft' | 'panRight' | 'zoomIn' | 'zoomOut'
   | 'idleWorker' | 'allArmy' | 'formation'
   | 'help' | 'techTree' | 'menu' | 'mute';
@@ -55,6 +55,7 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
   ['moveBuilding', 'Move a building to another place'],
   ['dig', 'Dig in / pack up'],
   ['alarm', 'Alarm: workers take shelter / all clear'],
+  ['killUnits', 'Kill the selected units (press twice)'],
   ['panUp', 'Pan up'],
   ['panDown', 'Pan down'],
   ['panLeft', 'Pan left'],
@@ -72,7 +73,7 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
 
 export const DEFAULT_KEYS: Record<KeyAction, string> = {
   slot1: 'q', slot2: 'e', slot3: 'r', slot4: 't', slot5: 'g', slot6: 'z', slot7: 'c', slot8: 'v', slot9: 'n', slot10: 'm', slot11: 'y', slot12: 'i',
-  attackMove: 'f', guard: '/', repair: ']', stop: 'h', cancel: 'x', strike: 'l', survey: 'p', dive: '[', upgrades: 'b', shelter: 'u', moveBuilding: '\\', dig: ';', alarm: 'o',
+  attackMove: 'f', guard: '/', repair: ']', stop: 'h', cancel: 'x', strike: 'l', survey: 'p', dive: '[', upgrades: 'b', shelter: 'u', moveBuilding: '\\', dig: ';', alarm: 'o', killUnits: 'backspace',
   panUp: 'w', panDown: 's', panLeft: 'a', panRight: 'd', zoomIn: '=', zoomOut: '-',
   idleWorker: '.', allArmy: ',', formation: 'k',
   help: 'f1', techTree: "'", menu: 'f10', mute: 'j',
@@ -152,14 +153,17 @@ export function slotKey(i: number): string {
   return current.keys[`slot${i + 1}` as KeyAction] ?? '';
 }
 
-/** Does this key event match the action's binding? */
+/** Does this key event match the action's binding? Both Delete keys count as one while the other is free. */
 export function isKey(e: { key: string }, a: KeyAction): boolean {
-  return e.key.toLowerCase() === current.keys[a] || (a === 'zoomIn' && current.keys.zoomIn === '=' && e.key === '+');
+  const k = e.key.toLowerCase();
+  if (k === 'delete' && current.keys[a] === 'backspace' && !Object.values(current.keys).includes('delete')) return true;
+  return k === current.keys[a] || (a === 'zoomIn' && current.keys.zoomIn === '=' && e.key === '+');
 }
 
 /** Pretty name for a key binding. */
 export function keyLabel(k: string): string {
   if (k === ' ') return 'Space';
+  if (k === 'backspace') return 'Delete'; // what a Mac prints on that key
   if (k.length === 1) return k.toUpperCase();
   if (/^f\d+$/.test(k)) return k.toUpperCase();
   const arrows: Record<string, string> = { arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' };
