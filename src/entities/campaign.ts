@@ -10,7 +10,7 @@ import { Biome } from './maptypes';
  * Some chapters leave Hollowmere to follow a friend of the road: the Persians,
  * Chinese, Saracens and Ottomans lead their own chapters, and the Romans come
  * to the river as opponents. They borrow the arms and manner of the real
- * nations, but all characters, places and events are original to Epochs.
+ * nations, but all characters, places and events are original to Nations Through Fire.
  */
 
 export const CAMPAIGN = {

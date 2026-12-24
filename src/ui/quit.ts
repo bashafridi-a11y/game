@@ -11,7 +11,7 @@ export async function quitApp(): Promise<void> {
   // Browsers only let scripts close tabs they opened: show a plain goodbye instead.
   setTimeout(() => {
     document.body.replaceChildren();
-    const bye = h('div', 'quit-bye', 'Thanks for playing Epochs. You can close this tab now.');
+    const bye = h('div', 'quit-bye', 'Thanks for playing Nations Through Fire. You can close this tab now.');
     document.body.append(bye);
   }, 150);
 }
@@ -29,7 +29,7 @@ export interface QuitOptions {
  */
 export function confirmQuit(opts: QuitOptions = {}): void {
   const win = h('div', 'window quit-window');
-  win.append(h('div', 'quit-title', 'Quit Epochs?'));
+  win.append(h('div', 'quit-title', 'Quit Nations Through Fire?'));
   win.append(h('p', 'quit-text', opts.save ? 'Anything since your last save will be lost unless you save now.' : 'Close the game?'));
   const btns = h('div', 'quit-btns');
   const add = (label: string, cls: string, tag: string, run: () => void | Promise<void>) => {

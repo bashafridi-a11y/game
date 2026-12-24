@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the CC0 models Epochs uses from the upstream packs into public/models as
+# Copies the CC0 models Nations Through Fire uses from the upstream packs into public/models as
 # self-contained .glb files (textures embedded, capped at 512 px).
 # Sources (all CC0, see public/models/CREDITS.md): clone them under $SRC first.
 #   KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0, KayKit-City-Builder-Bits-1.0, KayKit-Space-Base-Bits-1.0

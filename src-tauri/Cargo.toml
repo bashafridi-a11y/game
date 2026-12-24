@@ -1,7 +1,7 @@
 [package]
 name = "epochs"
 version = "0.1.0"
-description = "Epochs: an isometric real-time strategy game from the Stone Age to the Nuclear Era"
+description = "Nations Through Fire: an isometric real-time strategy game from the Stone Age to the Nuclear Era"
 edition = "2021"
 
 [lib]

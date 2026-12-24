@@ -16,7 +16,7 @@ export function openManual(pageId = 'start'): void {
   const pages = manualPages(); // rebuilt each time so key bindings are current
   const win = h('div', 'window manual');
   const head = h('div', 'window-head');
-  head.append(h('div', 'window-title', 'Epochs · Manual'));
+  head.append(h('div', 'window-title', 'Nations Through Fire · Manual'));
   const search = h('input', 'manual-search');
   search.type = 'search';
   search.placeholder = 'Search the manual…';

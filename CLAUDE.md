@@ -1,4 +1,4 @@
-# Epochs — project rules for Claude
+# Nations Through Fire — project rules for Claude
 
 An original isometric real-time strategy game for macOS that spans eras from
 the Stone Age to the Nuclear Era. Classic-RTS genre (economy, base building,
@@ -13,6 +13,10 @@ CC0 assets, credit them there, and never use assets that imitate another game.
 
 Stack: TypeScript, Vite, three.js (real-time 3D, CC0 models and PBR textures), Canvas 2D for overlays and the HUD, Vitest.
 Desktop: Tauri (macOS Apple Silicon / Universal).
+
+The game was called Epochs until December 2026. The internal ids keep that name on purpose, because saved
+games, campaign progress and settings are stored under them: the Tauri identifier `com.epochs.game`,
+the `epochs.*` localStorage keys, the `epochs-saves` IndexedDB and `SAVE_MAGIC`. Never rename them.
 
 ## Commands
 - `npm run dev` — dev server on http://localhost:1420 (fixed port for Tauri)

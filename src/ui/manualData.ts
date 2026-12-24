@@ -248,7 +248,7 @@ export function manualPages(): Page[] {
       id: 'start',
       title: 'Getting started',
       blocks: [
-        { p: 'Epochs is a real-time strategy game. Lead your people from the Stone Age to the Nuclear Era: gather resources, build a town, advance through the eras and raise an army. You win when the enemy has no buildings left.' },
+        { p: 'Nations Through Fire is a real-time strategy game. Lead your people from the Stone Age to the Nuclear Era: gather resources, build a town, advance through the eras and raise an army. You win when the enemy has no buildings left.' },
         { p: 'New to the game? Play Training from the start menu first. For a story, pick Campaign: The Long Road follows the river village of Hollowmere through twenty chapters, from the Stone Age to the Nuclear Era. On the way you also lead the Persians, the Chinese, the Saracens and the Ottomans, and meet the Romans on the river. Each chapter has its own objectives (top left during play); finish one to open the next. Your progress is kept between sessions.' },
         { p: 'In the campaign, technology follows the story. Each chapter lets you go only so far: a padlock with a chapter number on a button or in the tech tree shows what is still ahead and which chapter brings it. Finish a chapter to unlock the next buildings, units, research and eras; the enemy lives under the same limit. Skirmishes have no such limit.' },
         { h: 'Your first minutes' },
@@ -266,7 +266,7 @@ export function manualPages(): Page[] {
         { h: 'Starting options' },
         { p: 'Pick one of four peoples on the start screen. Each plays differently: see Factions and heroes.' },
         { p: `Choose your opponent's people (or a random one) and the difficulty: ${DIFFICULTIES.map((d) => d.name).join(', ').replace(/, ([^,]*)$/, ' or $1')}. See Difficulty below.` },
-        { p: `New to Epochs? Play Training from the start screen: a short guided mission that walks you through every step.` },
+        { p: `New to Nations Through Fire? Play Training from the start screen: a short guided mission that walks you through every step.` },
         { h: 'Difficulty' },
         { p: 'No level cheats: the computer gathers at the same rates as you. Higher levels simply play better: they scout your base, train units that counter your army, raid your gatherers, wait until they are stronger before attacking and pull a losing attack back home.' },
         {

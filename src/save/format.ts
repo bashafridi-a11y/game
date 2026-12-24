@@ -127,9 +127,9 @@ export function parseSave(text: string): { file: SaveFile; state: GameState } {
   } catch {
     throw new SaveError('This save file is damaged and cannot be read.');
   }
-  if (!raw || raw.magic !== SAVE_MAGIC || typeof raw.state !== 'string') throw new SaveError('This is not an Epochs save.');
+  if (!raw || raw.magic !== SAVE_MAGIC || typeof raw.state !== 'string') throw new SaveError('This is not a Nations Through Fire save.');
   let v = typeof raw.version === 'number' ? raw.version : 0;
-  if (v > SAVE_VERSION) throw new SaveError('This save was made by a newer version of Epochs. Update the game to load it.');
+  if (v > SAVE_VERSION) throw new SaveError('This save was made by a newer version of Nations Through Fire. Update the game to load it.');
   while (v < SAVE_VERSION) {
     const step = MIGRATIONS[v];
     raw = step ? step(raw) : { ...raw, version: v + 1 };

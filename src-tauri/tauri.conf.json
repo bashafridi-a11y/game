@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Epochs",
+  "productName": "Nations Through Fire",
   "version": "0.1.0",
   "identifier": "com.epochs.game",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Epochs",
+        "title": "Nations Through Fire",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
