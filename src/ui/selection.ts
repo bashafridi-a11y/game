@@ -4,6 +4,7 @@ import { ResourceKind, idx, inBounds } from '../engine/map';
 import type { EntityId, GameState } from '../engine/state';
 import { flightAlt, hasRally, KINDS } from '../entities/types';
 import { grounded } from '../systems/airport';
+import { canFell, treeUnder } from '../systems/fell';
 import type { Camera } from '../render/camera';
 import { HEIGHT_PX } from '../render3d/camera3d';
 import { settings } from './settings';
@@ -35,6 +36,7 @@ export function isCmd(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
  * two-finger click / Control-click on a Mac): context order, see orders.ts;
  * with only buildings selected it sets their rally point; during placement or
  * targeting it cancels. Selection is UI state; orders become Commands.
+ * Control + click on trees with siege engines selected brings the trees down.
  * Cmd/Ctrl + double-click selects that kind across the whole map. With the
  * Alternate scheme, left-click also gives the context order (clicking your
  * own unit or building still selects it) and right-click clears the selection.
@@ -43,6 +45,8 @@ export class SelectionController {
   readonly selected = new Set<EntityId>();
   box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   marker: MoveMarker | null = null;
+  /** Is the Control key held? With siege engines selected it aims them at trees. */
+  ctrl = false;
   private down: { x: number; y: number; shift: boolean; cmd: boolean } | null = null;
   private lastClick = { t: -1e9, x: 0, y: 0 };
   /** When set, left/right clicks are routed here instead (e.g. building placement). */
@@ -57,7 +61,14 @@ export class SelectionController {
     private player: number,
     canvas: HTMLCanvasElement,
   ) {
+    const held = (e: KeyboardEvent | MouseEvent) => (this.ctrl = e.ctrlKey);
+    window.addEventListener('keydown', held);
+    window.addEventListener('keyup', held);
+    window.addEventListener('mousemove', held);
+    window.addEventListener('blur', () => (this.ctrl = false));
     canvas.addEventListener('mousedown', (e) => {
+      // Before anything else: on a Mac Control-click counts as a right-click.
+      if (e.ctrlKey && e.button !== 1 && !this.override && this.fellOrder(e.clientX, e.clientY)) return;
       if (isSecondary(e)) {
         if (this.override) {
           this.override.cancel();
@@ -268,6 +279,22 @@ export class SelectionController {
     }
     if (!shift) this.selected.clear();
     for (const id of hits) this.selected.add(id);
+  }
+
+  /** Control + click on trees: the selected siege engines bring them down, workers chop there, everyone else stays put. */
+  private fellOrder(vx: number, vy: number): boolean {
+    const own = this.ownSelected();
+    const engines = own.filter((id) => canFell(this.s, id));
+    if (!engines.length) return false;
+    const w = this.cam.viewToWorld(vx, vy);
+    const tree = treeUnder(this.s, w.x, w.y);
+    if (!tree || !this.s.fog[this.player][idx(this.s.map, tree[0], tree[1])] || this.pick(w.x, w.y) !== null) return false;
+    const [x, y] = [tree[0] + 0.5, tree[1] + 0.5];
+    this.cmds.push({ type: 'fell', player: this.player, ids: engines, x, y });
+    const workers = own.filter((id) => this.s.c.kind[id] === 'worker');
+    if (workers.length) this.cmds.push({ type: 'gather', player: this.player, ids: workers, x, y });
+    this.marker = { x, y, age: 0 };
+    return true;
   }
 
   private rightClick(vx: number, vy: number): void {
