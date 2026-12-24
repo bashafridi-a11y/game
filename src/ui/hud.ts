@@ -303,7 +303,7 @@ export class Hud {
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${this.placement.note}:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${mendState(s, id)}|${s.c.kind[id] === 'repairshop' ? this.mendLine(s, id) : ''}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.kind[id] === 'airfield' ? basedAt(s, id).map((o) => s.c.berth[o]?.phase) : `${s.c.base[id]}${s.c.berth[id]?.phase}`}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
+      ? `sel:${this.placement.note}:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${s.c.fell[id] ? 1 : 0}|${mendState(s, id)}|${s.c.kind[id] === 'repairshop' ? this.mendLine(s, id) : ''}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.kind[id] === 'airfield' ? basedAt(s, id).map((o) => s.c.berth[o]?.phase) : `${s.c.base[id]}${s.c.berth[id]?.phase}`}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -782,6 +782,7 @@ export class Hud {
         this.status.append(el('div', 'status-stats', `${def.isBuilding ? 'Garrison' : 'Aboard'} ${n} / ${cap}${n && def.isBuilding ? ` · firepower ×${garrisonBoost(s, id).toFixed(1)}` : ''}`));
       }
       const pr = s.c.production[id];
+      if (s.c.fell[id]) this.status.append(el('div', 'status-stats', 'Clearing trees'));
       if (s.c.survey[id]) this.status.append(el('div', 'status-stats', 'On patrol'));
       const dive = s.c.sub[id];
       if (dive) this.status.append(el('div', 'status-stats', dive.up ? 'On the surface' : owner.id !== this.player ? 'Under water, spotted' : s.players.some((q) => q.id !== owner.id && !hiddenFrom(s, id, q.id)) ? 'Under water, but the enemy knows where' : 'Under water, unseen'));

@@ -1471,6 +1471,11 @@ export class Renderer3D {
       fx.emit('blacksmoke', bx, by, bz, m.style === 'rocket' ? 5 : 3, 0.45);
       return;
     }
+    if (m.fell) {
+      // Trees come down: splinters fly and the dust hangs where they stood.
+      fx.emit('debris', x, g + 0.7, z, 14, 0.9);
+      for (const [dx, dz] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) fx.emit('dust', x + dx * Math.min(1, m.fell), g + 0.1, z + dz * Math.min(1, m.fell), 5, 1.2);
+    }
     switch (m.style) {
       case 'bomb': return fx.explode(x, z, 1.1, g);
       case 'greatshot': return fx.explode(x, z, 1.25, g);

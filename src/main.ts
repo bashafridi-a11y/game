@@ -402,7 +402,7 @@ startLoop({
       if (input.mouse.inside) {
         const w = cam.viewToWorld(input.mouse.x, input.mouse.y);
         under = selection.pick(w.x, w.y);
-        tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, under, w.x, w.y, hover !== null);
+        tool = contextTool(state, selection.ownSelected(), LOCAL_PLAYER, under, w.x, w.y, hover !== null, selection.ctrl);
         if (tool) cur = cursorCss(tool);
       }
       if (cur !== lastCursor) {

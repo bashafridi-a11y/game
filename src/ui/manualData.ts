@@ -300,6 +300,7 @@ export function manualPages(): Page[] {
             [`${CMD}+double-click`, 'Select every unit of that kind on the whole map.'],
             ['Right-click', 'Do the obvious thing: move, attack an enemy, gather a resource, build or repair your building, drop off resources. Red lines join your selected troops to the enemy they were told to attack.'],
             ['Right-click (building selected)', 'Set the rally point for new units, marked with a flag while the building is selected. Rally workers onto a resource and they start gathering it.'],
+            ['Control + click trees', 'With catapults, trebuchets, cannon or your nation\'s war engine selected: they throw at the trees there until a gap is open. The wood is lost, so send workers when you want it.'],
             ['Right-click the minimap', 'Send the selection there. Left-click or drag the minimap to move the view.'],
             ['Mouse wheel', 'Zoom in and out toward the cursor. Shift + wheel pans sideways.'],
             ['Middle-drag', 'Grab and drag the map.'],
@@ -312,7 +313,7 @@ export function manualPages(): Page[] {
         { p: 'With units selected, the cursor shows what a right-click will do:' },
         {
           cursors: [
-            ['axe', 'Chop wood from trees'],
+            ['axe', 'Chop wood from trees (with Control held and siege engines selected: knock the trees down)'],
             ['pick', 'Mine gold or stone'],
             ['basket', 'Pick berries'],
             ['sickle', 'Harvest crops on a farm'],
@@ -568,6 +569,7 @@ export function manualPages(): Page[] {
             'Use attack-move (F) for armies so they fight on the way instead of walking past enemies.',
             'Spearmen-type infantry stop cavalry; cavalry runs down archers; archers shred infantry.',
             'Bring siege engines to break buildings; they are weak up close, so have infantry guard them (select the infantry, press Guard, click the engine).',
+            'Forest in the way? Select a catapult or trebuchet, hold Control and click the trees to break a road through.',
             'Repair damaged buildings with workers (right-click with the hammer cursor).',
             'Strikes hit your own units too. Pull back before launching near the front.',
           ],

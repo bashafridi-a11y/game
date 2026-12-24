@@ -16,6 +16,7 @@ import { launch, salvo } from './missiles';
 import { doomed, gesture, loose } from './shots';
 import { moraleOnDeath, shake } from './morale';
 import { GUARD_LEASH, GUARD_RADIUS, follow, fromWard, keepPost } from './guard';
+import { fellTrees } from './fell';
 import { MORALE } from '../entities/upgrades';
 
 /** Units are discs of this radius when measuring melee reach. */
@@ -109,7 +110,7 @@ export function hitDamage(s: GameState, a: EntityId, b: EntityId): number {
 }
 
 /** Strength of a shot as it leaves: rank, upgrades and the garrison's help, before counters and armour. */
-function loosePower(s: GameState, id: EntityId): number {
+export function loosePower(s: GameState, id: EntityId): number {
   const d = defOf(s, id);
   return damageFor(s, id) * (d.isBuilding && d.garrison ? garrisonBoost(s, id) : 1);
 }
@@ -479,7 +480,9 @@ export function combatSystem(s: GameState): void {
     const mobile = def.speed > 0 && !(s.c.dug[id] >= 0) && !s.c.mend[id];
     if (cb.cooldown > 0) cb.cooldown--;
     if (s.c.construction[id] !== undefined) continue;
-    if (cb.passive && !s.c.mover[id]) cb.passive = false;
+    // An engine sent to clear trees sticks to that, whoever is about.
+    if (s.c.fell[id]) cb.passive = true;
+    else if (cb.passive && !s.c.mover[id]) cb.passive = false;
 
     if (cb.target && (!alive(s, cb.target) || !canHit(s, id, cb.target))) {
       cb.target = 0;
@@ -498,6 +501,10 @@ export function combatSystem(s: GameState): void {
       else if (w && !s.c.mover[id]) cb.target = scan(s, id, 1.2); // workers only defend themselves up close
     }
     if (!cb.target) {
+      if (s.c.fell[id]) {
+        fellTrees(s, id);
+        continue;
+      }
       if (s.c.guard[id]) keepPost(s, id);
       // Resume attack-move.
       if (cb.amX >= 0 && mobile && !s.c.mover[id]) {
