@@ -18,6 +18,7 @@ import { moveSpotBlock, relocate } from './relocate';
 import { startSurvey } from './recon';
 import { airportOf, assignBay } from './airport';
 import { canGuard, orderGuard } from './guard';
+import { canFell, orderFell } from './fell';
 import { bestShop, canMend, isRepairShop, orderMend } from './mend';
 
 /** Push units standing on a new building's footprint out to free tiles. */
@@ -46,6 +47,7 @@ function clearOrders(s: GameState, id: EntityId): void {
   delete s.c.recall[id];
   delete s.c.survey[id];
   delete s.c.guard[id];
+  delete s.c.fell[id];
   delete s.c.mend[id];
   if (s.c.berth[id]) s.c.berth[id].due = false;
   const w = s.c.worker[id];
@@ -148,6 +150,12 @@ export function applyCommand(s: GameState, cmd: Command): void {
       const guards = owned.filter((id) => id !== ward && canGuard(s, id));
       for (const id of guards) clearOrders(s, id);
       orderGuard(s, guards, ward, cmd.x, cmd.y);
+      break;
+    }
+    case 'fell': {
+      const engines = owned.filter((id) => canFell(s, id));
+      for (const id of engines) clearOrders(s, id);
+      orderFell(s, engines, cmd.x, cmd.y);
       break;
     }
     case 'mend':

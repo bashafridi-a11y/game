@@ -4,6 +4,7 @@ import type { EntityId, GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 import { drawTool, glyphCanvas, type ToolGlyph } from '../render/glyphs';
 import { needsRepair } from '../systems/economy';
+import { canFell, treeUnder } from '../systems/fell';
 import { canMend, isRepairShop } from '../systems/mend';
 import { planGarrison } from './garrison';
 
@@ -50,8 +51,10 @@ export function cursorCanvas(tool: CursorTool, size: number): HTMLCanvasElement 
 }
 
 /** Which tool fits what a right-click at (wx, wy) would do for the player's selection; null = normal cursor. */
-export function contextTool(s: GameState, own: EntityId[], player: number, target: EntityId | null, wx: number, wy: number, tileVisible: boolean): CursorTool | null {
+export function contextTool(s: GameState, own: EntityId[], player: number, target: EntityId | null, wx: number, wy: number, tileVisible: boolean, ctrl = false): CursorTool | null {
   if (!own.length) return null;
+  // Control held: siege engines bring down trees.
+  if (ctrl && target === null && tileVisible && treeUnder(s, wx, wy) && own.some((id) => canFell(s, id))) return 'axe';
   const workers = own.filter((id) => s.c.worker[id]);
   const fighters = own.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0 && !(target !== null && KINDS[s.c.kind[id]].seaOnly && !KINDS[s.c.kind[target]].naval && !KINDS[s.c.kind[target]].coastal));
   if (target !== null) {
