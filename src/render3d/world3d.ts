@@ -106,6 +106,7 @@ import { makeTracks } from './tracks';
 import { groundY } from './height';
 import { isFort, makeBridges, makeFort, wallMask } from './fort3d';
 import { type Action, makeAction } from './action';
+import { GarrisonFlag, mannedBuildings, waveFlags } from './garrisonFlag';
 import { follow, lookAhead, makeMotion, turnTo, type Motion } from './motion';
 import { makeRig, rigKey, type Anim3, type Rig, type Tool3 } from './units3d';
 
@@ -133,6 +134,8 @@ interface Ent {
   /** A tower's moving gun parts, and the tick of the last shot seen. */
   act?: Action | null;
   shot?: number;
+  /** Flies over a building with soldiers inside (made the first time they go in). */
+  flag?: GarrisonFlag;
   building: boolean;
   size: number;
   height: number;
@@ -677,6 +680,8 @@ export class Renderer3D {
     const crews: CrewBadge[] = [];
     const inside = new Map<EntityId, number>();
     for (const b of Object.values(s.c.inside)) inside.set(b, (inside.get(b) ?? 0) + 1);
+    const manned = mannedBuildings(s);
+    if (manned.size) waveFlags(t);
 
     for (const id of s.entities) {
       if (!vis.canSee(id) || s.c.inside[id] !== undefined) continue;
@@ -753,7 +758,7 @@ export class Renderer3D {
         e.z = cz;
         const by = gy(cx, cz);
         e.obj.position.set(cx, by, cz);
-        e.obj.visible = inView(view, pos.x - 0.5, pos.y - 0.5, def.size + 1, by + e.height + 1);
+        e.obj.visible = inView(view, pos.x - 0.5, pos.y - 0.5, def.size + 1, by + e.height + (e.flag ? 3 : 1));
         const cons = s.c.construction[id];
         const k = cons !== undefined ? 0.08 + 0.92 * cons : 1;
         if (e.mb) {
@@ -775,6 +780,9 @@ export class Renderer3D {
           }
           e.shot = cb.lastShot;
         }
+        // Soldiers inside: their flag flies over the roof, for friend and foe to see.
+        if (manned.has(id) && !e.flag) e.flag = new GarrisonFlag(e.obj, e.mb, e.height, def.size, owner.color);
+        e.flag?.update(manned.has(id), dt, cam.zoom);
         // The big dish follows its satellite across the sky.
         if (e.mb?.dish && cons === undefined) e.mb.dish.rotation.y = Math.sin(t * 0.22 + id) * 0.55;
         const top = e.height * k + by;

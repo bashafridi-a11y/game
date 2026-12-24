@@ -400,7 +400,7 @@ export function manualPages(): Page[] {
         { p: 'Each trade and each arm has its own building, and that building researches better ways to do its job. Military buildings are on the Military page of the worker\'s menu, towers and walls on the Defences page.' },
         buildingsTable(),
         { h: 'Towers and castles' },
-        { p: 'With workers selected, open Defences. Guard towers come in two types: one shoots arrows and later bullets, the other throws stones, later shells, and turns into a rocket tower in the Modern Era by itself. Flak batteries are for aircraft only. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A badge at its foot counts them.' },
+        { p: 'With workers selected, open Defences. Guard towers come in two types: one shoots arrows and later bullets, the other throws stones, later shells, and turns into a rocket tower in the Modern Era by itself. Flak batteries are for aircraft only. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A flag with crossed swords flies over any building that holds soldiers, yours or the enemy\'s, and a badge at the foot of your own counts them.' },
         defencesTable(),
         { p: `Select a tower or castle and press ${k('upgrades')} to raise it a level; select several to raise them together. Each building pays its own way and keeps shooting while the work goes on.` },
         {
