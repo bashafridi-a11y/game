@@ -86,6 +86,12 @@ export interface StoryPlace {
   /** The building at its heart, and what that is called. */
   building: EntityId;
   title: string;
+  /** A number for the minimap, drawn inside the ring in place of the name. */
+  short?: string;
+  /** Just the building: no market stalls round it. */
+  plain?: boolean;
+  /** Not the next stop on the way: no ring yet, or no longer. */
+  wait?: boolean;
 }
 
 /** Progress of a story mission (scripts in systems/mission.ts, story in entities/campaign.ts). */

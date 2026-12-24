@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN, CHAPTERS } from '../src/entities/campaign';
 import { FACTIONS } from '../src/entities/factions';
-import { GOAL, armyOf, startMission } from '../src/systems/mission';
+import { inPlainView, storyName, storyUnits, GOAL, armyOf, startMission } from '../src/systems/mission';
 import { step } from '../src/systems';
 import { canReach } from '../src/engine/world';
 import { deserialize, removeEntity, serialize, spawn, type EntityId, type GameState } from '../src/engine/state';
@@ -78,11 +78,32 @@ describe('story campaign, the nations of the road', () => {
         expect(armyOf(s, 0).length).toBe(before);
       });
 
+  for (const id of ['kingsroad', 'lanterns', 'greatgun'])
+    it(`${id}: whoever the story turns on is named and stands in plain view`, () => {
+      for (const lvl of [0, 1, 2, 3]) {
+        const s = startMission(id, lvl);
+        const ids = storyUnits(s);
+        expect(ids.length).toBe(id === 'lanterns' ? 6 : 1);
+        for (const u of ids) {
+          expect(storyName(s, u)?.name).toBeTruthy();
+          const p = s.c.position[u];
+          expect(inPlainView(s, Math.floor(p.x), Math.floor(p.y)), `${id} ${p.x},${p.y}`).toBe(true);
+        }
+        expect(storyName(s, s.entities.find((e) => !ids.includes(e))!)).toBeUndefined();
+        kill(s, ids);
+        expect(storyUnits(s)).toEqual([]);
+      }
+    });
+
   it('kingsroad: riders, the four stations in order, then the camps', () => {
     const s = startMission('kingsroad', 1);
     const m = s.mission!;
     expect(m.groups.stations.length).toBe(4);
     const [dara] = m.groups.courier;
+    // The way is marked one station at a time.
+    const ring = () => m.places!.filter((w) => !w.wait).map((w) => w.short);
+    expect(m.places!.map((w) => w.building)).toEqual(m.groups.stations);
+    expect(ring()).toEqual(['1']);
     const h = s.c.position[dara];
     // Arriving early at a station counts for nothing until the riders are trained.
     for (let i = 0; i < 4; i++) spawn(s, 'cavalry', 0, h.x + 1, h.y + 1 + i * 0.3);
@@ -96,6 +117,7 @@ describe('story campaign, the nations of the road', () => {
       moveTo(s, [dara], m.vars[`s${i}x`] + 2, m.vars[`s${i}y`] + 2);
       run(s, 1);
       expect(m.vars.stop).toBe(i);
+      expect(ring()).toEqual(i < 4 ? [`${i + 1}`] : []);
       kill(s, armyOf(s, 1));
     }
     run(s, 2);

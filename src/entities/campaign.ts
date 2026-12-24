@@ -132,6 +132,8 @@ export interface ChapterDef {
   /** The narrated intro played when the chapter starts (voiced, with subtitles). */
   intro: StoryLine[];
   goals: GoalText[];
+  /** Units the story turns on (a script group): `name` floats over each and marks it on the minimap, `title` heads its panel. */
+  follow?: { group: string; name: string; title: string };
   /** Maro's closing words after a victory. */
   debrief: string;
   /** Said after a defeat. */
@@ -363,6 +365,7 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'courier', text: 'Dara the courier must survive', keep: true },
       { id: 'hearth', text: 'Keep the palace standing', keep: true },
     ],
+    follow: { group: 'courier', name: 'Dara', title: 'Dara the Courier' },
     debrief:
       'The letter arrived. I was there when it was opened: it was an invitation, to a river village nobody at court had heard of, asking if the empire would care to buy some salt. Dara rode back with the answer and a small bronze bell. The answer was yes. The bell still rings.',
     defeat: 'The letter never arrived. Saddle a fresh horse, Shahbanu. The road is still there.',
@@ -530,6 +533,7 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'scholars', text: 'Keep at least 4 of the 6 scholars alive', keep: true },
       { id: 'hearth', text: 'Keep the Emir’s Keep standing', keep: true },
     ],
+    follow: { group: 'scholars', name: 'Scholar', title: 'Scholar of the House of Lanterns' },
     debrief:
       'The books were on their new shelves by moonrise, in the right order, because Master Idris would not let anybody sleep until they were. He gave me a lens the size of a coin. It went home to Hollowmere, where a miller’s daughter used it to build a clock, and things have been getting more complicated ever since.',
     defeat: 'The lamp at the House of Lanterns is still burning, and the shelves are still empty. Try again, Emir.',
@@ -597,6 +601,7 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'gun', text: 'Keep Nesrin’s Great Gun in one piece', secondary: true, keep: true },
       { id: 'hearth', text: 'Keep the Ottoman Citadel standing', keep: true },
     ],
+    follow: { group: 'gun', name: 'Great Gun', title: 'Nesrin’s Great Gun' },
     debrief:
       'The first ship through the open gate was a Hollowmere salt barge, forty years overdue and full of complaints. Orhan set the toll at one coin, and never raised it. Nesrin sent the village a cannonball as a keepsake. It took nineteen people to unload, and it is exactly where they dropped it.',
     defeat: 'The Golden Gate is still shut. Nesrin says the drawing was right and the aim was wrong. Try again, Pasha.',

@@ -62,7 +62,7 @@ import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
-import { drawPlaces } from '../render/places';
+import { drawPlaces, drawStoryUnits } from '../render/places';
 import { Places3D, registerCarts } from './places3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
 import { drawCrewBadges, type CrewBadge } from '../render/crew';
@@ -1231,7 +1231,7 @@ export class Renderer3D {
     this.sun.target.updateMatrixWorld();
     this.composer.render(dtMs / 1000);
 
-    this.drawOverlay(s, cam, hover, overlay, vis, bars, crews);
+    this.drawOverlay(s, cam, hover, overlay, vis, bars, crews, interp);
   }
 
   /**
@@ -1521,6 +1521,7 @@ export class Renderer3D {
     vis: Vis,
     bars: Array<{ x: number; y: number; w: number; hp: number; carry?: ResourceGlyph; rank?: number; flare?: boolean; fleeing?: boolean; group?: number }>,
     crews: CrewBadge[],
+    interp: Interp,
   ): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = this.ctx;
@@ -1600,6 +1601,7 @@ export class Renderer3D {
     drawCrewBadges(b, crews, left, top, cam.zoom);
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     drawPlaces(b, s, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
+    drawStoryUnits(b, s, left, top, cam.zoom, this.time, interp, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.guards?.length) drawGuardMarks(b, overlay.guards, left, top, cam.zoom, this.time, (x, y, alt) => (groundY(m, x, y) + alt) * HEIGHT_PX);
     if (overlay.rally?.length) drawRallyFlags(b, overlay.rally, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     if (overlay.scans?.length) drawScans(b, overlay.scans, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);

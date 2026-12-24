@@ -11,7 +11,7 @@ import { applyCommand } from './commands';
 import { available } from './unlocks';
 import { passableFn } from './movement';
 import { canPlace, nearestResource } from '../engine/world';
-import { ResourceKind } from '../engine/map';
+import { ResourceKind, idx, inBounds } from '../engine/map';
 
 /**
  * Story missions. `startMission` builds a chapter's opening position; then
@@ -29,6 +29,8 @@ const E = 1;
 const MIN = 20 * 60;
 /** Tiles from the market at Saltmouth within which a salt cart has arrived. */
 const ARRIVE = 6;
+/** Tiles from a relay station within which Dara has reached it. */
+const RELAY = 5;
 
 interface Script {
   /** Build the opening position (runs once, after createGame). */
@@ -77,6 +79,17 @@ function home(s: GameState, p: number): { x: number; y: number } {
 }
 
 /** Spawn a squad on free ground near a point. */
+/** Nothing tall (a wood, a building) stands between this tile and the camera, which looks from +x +y. */
+export function inPlainView(s: GameState, x: number, y: number): boolean {
+  for (let a = 0; a <= 4; a++)
+    for (let b = Math.max(0, a - 1); b <= Math.min(4, a + 1); b++) {
+      if (!inBounds(s.map, x + a, y + b)) continue;
+      const i = idx(s.map, x + a, y + b);
+      if (s.map.resource[i] === ResourceKind.Tree || s.map.occupant[i]) return false;
+    }
+  return true;
+}
+
 function squad(s: GameState, owner: number, x: number, y: number, kinds: Array<[EntityKind, number]>): EntityId[] {
   const total = kinds.reduce((a, [, c]) => a + c, 0);
   const tiles = nearestFreeTiles(s.map, x, y, total, passableFn(s), 14);
@@ -879,11 +892,15 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.courier = squad(s, P, h.x + 5, h.y + 5, [['cavalry', 1]]);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 4], ['ranged', 3]]);
       m.groups.stations = [];
+      m.places = [];
       for (const [i, t, side] of [[1, 0.25, 6], [2, 0.48, -6], [3, 0.72, 6], [4, 0.95, 0]] as Array<[number, number, number]>) {
         const at = along(h, e, t, side);
         const id = place(s, 'storehouse', P, at.x, at.y, 1, 10);
         const c = id !== null ? centre(s, id) : at;
-        if (id !== null) m.groups.stations.push(id);
+        if (id !== null) {
+          m.groups.stations.push(id);
+          m.places.push({ name: `Station ${i}`, short: `${i}`, x: c.x, y: c.y, r: RELAY, goal: 'ride', building: id, title: `Relay Station ${i}`, plain: true, wait: i > 1 });
+        }
         m.vars[`s${i}x`] = c.x;
         m.vars[`s${i}y`] = c.y;
       }
@@ -909,18 +926,19 @@ const SCRIPTS: Record<string, Script> = {
     },
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'parvaneh', 'My breakfast is here and my letters are not. Riders, please. Four will do. Good ones.'));
-      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Riders are trained at the Stables. Dara is the lone horseman waiting by the palace. Keep Dara at home until the escort is ready.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Riders are trained at the Stables. Dara is the rider with the name overhead, waiting near the palace. Keep Dara at home until the escort is ready.'));
       once(s, m, 'go', isDone(m, 'riders'), () => {
         line(s, 'dara', 'Letter packed, horse fed. Four relay stations, in order, and I do not stop for tea.');
-        line(s, 'maro', 'The relay stations are the storehouses strung out along the road. Send the escort ahead of Dara, and stop close to each one.');
+        line(s, 'maro', 'The relay stations are the storehouses along the road, numbered one to four on your map. Send the escort ahead of Dara, and stop close to each one.');
         reveal(m, 'ride');
       });
       const [courier] = aliveIn(s, m.groups.courier);
       const next = m.vars.stop + 1;
-      if (courier === undefined || m.goals.ride !== GOAL.open || next > 4 || near(s, [courier], m.vars[`s${next}x`], m.vars[`s${next}y`], 5) === 0) {
+      if (courier === undefined || m.goals.ride !== GOAL.open || next > 4 || near(s, [courier], m.vars[`s${next}x`], m.vars[`s${next}y`], RELAY) === 0) {
         // Dara is still between stations.
       } else {
         m.vars.stop = next;
+        for (const w of m.places ?? []) w.wait = w.short !== `${next + 1}`;
         s.c.health[courier] = maxHpFor(s, courier); // a fresh horse
         if (next === 1) line(s, 'dara', 'First station! Fresh horse, thank you, goodbye!');
         if (next === 2) {
@@ -1189,9 +1207,38 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   if (enemyAi) armsYards(s, E);
   housing(s, P);
   if (enemyAi) housing(s, E);
+  stepIntoView(s);
   for (const id of s.entities) s.c.health[id] = maxHpFor(s, id);
   revealAll(s);
   return s;
+}
+
+/** What the story calls a unit it turns on ("Dara"), if it is one. */
+export function storyName(s: GameState, id: EntityId): { name: string; title: string } | undefined {
+  const f = s.mission && chapterById(s.mission.id)?.follow;
+  return f && s.mission!.groups[f.group]?.includes(id) ? f : undefined;
+}
+
+/** Whoever the story turns on starts where the player can see them, not behind a wood or a roof. Runs once every building stands. */
+function stepIntoView(s: GameState): void {
+  const free = passableFn(s);
+  const at = (id: EntityId) => `${Math.floor(s.c.position[id].x)},${Math.floor(s.c.position[id].y)}`;
+  const taken = new Set(s.entities.filter((id) => !isBuilding(s, id)).map(at));
+  for (const id of storyUnits(s)) {
+    const p = s.c.position[id];
+    if (inPlainView(s, Math.floor(p.x), Math.floor(p.y))) continue;
+    const [t] = nearestFreeTiles(s.map, p.x, p.y, 1, (x, y) => free(x, y) && !taken.has(`${x},${y}`) && inPlainView(s, x, y), 14);
+    if (!t) continue;
+    p.x = t[0] + 0.5;
+    p.y = t[1] + 0.5;
+    taken.add(at(id));
+  }
+}
+
+/** The living units the story turns on. */
+export function storyUnits(s: GameState): EntityId[] {
+  const f = s.mission && chapterById(s.mission.id)?.follow;
+  return f ? aliveIn(s, s.mission!.groups[f.group]) : [];
 }
 
 /** Run the mission script (once a second) and settle victory or defeat. */
