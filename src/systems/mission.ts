@@ -1347,6 +1347,7 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   if (enemyAi) armsYards(s, E);
   housing(s, P);
   if (enemyAi) housing(s, E);
+  clearView(s);
   const walk = walkFrom(s);
   letOut(s, walk.seen);
   stepIntoView(s, walk.seen);
@@ -1366,6 +1367,25 @@ export function storyPlaces(s: GameState): StoryPlace[] {
   const m = s.mission;
   if (!m) return [];
   return [...(m.places ?? []), ...(SCRIPTS[m.id]?.marks?.(s, m) ?? [])];
+}
+
+/** The player's people start in the open: no tree between them and the camera, which looks from the lower side of the map. */
+function clearView(s: GameState): void {
+  for (const id of s.entities) {
+    const def = KINDS[s.c.kind[id]];
+    if (s.c.owner[id] !== P || def.isBuilding || def.flying || def.naval) continue;
+    const p = s.c.position[id];
+    for (let d = 0; d <= 3; d++)
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) {
+        const x = Math.floor(p.x) + d + dx;
+        const y = Math.floor(p.y) + d + dy;
+        if (!inBounds(s.map, x, y)) continue;
+        const i = idx(s.map, x, y);
+        if (s.map.resource[i] !== ResourceKind.Tree) continue;
+        s.map.resource[i] = ResourceKind.None;
+        s.map.amount[i] = 0;
+      }
+  }
 }
 
 /** Nobody starts walled in by woods or by the houses put up round them: they step out to ground that can be reached. */
