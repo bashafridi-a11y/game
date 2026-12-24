@@ -6,6 +6,7 @@ import type { EntityKind } from '../src/entities/types';
 import { step } from '../src/systems';
 import { crewShots, garrisonBoost } from '../src/systems/combat';
 import { Camera } from '../src/render/camera';
+import { mannedBuildings } from '../src/render3d/garrisonFlag';
 import { contextTool } from '../src/ui/cursors';
 import { garrisonTipText, planGarrison, spreadGarrison } from '../src/ui/garrison';
 import { installOrders } from '../src/ui/orders';
@@ -149,5 +150,22 @@ describe('picking tall buildings', () => {
     expect(sel.pick(20, 20)).toBeNull();
     s.map.resource[27 * 64 + 27] = ResourceKind.Tree;
     expect(sel.pick(27, 27)).toBeNull(); // trees behind can still be chopped
+  });
+});
+
+describe('garrison flag', () => {
+  it('flies over buildings of either side with soldiers inside, not over sheltering gatherers', () => {
+    const s = arena();
+    const mine = spawn(s, 'tower', 0, 20, 20);
+    const foe = spawn(s, 'castle', 1, 30, 30);
+    const shelter = capitalOf(s);
+    spawn(s, 'tower', 0, 24, 20);
+    const [a, b] = many(s, 'melee', 2, 18, 18);
+    s.c.inside[a] = mine;
+    s.c.inside[b] = foe;
+    s.c.inside[spawn(s, 'worker', 0, 10, 10)] = shelter;
+    expect([...mannedBuildings(s)].sort()).toEqual([mine, foe].sort());
+    delete s.c.inside[a];
+    expect(mannedBuildings(s).has(mine)).toBe(false);
   });
 });
