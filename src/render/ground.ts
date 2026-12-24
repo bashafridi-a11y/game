@@ -1,3 +1,4 @@
+import { BASE_TILES } from '../entities/maptypes';
 import { HALF_H, HALF_W, TILE_H, TILE_W } from '../engine/iso';
 import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
 import { hash2 } from '../engine/rng';
@@ -96,8 +97,10 @@ export const TOPDOWN_PX = 32;
 export function bakeGround(m: TileMap, seed: number, topDown = false): Ground {
   const w = m.width;
   const h = m.height;
-  const W = topDown ? w * TOPDOWN_PX : (w + h) * HALF_W;
-  const H = topDown ? h * TOPDOWN_PX : (w + h) * HALF_H;
+  // The stand-in ground stays the same size in memory however large the map.
+  const res = Math.max(8, Math.floor((TOPDOWN_PX * BASE_TILES) / Math.max(BASE_TILES, w)));
+  const W = topDown ? w * res : (w + h) * HALF_W;
+  const H = topDown ? h * res : (w + h) * HALF_H;
   const offsetX = topDown ? 0 : h * HALF_W;
   const waterV = new Float32Array(w * h);
   const forestV = new Float32Array(w * h);
@@ -143,8 +146,8 @@ export function bakeGround(m: TileMap, seed: number, topDown = false): Ground {
       let x: number;
       let y: number;
       if (topDown) {
-        x = (px + 0.5) / TOPDOWN_PX;
-        y = (py + 0.5) / TOPDOWN_PX;
+        x = (px + 0.5) / res;
+        y = (py + 0.5) / res;
       } else {
         const sx = px - offsetX;
         x = py / TILE_H + sx / TILE_W;
@@ -215,12 +218,12 @@ export function bakeGround(m: TileMap, seed: number, topDown = false): Ground {
     }
   }
   ctx.putImageData(img, 0, 0);
-  decorate(ctx, m, seed, offsetX, topDown);
+  decorate(ctx, m, seed, offsetX, topDown, res);
   return { canvas: c, offsetX, water };
 }
 
 /** Grass tufts, flowers and pebbles, scattered deterministically per tile. */
-function decorate(ctx: CanvasRenderingContext2D, m: TileMap, seed: number, offsetX: number, topDown: boolean): void {
+function decorate(ctx: CanvasRenderingContext2D, m: TileMap, seed: number, offsetX: number, topDown: boolean, res: number): void {
   const flowers = ['#f4f0e0', '#f2d24c', '#c88ad8', '#e86a5a'];
   for (let y = 0; y < m.height; y++) {
     for (let x = 0; x < m.width; x++) {
@@ -230,8 +233,8 @@ function decorate(ctx: CanvasRenderingContext2D, m: TileMap, seed: number, offse
       for (let k = 0; k < n; k++) {
         const u = hash2(x * 13 + k, y, seed + 11);
         const v = hash2(x, y * 17 + k, seed + 12);
-        const sx = Math.round(topDown ? (x + u) * TOPDOWN_PX : (x + u - (y + v)) * HALF_W + offsetX);
-        const sy = Math.round(topDown ? (y + v) * TOPDOWN_PX : (x + u + y + v) * HALF_H);
+        const sx = Math.round(topDown ? (x + u) * res : (x + u - (y + v)) * HALF_W + offsetX);
+        const sy = Math.round(topDown ? (y + v) * res : (x + u + y + v) * HALF_H);
         const kind = hash2(x + k, y - k, seed + 13);
         if (kind < 0.6) {
           // Tuft: a few blades, dark base and a lit tip.

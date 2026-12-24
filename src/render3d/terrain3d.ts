@@ -8,21 +8,25 @@ import {
   ImageLoader,
   LinearFilter,
   LinearMipmapLinearFilter,
+  Group,
   Mesh,
   MeshStandardMaterial,
+  type Object3D,
   PMREMGenerator,
   RGBAFormat,
   RepeatWrapping,
   SRGBColorSpace,
   Scene,
   ShaderMaterial,
+  Sphere,
   SphereGeometry,
+  Vector3,
   type Texture,
   type WebGLRenderer,
 } from 'three';
 import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
 import { Biome } from '../entities/maptypes';
-import { landMesh, type Land } from './cliffs';
+import { cells, landMesh, type Land } from './cliffs';
 import { meadow, noiseField, smooth, swell } from './groundFields';
 import type { Tracks } from './tracks';
 import { makeWater } from './water3d';
@@ -67,9 +71,11 @@ const TEX = './textures/';
 const RES = 8; // splat texels per tile
 /** Tiles of land drawn past the edge of the map. */
 const PAD = 12;
+/** Side in tiles of the squares the ground is drawn in. */
+const SQUARE = 24;
 
 export interface TerrainMeshes {
-  ground: Mesh;
+  ground: Object3D;
   water: Mesh;
   tick: (seconds: number) => void;
 }
@@ -270,9 +276,19 @@ export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land
   geo.setAttribute('position', new BufferAttribute(pos, 3));
   geo.setIndex(new BufferAttribute(index, 1));
   geo.computeVertexNormals();
-  const ground = new Mesh(geo, groundMat);
-  ground.castShadow = true;
-  ground.receiveShadow = true;
+  // One vertex buffer, cut into squares so that only the land in view is drawn.
+  const ground = new Group();
+  for (const part of cells(pos, index, SQUARE)) {
+    const g = new BufferGeometry();
+    g.setAttribute('position', geo.attributes.position);
+    g.setAttribute('normal', geo.attributes.normal);
+    g.setIndex(new BufferAttribute(part.index, 1));
+    g.boundingSphere = new Sphere(new Vector3(...part.centre), part.radius);
+    const mesh = new Mesh(g, groundMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    ground.add(mesh);
+  }
 
   const sea = makeWater(w, h, PAD, shared);
   return { ground, water: sea.mesh, tick: sea.tick };

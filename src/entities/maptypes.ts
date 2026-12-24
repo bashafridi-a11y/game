@@ -31,6 +31,30 @@ export interface MapTypeDef {
   sea?: boolean;
 }
 
+export interface MapSizeDef {
+  id: string;
+  name: string;
+  /** Tiles along each side. */
+  tiles: number;
+  blurb: string;
+}
+
+/** How large a skirmish map is. Home to home on foot: roughly 1½, 2 and 2¾ minutes. */
+export const MAP_SIZES: MapSizeDef[] = [
+  { id: 'medium', name: 'Medium', tiles: 120, blurb: 'About a minute and a half on foot from home to home.' },
+  { id: 'large', name: 'Large', tiles: 144, blurb: 'About two minutes on foot from home to home, with wide wilds and many mines to claim on the way.' },
+  { id: 'vast', name: 'Vast', tiles: 200, blurb: 'A whole country. Nearly three minutes on foot from home to home, so forward yards and barracks pay off.' },
+];
+export const DEFAULT_MAP_SIZE = 'large';
+/** Tiles along each side of a story chapter's map. */
+export const STORY_TILES = 120;
+/** Side of the first maps: the training ground, and every game saved before maps grew. */
+export const BASE_TILES = 64;
+
+export function mapSizeOf(id: string | undefined | null): MapSizeDef {
+  return MAP_SIZES.find((m) => m.id === id) ?? MAP_SIZES.find((m) => m.id === DEFAULT_MAP_SIZE)!;
+}
+
 export const MAP_TYPES: MapTypeDef[] = [
   { id: 'greenvale', name: 'Greenvale', blurb: 'Meadows, lakes and rolling hills.', climate: Biome.Temperate, lakes: 0.68, river: false, highlands: 1, forest: 0.6 },
   { id: 'riverlands', name: 'Riverlands', blurb: 'A broad river splits the land. Hold the bridges and fords.', climate: Biome.Temperate, lakes: 0.78, river: true, highlands: 0, forest: 0.6 },

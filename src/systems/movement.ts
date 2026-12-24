@@ -1,6 +1,6 @@
 import { speedFor } from '../engine/stats';
 import { idx, inBounds, isPassable, isSailable } from '../engine/map';
-import { findPath, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
+import { findPath, lineClear, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
 import { SIM_DT, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 import { berthTick } from './airport';
@@ -31,12 +31,74 @@ export function passFor(s: GameState, id: EntityId) {
   return passableFn(s, s.c.owner[id]);
 }
 
+/** The way the first of a marching group found; the rest join it instead of each searching the whole map. */
+interface Road {
+  tiles: number[];
+  /** Bends of the straightened road: [index into tiles, x, y]. */
+  bends?: Array<[number, number, number]>;
+}
+/** Shorter ways than this (tiles) are searched for one by one. */
+const ROAD_MIN = 40;
+/** A follower joins the road this far past the point nearest to it, and leaves it this far before the end. */
+const ROAD_JOIN = 6;
+const ROAD_LEAVE = 10;
+/** Tiles searched for each short leg to or from the road. */
+const LEG_NODES = 1200;
+
+/** The road as straight stretches from its start to where followers leave it. */
+function straighten(s: GameState, road: Road, leave: number, pass: (x: number, y: number) => boolean): Array<[number, number, number]> {
+  const w = s.map.width;
+  const r = road.tiles;
+  const pts = smoothPath(s.map, (r[0] % w) + 0.5, ((r[0] / w) | 0) + 0.5, r.slice(1, leave + 1), pass);
+  const out: Array<[number, number, number]> = [];
+  let i = 1;
+  for (let k = 0; k < pts.length; k += 2) {
+    const t = Math.floor(pts[k + 1]) * w + Math.floor(pts[k]);
+    while (r[i] !== t) i++;
+    out.push([i, pts[k], pts[k + 1]]);
+  }
+  return out;
+}
+
+/** The first unit's road with a leg of one's own at either end; null if there is no road worth joining. */
+function byRoad(s: GameState, sx: number, sy: number, goal: Goal, pass: (x: number, y: number) => boolean, road: Road, from: { x: number; y: number }): { path: number[]; last: number } | null {
+  const r = road.tiles;
+  if (r.length < ROAD_MIN) return null;
+  const w = s.map.width;
+  const leave = r.length - ROAD_LEAVE;
+  let near = 0;
+  let nearD = Infinity;
+  for (let i = 0; i < leave; i++) {
+    const d = Math.hypot((r[i] % w) - sx, ((r[i] / w) | 0) - sy);
+    if (d < nearD) {
+      nearD = d;
+      near = i;
+    }
+  }
+  const join = near + ROAD_JOIN;
+  if (nearD > ROAD_MIN / 2 || join >= leave) return null;
+  const at = (i: number) => ({ x: r[i] % w, y: (r[i] / w) | 0 });
+  const j = at(join);
+  const on = findPath(s.map, sx, sy, { x0: j.x, y0: j.y, x1: j.x + 1, y1: j.y + 1, adjacent: false }, pass, LEG_NODES);
+  if (on[on.length - 1] !== r[join]) return null;
+  const l = at(leave);
+  const off = findPath(s.map, l.x, l.y, goal, pass, LEG_NODES);
+  road.bends ??= straighten(s, road, leave, pass);
+  const path = smoothPath(s.map, from.x, from.y, on, pass);
+  const ahead = road.bends.filter(([i]) => i > join);
+  // From where one joins, the next bend may lie round a corner.
+  if (ahead.length && !lineClear(s.map, j.x + 0.5, j.y + 0.5, ahead[0][1], ahead[0][2], pass)) path.push(...smoothPath(s.map, j.x + 0.5, j.y + 0.5, r.slice(join + 1, ahead[0][0]), pass));
+  for (const [, x, y] of ahead) path.push(x, y);
+  path.push(...smoothPath(s.map, l.x + 0.5, l.y + 0.5, off, pass));
+  return { path, last: off.length ? off[off.length - 1] : r[leave] };
+}
+
 /**
  * Give an entity a path to a goal rectangle. Returns false if no progress
  * is possible. `finalX/finalY` is the exact end point (defaults to the
  * centre of the last tile).
  */
-export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: number, finalY?: number): boolean {
+export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: number, finalY?: number, road?: Road): boolean {
   const p = s.c.position[id];
   if (KINDS[s.c.kind[id]].flying) {
     // Aircraft fly straight to the goal centre (or exact point).
@@ -50,8 +112,10 @@ export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: numbe
   const pass = passFor(s, id);
   const sx = Math.floor(p.x);
   const sy = Math.floor(p.y);
-  const tiles = findPath(s.map, sx, sy, goal, pass);
-  let path = smoothPath(s.map, p.x, p.y, tiles, pass);
+  const joined = road && byRoad(s, sx, sy, goal, pass, road, p);
+  const tiles = joined ? [joined.last] : findPath(s.map, sx, sy, goal, pass);
+  if (road && !road.tiles.length) road.tiles = tiles;
+  let path = joined ? joined.path : smoothPath(s.map, p.x, p.y, tiles, pass);
   if (finalX !== undefined && finalY !== undefined && tiles.length) {
     const last = tiles[tiles.length - 1];
     const lx = last % s.map.width;
@@ -109,10 +173,11 @@ function moveGroup(s: GameState, units: EntityId[], x: number, y: number, format
     const pb = s.c.position[b];
     return Math.hypot(pa.x - x, pa.y - y) - Math.hypot(pb.x - x, pb.y - y) || a - b;
   });
+  const road: Road = { tiles: [] };
   order.forEach((id, i) => {
     const [tx, ty] = spots[Math.min(i, spots.length - 1)];
     const exact = units.length === 1 && Math.floor(x) === tx && Math.floor(y) === ty;
-    orderPath(s, id, { x0: tx, y0: ty, x1: tx + 1, y1: ty + 1, adjacent: false }, exact ? x : tx + 0.5, exact ? y : ty + 0.5);
+    orderPath(s, id, { x0: tx, y0: ty, x1: tx + 1, y1: ty + 1, adjacent: false }, exact ? x : tx + 0.5, exact ? y : ty + 0.5, road);
   });
 }
 
@@ -156,6 +221,7 @@ function formationMove(s: GameState, units: EntityId[], x: number, y: number, pa
   const free = (tx: number, ty: number) => pass(tx, ty) && !taken.has(ty * s.map.width + tx);
   const marchers = order.filter((id) => !KINDS[s.c.kind[id]].flying);
   const cap = marchers.length ? Math.min(...marchers.map((id) => speedFor(s, id))) : 0;
+  const road: Road = { tiles: [] };
   order.forEach((id, i) => {
     // Snap each slot to its own tile centre (slots sit 1 tile apart, so rounding keeps them distinct).
     let tx = Math.round(slots[i][0] - 0.5);
@@ -170,7 +236,7 @@ function formationMove(s: GameState, units: EntityId[], x: number, y: number, pa
       fy = ty + 0.5;
     }
     taken.add(ty * s.map.width + tx);
-    if (orderPath(s, id, { x0: tx, y0: ty, x1: tx + 1, y1: ty + 1, adjacent: false }, fx, fy) && !KINDS[s.c.kind[id]].flying) {
+    if (orderPath(s, id, { x0: tx, y0: ty, x1: tx + 1, y1: ty + 1, adjacent: false }, fx, fy, road) && !KINDS[s.c.kind[id]].flying) {
       const mv = s.c.mover[id];
       if (mv) mv.cap = cap;
     }

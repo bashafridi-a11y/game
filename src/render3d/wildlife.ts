@@ -160,6 +160,8 @@ export class Wildlife {
       const tx = Math.floor(a.x);
       const ty = Math.floor(a.z);
       a.obj.visible = (!fog || fog[idx(this.m, tx, ty)] === 2) && inView(view, a.x - 1, a.z - 1, 2, 1.5);
+      // Out of sight, a figure leaves the scene, so its bones cost nothing.
+      if (a.obj.visible !== (a.obj.parent !== null)) a.obj.visible ? this.root.add(a.obj) : this.root.remove(a.obj);
       if (a.obj.visible) a.mixer.update(dt);
     }
   }

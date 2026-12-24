@@ -7,7 +7,7 @@ import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
 import { ORIGINALS } from '../entities/factions';
 import { createRng, type RngState } from './rng';
-import { generateMap, idx, inBounds, isPassable, type Homeland, type StartSpot, type TileMap } from './map';
+import { generateMap, idx, inBounds, isPassable, type Homeland, type TileMap, startSpots } from './map';
 import { nearestFreeTiles } from './pathfinding';
 import { canPlace } from './world';
 import { layFrontier, type Frontier } from './frontier';
@@ -598,10 +598,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
   const f0 = ORIGINALS[seed % ORIGINALS.length].id;
   const f1 = ORIGINALS[(seed + 1 + (seed >> 3)) % ORIGINALS.length].id;
   const factions = opts.factions ?? [f0, f1 === f0 ? ORIGINALS[(ORIGINALS.findIndex((f) => f.id === f0) + 1) % ORIGINALS.length].id : f1];
-  const starts: StartSpot[] = [
-    { x: 14, y: 14 },
-    { x: size - 15, y: size - 15 },
-  ];
+  const starts = startSpots(size);
   const s: GameState = {
     tick: 0,
     seed,

@@ -110,7 +110,7 @@ function heuristic(g: Goal, x: number, y: number): number {
  * excluded. If the goal is unreachable, returns a path to the closest reachable
  * tile. `passable` decides walkability (start tile is always allowed).
  */
-export function findPath(m: TileMap, sx: number, sy: number, goal: Goal, passable: Blocked, maxNodes = 6000): number[] {
+export function findPath(m: TileMap, sx: number, sy: number, goal: Goal, passable: Blocked, maxNodes = Math.max(6000, m.width * m.height)): number[] {
   const n = m.width * m.height;
   ensure(n);
   gen++;
@@ -187,6 +187,9 @@ export function lineClear(m: TileMap, x0: number, y0: number, x1: number, y1: nu
   return true;
 }
 
+/** Tiles ahead that smoothing looks for a straight line: long roads are straightened a stretch at a time. */
+const LOOK_AHEAD = 48;
+
 /** Turn a tile path into world waypoints (tile centres), dropping ones in line of sight. */
 export function smoothPath(m: TileMap, fromX: number, fromY: number, tiles: number[], passable: Blocked): number[] {
   const pts: number[] = [];
@@ -197,7 +200,7 @@ export function smoothPath(m: TileMap, fromX: number, fromY: number, tiles: numb
   let i = 0;
   while (i < pts.length / 2) {
     // Furthest point visible from the anchor.
-    let j = pts.length / 2 - 1;
+    let j = Math.min(i + LOOK_AHEAD, pts.length / 2 - 1);
     while (j > i && !lineClear(m, ax, ay, pts[j * 2], pts[j * 2 + 1], passable)) j--;
     out.push(pts[j * 2], pts[j * 2 + 1]);
     ax = pts[j * 2];
