@@ -18,6 +18,7 @@ import { moveSpotBlock, relocate } from './relocate';
 import { startSurvey } from './recon';
 import { airportOf, assignBay } from './airport';
 import { canGuard, orderGuard } from './guard';
+import { putDown } from './putDown';
 import { canFell, orderFell } from './fell';
 import { bestShop, canMend, isRepairShop, orderMend } from './mend';
 
@@ -248,6 +249,9 @@ export function applyCommand(s: GameState, cmd: Command): void {
     }
     case 'ungarrison':
       for (const id of cmd.ids) if (s.c.owner[id] === cmd.player && s.c.kind[id] !== undefined && KINDS[s.c.kind[id]].garrison) letOut(s, id);
+      break;
+    case 'putDown':
+      putDown(s, cmd.ids, cmd.player); // broken troops too: it is no order for them to refuse
       break;
     case 'alarm': {
       if (!owned.some((id) => s.c.kind[id] === 'capital' && s.c.construction[id] === undefined)) break;

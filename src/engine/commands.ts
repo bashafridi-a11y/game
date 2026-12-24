@@ -42,6 +42,8 @@ export type Command =
   | { type: 'garrison'; player: number; ids: EntityId[]; target: EntityId }
   /** Buildings let out everyone sheltering inside. */
   | { type: 'ungarrison'; player: number; ids: EntityId[] }
+  /** The player kills their own units (see systems/putDown.ts). */
+  | { type: 'putDown'; player: number; ids: EntityId[] }
   /** Proclaim one of the decrees on offer (see entities/decrees.ts). */
   | { type: 'decree'; player: number; ids: EntityId[]; decree: string }
   /** Town alarm, rung at the capital (`ids`): on sends workers to the nearest shelter, off (all clear) back to work. */
