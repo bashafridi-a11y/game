@@ -1,4 +1,4 @@
-import { storyName, storyUnits } from '../systems/mission';
+import { storyName, storyPlaces, storyUnits } from '../systems/mission';
 import { isSecondary } from './selection';
 import { ResourceKind, Terrain, idx } from '../engine/map';
 import { scanRadius, type GameState } from '../engine/state';
@@ -161,7 +161,7 @@ export class Minimap {
       ctx.stroke();
     }
     // The places a story chapter sends you to, named.
-    for (const w of s.mission?.places ?? []) {
+    for (const w of storyPlaces(s)) {
       const c = this.toMini(w.x, w.y);
       ctx.beginPath();
       ctx.arc(c.x, c.y, w.short ? 6.5 : 5.5, 0, Math.PI * 2);
@@ -181,9 +181,12 @@ export class Minimap {
       ctx.strokeStyle = 'rgba(12,8,4,0.9)';
       // A numbered stop carries its number inside the ring.
       const ty = w.short ? c.y + 4 : c.y - 9;
-      if (!w.short) ctx.strokeText(w.name, c.x, ty);
+      // A long name near the edge moves in, so all of it can be read.
+      const half = w.short ? 0 : ctx.measureText(w.name).width / 2 + 3;
+      const tx = Math.max(half, Math.min(this.size - half, c.x));
+      if (!w.short) ctx.strokeText(w.name, tx, ty);
       ctx.fillStyle = '#ffe08a';
-      ctx.fillText(w.short ?? w.name, c.x, ty);
+      ctx.fillText(w.short ?? w.name, tx, ty);
     }
     // Whoever the story turns on: a gold dot each, and the name when there is only one.
     const lead = storyUnits(s);

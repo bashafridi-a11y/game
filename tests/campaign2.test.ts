@@ -64,12 +64,12 @@ describe('story campaign, new chapters', () => {
       expect(m.groups.carts).toEqual(mine('saltcart'));
       expect(m.groups.carts.length).toBe(6);
       const [town] = m.places!;
-      expect([town.name, s.c.kind[town.building]]).toEqual(['Saltmouth', 'storehouse']);
+      expect([town.name, s.c.kind[town.building!]]).toEqual(['Saltmouth', 'storehouse']);
       const by = (ids: number[]) => ids.filter((id) => Math.hypot(s.c.position[id].x - town.x, s.c.position[id].y - town.y) < 14).length;
       expect(by(mine('house'))).toBe(3);
       expect(mine('house').length).toBeGreaterThan(4);
       expect(by(mine('dock'))).toBe(1);
-      expect(moveBlock(s, town.building)).not.toBeNull();
+      expect(moveBlock(s, town.building!)).not.toBeNull();
       for (const id of m.groups.carts) {
         const p = s.c.position[id];
         expect(canReach(s, 0, p.x, p.y, Math.floor(town.x) - 2, Math.floor(town.y) - 2, Math.floor(town.x) + 2, Math.floor(town.y) + 2)).toBe(true);
