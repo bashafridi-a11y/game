@@ -4,14 +4,15 @@ import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { factionOf } from '../entities/factions';
 import { KINDS, type EntityKind } from '../entities/types';
 import { nearestFreeTiles } from '../engine/pathfinding';
-import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState } from '../engine/state';
+import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState, type StoryPlace } from '../engine/state';
 import { maxHpFor, renewTowers } from '../engine/stats';
 import { findSpot } from './ai';
 import { applyCommand } from './commands';
+import { kill } from './combat';
 import { available } from './unlocks';
 import { passableFn } from './movement';
 import { canPlace, nearestResource } from '../engine/world';
-import { ResourceKind, idx, inBounds } from '../engine/map';
+import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 
 /**
  * Story missions. `startMission` builds a chapter's opening position; then
@@ -29,6 +30,8 @@ const E = 1;
 const MIN = 20 * 60;
 /** Tiles from the market at Saltmouth within which a salt cart has arrived. */
 const ARRIVE = 6;
+/** Tiles from the stockade within which its captives are freed. */
+const RESCUE = 5;
 /** Tiles from a relay station within which Dara has reached it. */
 const RELAY = 5;
 
@@ -39,6 +42,8 @@ interface Script {
   checks: Record<string, (s: GameState, m: MissionState) => number | undefined>;
   /** Scripted events, once a second. */
   events(s: GameState, m: MissionState): void;
+  /** What the open goals send the player to, worked out from the position, so older saves show it too. */
+  marks?(s: GameState, m: MissionState): StoryPlace[];
   /** The opponent is a full computer player (otherwise it only does what the script says). */
   ai?: boolean;
   /** AI difficulty relative to the chosen one (default 0). */
@@ -232,6 +237,119 @@ function beaconAt(s: GameState, m: MissionState, i: number): EntityId | undefine
   return TOWER_KINDS.flatMap((k) => built(s, P, k)).find((id) => Math.hypot(centre(s, id).x - m.vars[`b${i}x`], centre(s, id).y - m.vars[`b${i}y`]) < 7);
 }
 
+/** A named spot for goal `goal`, there while the goal is open. */
+function spot(m: MissionState, goal: string, name: string, x: number, y: number, r: number, more: Partial<StoryPlace> = {}): StoryPlace[] {
+  return m.goals[goal] === GOAL.open ? [{ name, x, y, r, goal, plain: true, ...more }] : [];
+}
+
+/** Every standing building of a script group, named while its goal is open, and numbered when the group has several. */
+function targets(s: GameState, m: MissionState, goal: string, name: string, ids: EntityId[] | undefined, more: Partial<StoryPlace> = {}): StoryPlace[] {
+  const all = ids ?? [];
+  return all.flatMap((id, i) => {
+    if (s.c.kind[id] === undefined) return [];
+    const c = centre(s, id);
+    const label = all.length > 1 ? `${name} ${i + 1}` : name;
+    return spot(m, goal, label, c.x, c.y, 3, { building: id, title: label, ...(all.length > 1 ? { short: `${i + 1}` } : {}), ...more });
+  });
+}
+
+/** One name for each cluster of buildings: a camp is marked once, on whichever part of it still stands. */
+function camps(s: GameState, m: MissionState, goal: string, name: string, ids: EntityId[] | undefined): StoryPlace[] {
+  const heads: EntityId[] = [];
+  for (const id of aliveIn(s, ids)) {
+    const c = centre(s, id);
+    if (heads.every((h) => Math.hypot(centre(s, h).x - c.x, centre(s, h).y - c.y) > 14)) heads.push(id);
+  }
+  return heads.flatMap((id) => targets(s, m, goal, name, [id]));
+}
+
+/** Open ground once any trees on it are felled. */
+function fellable(s: GameState, x: number, y: number): boolean {
+  if (!inBounds(s.map, x, y)) return false;
+  const i = idx(s.map, x, y);
+  return s.map.resource[i] === ResourceKind.Tree && s.map.occupant[i] === 0 && (s.map.terrain[i] === Terrain.Grass || s.map.terrain[i] === Terrain.Shore);
+}
+
+function fell(s: GameState, x: number, y: number): void {
+  if (!fellable(s, x, y)) return;
+  s.map.resource[idx(s.map, x, y)] = ResourceKind.None;
+  s.map.amount[idx(s.map, x, y)] = 0;
+}
+
+/**
+ * Walk outward from the player's seat. `seen(x, y)` tells whether soldiers can get to a tile;
+ * with `throughWoods` trees count as passable but dear, and `back` leads home the way that fells fewest.
+ */
+function walkFrom(s: GameState, throughWoods = false): { seen: (x: number, y: number) => boolean; back: (x: number, y: number) => Array<[number, number]> } {
+  const { width: w, height: h } = s.map;
+  const free = passableFn(s, P);
+  const from = home(s, P);
+  const dist = new Int32Array(w * h).fill(-1);
+  const prev = new Int32Array(w * h).fill(-1);
+  // Tiles by the number of trees felled to reach them.
+  let ring = nearestFreeTiles(s.map, from.x, from.y, 1, free).map(([x, y]) => idx(s.map, x, y));
+  for (const i of ring) dist[i] = 0;
+  for (let cost = 0; ring.length; cost++) {
+    const next: number[] = [];
+    for (let k = 0; k < ring.length; k++) {
+      const x = ring[k] % w;
+      const y = (ring[k] / w) | 0;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (!inBounds(s.map, nx, ny)) continue;
+        const j = idx(s.map, nx, ny);
+        const open = free(nx, ny);
+        if (dist[j] >= 0 && !(open && dist[j] > cost)) continue;
+        if (!open && !(throughWoods && fellable(s, nx, ny))) continue;
+        dist[j] = open ? cost : cost + 1;
+        prev[j] = ring[k];
+        (open ? ring : next).push(j);
+      }
+    }
+    ring = next;
+  }
+  return {
+    seen: (x, y) => inBounds(s.map, x, y) && dist[idx(s.map, x, y)] >= 0,
+    back: (x, y) => {
+      const path: Array<[number, number]> = [];
+      for (let i = idx(s.map, x, y); i >= 0; i = prev[i]) path.push([i % w, (i / w) | 0]);
+      return path;
+    },
+  };
+}
+
+/**
+ * The pen that holds the captives of The Cinder Crown: a clearing near the stockade's tower that
+ * the camera can see into, and a road through the wood to it. Also run on games saved before the
+ * pen existed, where the stockade was shut in by forest.
+ */
+function stockade(s: GameState, m: MissionState): void {
+  const { map } = s;
+  const free = passableFn(s, P);
+  const room = (x: number, y: number) => free(x, y) || fellable(s, x, y);
+  // Nothing built on the pen or between it and the camera, and level ground under it.
+  const fits = (x: number, y: number) => {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (!room(x + dx, y + dy) || map.elev[idx(map, x + dx, y + dy)] !== map.elev[idx(map, x, y)]) return false;
+    for (let a = 3; a <= 5; a++) for (let b = a - 2; b <= a + 2; b++) for (const [tx, ty] of [[x + a, y + b], [x + b, y + a]]) if (inBounds(map, tx, ty) && map.occupant[idx(map, tx, ty)]) return false;
+    return true;
+  };
+  const [at] = nearestFreeTiles(map, m.vars.stockX, m.vars.stockY, 1, fits, 8);
+  const [x, y] = at ?? [Math.floor(m.vars.stockX), Math.floor(m.vars.stockY)];
+  m.vars.penX = x + 0.5;
+  m.vars.penY = y + 0.5;
+  for (const [tx, ty] of walkFrom(s, true).back(x, y)) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) fell(s, tx + dx, ty + dy);
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) fell(s, x + dx, y + dy);
+  for (let a = 1; a <= 6; a++) for (let b = a - 3; b <= a + 3; b++) {
+    fell(s, x + a, y + b);
+    fell(s, x + b, y + a);
+  }
+  // The Admiral's scouts have seen the pen: it shows on the map from the start.
+  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+    if (!inBounds(map, x + dx, y + dy) || Math.hypot(dx, dy) > 8) continue;
+    const i = idx(map, x + dx, y + dy);
+    s.fog[P][i] = Math.max(s.fog[P][i], 1);
+  }
+}
+
 // --- Chapter scripts --------------------------------------------------------------
 
 const SCRIPTS: Record<string, Script> = {
@@ -245,6 +363,7 @@ const SCRIPTS: Record<string, Script> = {
       m.vars.campX = at.x;
       m.vars.campY = at.y;
     },
+    marks: (s, m) => camps(s, m, 'camp', 'Raiders’ Camp', standing(s, E)),
     checks: {
       huts: (s) => (built(s, P, 'house').length >= 2 ? GOAL.done : undefined),
       people: (s) => (own(s, P, 'worker').length >= 7 ? GOAL.done : undefined),
@@ -294,6 +413,7 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, E, e.x - 4, e.y - 4, [['melee', n(m, 3)], ['ranged', n(m, 2)]]);
       m.groups.longhouse = own(s, E, 'capital');
     },
+    marks: (s, m) => [...targets(s, m, 'longhouse', 'Brannagh’s Longhouse', m.groups.longhouse), ...targets(s, m, 'store', 'Salt Store', m.groups.store, { wait: true })],
     checks: {
       towers: (s) => (TOWER_KINDS.flatMap((k) => built(s, P, k)).length >= 2 ? GOAL.done : undefined),
       army: (s) => (armyOf(s, P).length >= 10 ? GOAL.done : undefined),
@@ -381,11 +501,13 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.guards = squad(s, E, at[0], at[1], [['melee', n(m, 4)], ['ranged', n(m, 2)]]);
       for (const k of ['barracks', 'house', 'house', 'tower'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
       m.groups.keep = own(s, E, 'capital');
+      stockade(s, m);
     },
+    marks: (s, m) => [...(m.vars.penX === undefined ? [] : spot(m, 'rescue', 'Ashen Stockade', m.vars.penX, m.vars.penY, RESCUE, { pen: true })), ...targets(s, m, 'keep', 'Ashen Keep', m.groups.keep)],
     checks: {
       rescue: (s, m) => {
         if (aliveIn(s, m.groups.guards).length) return undefined;
-        const near = armyOf(s, P).some((id) => Math.hypot(s.c.position[id].x - m.vars.stockX, s.c.position[id].y - m.vars.stockY) < 5);
+        const near = armyOf(s, P).some((id) => Math.hypot(s.c.position[id].x - m.vars.penX, s.c.position[id].y - m.vars.penY) < RESCUE);
         return near ? GOAL.done : undefined;
       },
       keep: allDead('keep'),
@@ -393,11 +515,14 @@ const SCRIPTS: Record<string, Script> = {
       hearth,
     },
     events(s, m) {
+      if (m.goals.rescue === GOAL.open && m.vars.penX === undefined) stockade(s, m);
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'vane', 'On land. On LAND. Very well. Knights, mount up. The stockade first; our farmers are in there.'));
-      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'The stockade lies between the camps, off the road. Keep the Admiral close to the fight: soldiers near their hero hold their nerve.'));
+      once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'The stockade is the gold ring on your map, off the road between the camps. Beat its guards and ride up to the pen to let the farmers out. Keep the Admiral close to the fight: soldiers near their hero hold their nerve.'));
       once(s, m, 'freed', isDone(m, 'rescue'), () => {
-        m.groups.freed = squad(s, P, m.vars.stockX, m.vars.stockY, [['worker', 8]]);
-        line(s, 'vane', 'Out you come, all of you. Head home and get the forges lit. Now, about that crown.');
+        m.groups.freed = squad(s, P, m.vars.penX, m.vars.penY, [['worker', 8]]);
+        // The tower that watched them comes down too, or it would shoot them on the way out.
+        for (const id of own(s, E, 'tower')) if (Math.hypot(centre(s, id).x - m.vars.penX, centre(s, id).y - m.vars.penY) < 9) kill(s, id);
+        line(s, 'vane', 'Out you come, all of you. Yes, pull the tower down, you have earned it. Now head home and get the forges lit. As for me: about that crown.');
         line(s, 'brannagh', 'You took my farmers! They were MY stolen farmers!');
         reveal(m, 'keep');
       });
@@ -423,6 +548,7 @@ const SCRIPTS: Record<string, Script> = {
       for (const k of ['barracks', 'tower', 'tower', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
       squad(s, E, e.x - 5, e.y - 5, [['melee', n(m, 4)], ['ranged', n(m, 2)]]);
     },
+    marks: (s, m) => targets(s, m, 'smelters', 'Smelter', m.groups.smelters),
     checks: {
       works: (s) => (built(s, P, 'factory').length >= 1 ? GOAL.done : undefined),
       landships: (s) => (own(s, P, 'tank').length >= 4 ? GOAL.done : undefined),
@@ -458,6 +584,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.qguards = squad(s, E, m.vars.qx, m.vars.qy, [['melee', n(m, 3)], ['ranged', 1]]);
       squad(s, P, h.x + 4, h.y + 4, [['melee', 3], ['worker', 2]]);
     },
+    marks: (_s, m) => spot(m, m.goals.find === GOAL.open ? 'find' : 'claim', 'Flint Quarry', m.vars.qx, m.vars.qy, 7),
     checks: {
       find: (s, m) => (aliveIn(s, m.groups.qguards).length === 0 && near(s, own(s, P), m.vars.qx, m.vars.qy, 7) > 0 ? GOAL.done : undefined),
       claim: (s, m) => ([...built(s, P, 'storehouse'), ...built(s, P, 'quarry')].some((id) => Math.hypot(centre(s, id).x - m.vars.qx, centre(s, id).y - m.vars.qy) < 10) ? GOAL.done : undefined),
@@ -518,6 +645,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.camp = (['barracks', 'house'] as EntityKind[]).map((k) => place(s, k, E, c.x, c.y, 1, 10)).filter((id): id is EntityId => id !== null);
       squad(s, E, c.x, c.y, [['melee', n(m, 2)]]);
     },
+    marks: (s, m) => camps(s, m, 'camp', 'Clanless Camp', m.groups.camp),
     checks: {
       deliver: (s, m) => (near(s, aliveIn(s, m.groups.carts), m.vars.mx, m.vars.my, ARRIVE) >= 4 ? GOAL.done : undefined),
       carts: (s, m) => (aliveIn(s, m.groups.carts).length < 4 ? GOAL.failed : undefined),
@@ -568,6 +696,7 @@ const SCRIPTS: Record<string, Script> = {
       }
       for (const k of ['barracks', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
     },
+    marks: (s, m) => targets(s, m, 'depots', 'Supply Camp', m.groups.depots),
     checks: {
       depots: allDead('depots'),
       hearth,
@@ -603,6 +732,7 @@ const SCRIPTS: Record<string, Script> = {
       m.vars.nextWave = 90 * 20;
       m.vars.wave = 0;
     },
+    marks: (s, m) => [...targets(s, m, 'farms', 'Farmstead', m.groups.farms, { wait: true }), ...camps(s, m, 'camp', 'Ashen War Camp', standing(s, E))],
     checks: {
       farms: (s, m) => (aliveIn(s, m.groups.farms).length < 3 ? GOAL.failed : undefined),
       warlord: allDead('warlord'),
@@ -659,6 +789,7 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, E, e.x - 5, e.y - 5, [['melee', n(m, 5)], ['ranged', n(m, 4)], ['cavalry', n(m, 2)]]);
       m.groups.citadel = own(s, E, 'capital');
     },
+    marks: (s, m) => [...targets(s, m, 'bastions', 'Bastion', m.groups.bastions), ...targets(s, m, 'citadel', 'Greyford Citadel', m.groups.citadel)],
     checks: {
       guns: (s) => (own(s, P, 'siege').length >= 4 ? GOAL.done : undefined),
       bastions: allDead('bastions'),
@@ -740,6 +871,7 @@ const SCRIPTS: Record<string, Script> = {
       }
       for (const k of ['barracks', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
     },
+    marks: (_s, m) => ['Lower Lock', 'Middle Lock', 'Upper Lock'].flatMap((name, i) => spot(m, `lock${i + 1}`, name, m.vars[`lock${i + 1}x`], m.vars[`lock${i + 1}y`], 7)),
     checks: { lock1: lockCheck(1), lock2: lockCheck(2), lock3: lockCheck(3), hearth },
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'pell', 'Three locks, three doors, and Odo’s turrets sitting on every one. Let’s go and knock.'));
@@ -767,6 +899,7 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, E, e.x - 5, e.y - 5, [['melee', n(m, 4)], ['ranged', n(m, 3)], ['tank', n(m, 2)]]);
       m.groups.post = own(s, E, 'capital');
     },
+    marks: (s, m) => targets(s, m, 'post', 'Ironmarch Command Post', m.groups.post),
     checks: {
       strip: (s) => (built(s, P, 'airfield').length >= 1 ? GOAL.done : undefined),
       wing: (s) => (own(s, P, 'aircraft').length >= 5 ? GOAL.done : undefined),
@@ -860,6 +993,7 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, E, e.x - 6, e.y - 6, [['melee', n(m, 6)], ['ranged', n(m, 4)], ['tank', n(m, 3)]]);
       m.vars['timer:silo'] = ([18, 15, 13, 12][level(m)] ?? 15) * MIN;
     },
+    marks: (s, m) => targets(s, m, 'silo', 'Doomsday Silo', m.groups.silo),
     checks: {
       silo: (s, m) => (allDead('silo')(s, m) ?? (s.tick >= m.vars['timer:silo'] ? GOAL.failed : undefined)),
       hearth,
@@ -917,6 +1051,7 @@ const SCRIPTS: Record<string, Script> = {
         squad(s, E, at.x, at.y, [['melee', n(m, 3)], ['ranged', n(m, 1)]]);
       }
     },
+    marks: (s, m) => camps(s, m, 'camps', 'Robber Camp', m.groups.camps),
     checks: {
       riders: (s, m) => (own(s, P, 'cavalry').filter((id) => !m.groups.courier.includes(id)).length >= 4 ? GOAL.done : undefined),
       ride: (_s, m) => (m.vars.stop >= 4 ? GOAL.done : undefined),
@@ -981,6 +1116,7 @@ const SCRIPTS: Record<string, Script> = {
       m.vars.nextFort = 0;
       roadFort(s, m);
     },
+    marks: (s, m) => [...targets(s, m, 'forts', 'Road Fort', m.groups.forts), ...targets(s, m, 'fortress', 'Legion Fortress', m.groups.fortress)],
     checks: {
       forts: (s, m) => (m.groups.forts.length - aliveIn(s, m.groups.forts).length >= 3 ? GOAL.done : undefined),
       mile: (s, m) => (aliveIn(s, m.groups.forts).length >= 3 ? GOAL.failed : undefined),
@@ -1026,6 +1162,7 @@ const SCRIPTS: Record<string, Script> = {
       m.vars.nextWave = 2.5 * MIN;
       m.vars.wave = 0;
     },
+    marks: (s, m) => [1, 2, 3].flatMap((i) => (beaconAt(s, m, i) === undefined ? spot(m, 'beacons', `Ruined Wall ${i}`, m.vars[`b${i}x`], m.vars[`b${i}y`], 7, { short: `${i}` }) : [])),
     checks: {
       beacons: (s, m) => ([1, 2, 3].every((i) => beaconAt(s, m, i) !== undefined) ? GOAL.done : undefined),
       carts: (s) => (own(s, P, 'signature').length >= 3 ? GOAL.done : undefined),
@@ -1094,6 +1231,7 @@ const SCRIPTS: Record<string, Script> = {
       for (const k of ['barracks', 'house'] as EntityKind[]) place(s, k, E, camp.x, camp.y, 1, 10);
       squad(s, E, camp.x, camp.y, [['melee', n(m, 2)], ['cavalry', n(m, 1)]]);
     },
+    marks: (_s, m) => [...['Near Well', 'Middle Well', 'Far Well'].flatMap((name, i) => spot(m, `well${i + 1}`, name, m.vars[`lock${i + 1}x`], m.vars[`lock${i + 1}y`], 7)), ...spot(m, 'books', 'House of Lanterns', m.vars.hx, m.vars.hy, 6)],
     checks: {
       well1: lockCheck(1, 20),
       well2: lockCheck(2, 20),
@@ -1153,6 +1291,7 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, E, e.x - 5, e.y - 5, [['melee', n(m, 5)], ['ranged', n(m, 4)], ['cavalry', n(m, 2)]]);
       m.groups.citadel = own(s, E, 'capital');
     },
+    marks: (s, m) => [...targets(s, m, 'towers', 'Gate Tower', m.groups.towers), ...targets(s, m, 'gate', 'Dominion Citadel', m.groups.citadel)],
     checks: {
       gunners: (s) => (own(s, P, 'unique').length >= 6 ? GOAL.done : undefined),
       towers: allDead('towers'),
@@ -1207,7 +1346,9 @@ export function startMission(id: string, difficultyLevel = DEFAULT_DIFFICULTY): 
   if (enemyAi) armsYards(s, E);
   housing(s, P);
   if (enemyAi) housing(s, E);
-  stepIntoView(s);
+  const walk = walkFrom(s);
+  letOut(s, walk.seen);
+  stepIntoView(s, walk.seen);
   for (const id of s.entities) s.c.health[id] = maxHpFor(s, id);
   revealAll(s);
   return s;
@@ -1219,15 +1360,36 @@ export function storyName(s: GameState, id: EntityId): { name: string; title: st
   return f && s.mission!.groups[f.group]?.includes(id) ? f : undefined;
 }
 
+/** Every named spot of the chapter right now: the fixed ones and those the open goals point to. */
+export function storyPlaces(s: GameState): StoryPlace[] {
+  const m = s.mission;
+  if (!m) return [];
+  return [...(m.places ?? []), ...(SCRIPTS[m.id]?.marks?.(s, m) ?? [])];
+}
+
+/** Nobody starts walled in by woods or by the houses put up round them: they step out to ground that can be reached. */
+function letOut(s: GameState, seen: (x: number, y: number) => boolean): void {
+  const free = passableFn(s);
+  for (const id of s.entities) {
+    const def = KINDS[s.c.kind[id]];
+    const p = s.c.position[id];
+    if (def.isBuilding || def.flying || def.naval || seen(Math.floor(p.x), Math.floor(p.y))) continue;
+    const [t] = nearestFreeTiles(s.map, p.x, p.y, 1, (x, y) => free(x, y) && seen(x, y), 14);
+    if (!t) continue;
+    p.x = t[0] + 0.5;
+    p.y = t[1] + 0.5;
+  }
+}
+
 /** Whoever the story turns on starts where the player can see them, not behind a wood or a roof. Runs once every building stands. */
-function stepIntoView(s: GameState): void {
+function stepIntoView(s: GameState, seen: (x: number, y: number) => boolean): void {
   const free = passableFn(s);
   const at = (id: EntityId) => `${Math.floor(s.c.position[id].x)},${Math.floor(s.c.position[id].y)}`;
   const taken = new Set(s.entities.filter((id) => !isBuilding(s, id)).map(at));
   for (const id of storyUnits(s)) {
     const p = s.c.position[id];
     if (inPlainView(s, Math.floor(p.x), Math.floor(p.y))) continue;
-    const [t] = nearestFreeTiles(s.map, p.x, p.y, 1, (x, y) => free(x, y) && !taken.has(`${x},${y}`) && inPlainView(s, x, y), 14);
+    const [t] = nearestFreeTiles(s.map, p.x, p.y, 1, (x, y) => free(x, y) && seen(x, y) && !taken.has(`${x},${y}`) && inPlainView(s, x, y), 14);
     if (!t) continue;
     p.x = t[0] + 0.5;
     p.y = t[1] + 0.5;

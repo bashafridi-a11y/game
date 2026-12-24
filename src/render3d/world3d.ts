@@ -62,6 +62,7 @@ import { PIT, layCover, makeCover, raiseCover, type Cover } from './digin3d';
 import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
+import { storyPlaces } from '../systems/mission';
 import { drawPlaces, drawStoryUnits } from '../render/places';
 import { Places3D, registerCarts } from './places3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
@@ -586,7 +587,7 @@ export class Renderer3D {
       this.mode = 'model';
       // Roads run to where each side's seat stands.
       const seats = s.entities.filter((id) => s.c.kind[id] === 'capital').map((id) => ({ x: s.c.position[id].x + KINDS.capital.size / 2, y: s.c.position[id].y + KINDS.capital.size / 2 }));
-      for (const p of s.mission?.places ?? []) seats.push({ x: p.x, y: p.y });
+      for (const p of storyPlaces(s)) if (p.pen || s.mission!.places?.includes(p)) seats.push({ x: p.x, y: p.y });
       const land = makeLand(m, s.seed);
       const tracks = makeTracks(m, s.seed, seats);
       this.terrain = makeTerrain(m, s.seed, tracks, land);
