@@ -43,10 +43,12 @@ import { StoryIntro } from './ui/storyIntro';
 import { hasScript, startMission } from './systems/mission';
 import { isKey, settings } from './ui/settings';
 import { isTyping } from './ui/input';
+import { installBackKeyGuard } from './ui/backKey';
 import { SaveManager, pickSaveFromMenu, applyMenuExtras, type Loaded } from './save/manager';
 import { registerSaveExtra } from './save/extras';
 
 const LOCAL_PLAYER = 0;
+installBackKeyGuard(); // first: the start menu and campaign screen need it too
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 1337;
 // ?spectate: watch two computer players with the map revealed. ?speed=N: fast-forward.

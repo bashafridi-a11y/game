@@ -90,7 +90,8 @@ export function navigate(to: { mission: string; difficulty: number } | 'campaign
     keep.set('difficulty', DIFFICULTIES[to.difficulty]?.id ?? 'normal');
   }
   const q = keep.toString().replace(/=(&|$)/g, '$1');
-  location.search = q ? `?${q}` : '';
+  // Replace, not add: a history entry would let a stray "back" drop the player into an earlier chapter.
+  location.replace(location.pathname + (q ? `?${q}` : ''));
 }
 
 /**
