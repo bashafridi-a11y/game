@@ -46,7 +46,7 @@ import { treeMaterials } from './trees';
 import { masonryRubble } from './rubble';
 import { Xray, behindCover } from './xray';
 import { HALF_W, worldToScreen } from '../engine/iso';
-import { ResourceKind, idx, inBounds } from '../engine/map';
+import { Terrain, ResourceKind, idx, inBounds } from '../engine/map';
 import { becameField } from '../engine/world';
 import { Biome } from '../entities/maptypes';
 import { hash2 } from '../engine/rng';
@@ -77,6 +77,7 @@ import { diveShade } from './diveShade';
 import { arcHeight, instant } from '../entities/ballistics';
 import { RANKS } from '../entities/upgrades';
 import { Effects3D, type Projectile } from './effects3d';
+import { shotLook } from './shotLooks';
 import { SoftFog } from '../render/fog';
 import { bakeGround } from '../render/ground';
 import { tileFill } from '../render/sprites';
@@ -123,6 +124,8 @@ type OverlayState = {
   attacks?: { lines: AttackLines[]; age: number };
   ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; level?: number; line?: Array<[number, number, boolean]> } | null;
 };
+/** Where a shot is seen to land: the spot, its height, the ground's height there, and whether that is water. */
+type ShotEnd = { x: number; z: number; h: number; g: number; wet: boolean };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
 
 /** Share of a submarine's height above the water that goes under when it dives. */
@@ -387,7 +390,10 @@ export class Renderer3D {
   private ranks = new Map<EntityId, number>();
   private promoted: Array<{ id: EntityId; rank: number; t0: number }> = [];
   /** Shots seen in flight; one that is gone from the sim has landed. */
-  private flying = new Set<Shot>();
+  private flying = new Map<Shot, { t: number; end: ShotEnd }>();
+  /** How hard the ground is shaking (0..1), from heavy blows in view. */
+  private quake = 0;
+  private calm = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   private blastsSeen = new Set<string>();
   private ghost: { key: string; obj: Object3D } | null = null;
   private fog = new SoftFog();
@@ -1212,7 +1218,8 @@ export class Renderer3D {
 
     // Camera and the sun's shadow frustum follow the view.
     inkWidth(0.9 / (cam.zoom * 45));
-    const target = aimCamera(this.camera, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH);
+    const [jx, jy] = this.shudder(cam, dt);
+    const target = aimCamera(this.camera, cam.x + jx, cam.y + jy, cam.zoom, cam.viewW, cam.viewH);
     const reach = (Math.max(cam.viewW, cam.viewH) / (cam.zoom * 45)) * 0.75 + 4;
     const sh = this.sun.shadow.camera;
     sh.left = -reach;
@@ -1391,6 +1398,27 @@ export class Renderer3D {
     b.restore();
   }
 
+  /**
+   * Heavy blows in view shake the picture by a pixel or three for a moment (zoom-1 px offset).
+   * Only the drawing moves: the camera, the pointer and the health bars stay put.
+   */
+  private shudder(cam: Camera, dt: number): [number, number] {
+    for (const j of this.fx3.jolts) {
+      const at = worldToScreen(j.x, j.z);
+      const off = Math.max(Math.abs(at.x - cam.x) / cam.viewW, Math.abs(at.y - cam.y) / cam.viewH) * cam.zoom;
+      if (off < 0.6) this.quake = Math.min(1, this.quake + j.power * 0.3 * (1 - off));
+    }
+    this.fx3.jolts.length = 0;
+    if (this.quake < 0.02 || this.calm?.matches) {
+      this.quake = 0;
+      return [0, 0];
+    }
+    const px = (3 * this.quake) / cam.zoom;
+    const t = this.time / 1000;
+    this.quake *= Math.exp(-7 * dt);
+    return [Math.sin(t * 71) * px, Math.sin(t * 93 + 1) * px * 0.8];
+  }
+
   /** Every arrow, bullet and shell in the air: muzzle flashes, flight and what happens where it lands. */
   private drawShots(s: GameState, alpha: number, vis: Vis, gy: (x: number, y: number) => number): void {
     const seen = (x: number, y: number) => !vis.fog || vis.fog[Math.floor(y) * s.map.width + Math.floor(x)] === 2;
@@ -1398,26 +1426,45 @@ export class Renderer3D {
     const now = new Set<Shot>();
     for (const m of s.shots) {
       now.add(m);
+      const t = Math.max(0, Math.min(1, (s.tick - m.start + alpha) / (m.impact - m.start)));
       const h0 = this.muzzleOf(m, gy(m.x0, m.y0));
-      if (!this.flying.has(m)) {
-        this.flying.add(m);
+      let f = this.flying.get(m);
+      const fresh = !f;
+      if (!f) this.flying.set(m, (f = { t, end: { x: 0, z: 0, h: 0, g: 0, wet: false } }));
+      this.endOf(s, m, gy, f.end);
+      if (fresh) {
         // After a load or a hitch shots turn up half way: no flash for those.
         if (s.tick - m.start <= 4 && seen(m.x0, m.y0)) this.muzzle(s, m, h0, gy(m.x0, m.y0));
-        if (instant(m.style) && seen(m.x, m.y)) this.impact(m, gy(m.x, m.y));
+        if (instant(m.style) && seen(m.x, m.y)) this.impact(m, f.end);
       }
-      const x1 = m.x + m.ox;
-      const y1 = m.y + m.oy;
-      const t = Math.max(0, Math.min(1, (s.tick - m.start + alpha) / (m.impact - m.start)));
-      if (!seen(m.x0 + (x1 - m.x0) * t, m.y0 + (y1 - m.y0) * t)) continue;
-      const g1 = gy(m.x, m.y);
-      list.push({ x0: m.x0, y0: m.y0, h0, x1, y1, h1: m.alt ? g1 + m.alt + 0.15 : m.lob ? g1 : g1 + 0.3, t, arc: m.alt ? 0 : arcHeight(m.style, m.kind, Math.hypot(m.x - m.x0, m.y - m.y0)), style: m.style });
+      const was = Math.min(f.t, t);
+      f.t = t;
+      const { x, z, h } = f.end;
+      if (!seen(m.x0 + (x - m.x0) * t, m.y0 + (z - m.y0) * t)) continue;
+      list.push({ x0: m.x0, y0: m.y0, h0, x1: x, y1: z, h1: h, t, was, arc: m.alt ? 0 : arcHeight(m.style, m.kind, Math.hypot(m.x - m.x0, m.y - m.y0)), style: m.style, kind: m.kind, era: m.era });
     }
-    for (const m of this.flying) {
+    for (const [m, f] of this.flying) {
       if (now.has(m)) continue;
       this.flying.delete(m);
-      if (!instant(m.style) && seen(m.x, m.y)) this.impact(m, gy(m.x, m.y));
+      if (!instant(m.style) && seen(m.x, m.y)) this.impact(m, f.end);
     }
     this.fx3.projectiles(list);
+  }
+
+  /** Where a shot is seen to land: on the near wall of a building, not hidden in the middle of it. */
+  private endOf(s: GameState, m: Shot, gy: (x: number, y: number) => number, out: ShotEnd): void {
+    out.x = m.x + m.ox;
+    out.z = m.y + m.oy;
+    out.g = gy(m.x, m.y);
+    out.h = m.alt ? out.g + m.alt + 0.15 : m.lob ? out.g : out.g + 0.3;
+    out.wet = s.map.terrain[Math.floor(m.y) * s.map.width + Math.floor(m.x)] === Terrain.Water;
+    const foe = s.c.kind[m.target];
+    if (!foe || !KINDS[foe].isBuilding || m.fell !== undefined) return;
+    const d = Math.hypot(m.x - m.x0, m.y - m.y0);
+    const back = Math.min(d * 0.8, KINDS[foe].size * 0.46);
+    out.x -= ((m.x - m.x0) / (d || 1)) * back;
+    out.z -= ((m.y - m.y0) / (d || 1)) * back;
+    out.h = out.g + Math.min(0.75, 0.25 + KINDS[foe].size * 0.15);
   }
 
   /** Height a shot leaves from. */
@@ -1433,15 +1480,31 @@ export class Renderer3D {
     if (style !== 'bullet' && style !== 'flak' && style !== 'shell' && style !== 'rocket' && style !== 'greatshot') return;
     const dx = m.x - x0;
     const dy = m.y - y0;
-    // A machine gun flashes at its muzzle, out over the cover.
-    const out = m.gun ? 0.58 / Math.max(0.6, Math.hypot(dx, dy)) : 0.08;
-    this.fx3.emit('muzzle', x0 + dx * out, h0, y0 + dy * out, 1, style === 'greatshot' ? 3 : style === 'bullet' ? 0.6 : 1.3);
+    const def = KINDS[m.kind];
+    const d = Math.max(0.6, Math.hypot(dx, dy));
+    // The flash is out at the end of the barrel: over the cover for a machine gun, off the wall for a tower.
+    const reach = m.gun ? 0.58 : def.isBuilding ? def.size * 0.3 : def.flying ? 0.3 : isSiege(m.kind) || m.kind === 'tank' ? 0.72 : 0.38;
+    const out = Math.min(0.5, reach / d);
+    const [fx, fz] = [x0 + dx * out, y0 + dy * out];
+    const organ = kindDef(m.kind, s.players[m.player].faction).fires === 'organ';
     if (style === 'greatshot') {
       // The great gun wraps itself in white smoke and shakes the dust from the ground.
-      for (let g = 0; g < 4; g++) this.fx3.emit('smoke', x0 + dx * (out + g * 0.03), h0, y0 + dy * (out + g * 0.03), 3, 1.1);
-      this.fx3.emit('dust', x0, g0, y0, 6, 1.1);
-      this.fx3.light(x0, h0 + 0.4, y0, 0.3, 20);
-    } else if (style !== 'bullet' || kindDef(m.kind, s.players[m.player].faction).fires === 'organ') this.fx3.emit('smoke', x0, h0, y0, 3, 0.5);
+      this.fx3.gunfire(fx, h0, fz, dx, dy, 2.6, 12);
+      this.fx3.emit('dust', x0, g0, y0, 8, 1.3);
+      this.fx3.sparks(fx, h0, fz, 8, 0.6);
+      this.fx3.jolts.push({ x: x0, z: y0, power: 1 });
+      this.fx3.light(fx, h0 + 0.4, fz, 0.25, 14);
+    } else if (style === 'bullet' || style === 'flak') this.fx3.gunfire(fx, h0, fz, dx, dy, style === 'flak' ? 1 : 0.8, organ ? 2 : m.era <= 5 && !m.gun && !def.flying ? 2 : 1);
+    else if (style === 'rocket') {
+      // The rocket leaves on a jet of flame and a cloud blown out behind the tube.
+      this.fx3.gunfire(x0 - (dx / d) * 0.25, h0, y0 - (dy / d) * 0.25, -dx, -dy, 1.2, 6);
+      this.fx3.emit('muzzle', fx, h0, fz, 1, 1.3);
+    } else {
+      const heavy = isSiege(m.kind) || def.isBuilding || m.kind === 'siegeship';
+      this.fx3.gunfire(fx, h0, fz, dx, dy, heavy ? 1.9 : 1.5, heavy ? 8 : 5);
+      if (!def.isBuilding && !def.naval) this.fx3.emit('dust', x0, g0, y0, 3, 0.8);
+      this.fx3.light(fx, h0 + 0.3, fz, 0.15, heavy ? 8 : 5);
+    }
     const ship = this.ents.get(m.from);
     if (ship?.mu?.broadside) {
       // The whole gun deck speaks: flashes and smoke along the engaged side.
@@ -1450,25 +1513,26 @@ export class Renderer3D {
       for (let g = -3; g <= 3; g++) {
         const gx = x0 + Math.cos(yaw) * g * 0.17 + Math.sin(yaw) * flank * 0.3;
         const gz = y0 - Math.sin(yaw) * g * 0.17 + Math.cos(yaw) * flank * 0.3;
-        this.fx3.emit('muzzle', gx, 0.16, gz, 1, 0.8);
-        this.fx3.emit('smoke', gx, 0.18, gz, 1, 0.55);
+        this.fx3.gunfire(gx, 0.16, gz, Math.sin(yaw) * flank, Math.cos(yaw) * flank, 0.9, 0);
+        this.fx3.emit('gunsmoke', gx, 0.18, gz, 2, 0.8);
       }
     }
   }
 
-  /** What is seen where a shot lands (`g`: ground height there). */
-  private impact(m: Shot, g: number): void {
+  /** What is seen where a shot lands. */
+  private impact(m: Shot, end: ShotEnd): void {
     const fx = this.fx3;
-    const x = m.x + m.ox;
-    const z = m.y + m.oy;
-    const h = m.alt ? g + m.alt + 0.15 : g + 0.3;
-    const big = isSiege(m.kind) || m.kind === 'siegeship' || m.kind === 'bombard';
+    const { x, z, h, g, wet } = end;
+    const { big, burning } = shotLook(m.style, m.kind, m.era);
+    /** Hits on a wall burst there; the rest on the ground. */
+    const wall = !m.alt && h > g + 0.35;
+    const y = wall ? h - 0.3 : g;
     if (m.alt && (m.style === 'flak' || m.style === 'rocket')) {
       // An air burst: a flash, a black puff that hangs in the sky, a few hot splinters.
       const [bx, by, bz] = [x + (Math.random() - 0.5) * 0.5, h + (Math.random() - 0.5) * 0.4, z + (Math.random() - 0.5) * 0.5];
       fx.emit('flash', bx, by, bz, 1, 0.55);
-      fx.emit('spark', bx, by, bz, 5, 0.6);
-      fx.emit('blacksmoke', bx, by, bz, m.style === 'rocket' ? 5 : 3, 0.45);
+      fx.sparks(bx, by, bz, 8, 0.7);
+      fx.emit('blacksmoke', bx, by, bz, m.style === 'rocket' ? 6 : 4, 0.55);
       return;
     }
     if (m.fell) {
@@ -1477,26 +1541,39 @@ export class Renderer3D {
       for (const [dx, dz] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) fx.emit('dust', x + dx * Math.min(1, m.fell), g + 0.1, z + dz * Math.min(1, m.fell), 5, 1.2);
     }
     switch (m.style) {
-      case 'bomb': return fx.explode(x, z, 1.1, g);
-      case 'greatshot': return fx.explode(x, z, 1.25, g);
+      case 'bomb': return fx.explode(x, z, 1.3, y, wet);
+      case 'greatshot': return fx.explode(x, z, 1.4, y, wet);
       case 'shell':
-      case 'rocket': return fx.explode(x, z, big ? 0.8 : 0.55, g);
+      case 'rocket': return fx.explode(x, z, big ? 1 : 0.65, y, wet);
       case 'stone':
-        // A boulder throws up earth; a slingstone only a puff of dust.
-        fx.emit('dust', x, g, z, big ? 12 : 2, big ? 1.4 : 0.5);
-        if (big) fx.emit('debris', x, g + 0.1, z, 12, 0.7);
+        // A boulder throws up earth, and fire if it was burning; a slingstone only a puff of dust.
+        if (!big) return fx.emit('dust', x, g, z, 3, 0.55);
+        if (burning) {
+          fx.explode(x, z, 0.85, y, wet);
+          fx.emit('fire', x, y + 0.1, z, 14, 2.4);
+        } else fx.ground(x, z, 0.95, y, wet);
         return;
       case 'arrow':
       case 'bolt': {
         if (m.alt) return;
         const heavy = m.style === 'bolt';
-        if (heavy) fx.emit('debris', x, h, z, 5, 0.45);
-        fx.emit('dust', x, g, z, heavy ? 5 : 1, heavy ? 0.8 : 0.35);
-        return fx.stick(m.x0, m.y0, x, g, z, heavy);
+        if (heavy) {
+          fx.emit('debris', x, h, z, 6, 0.55);
+          fx.sparks(x, h, z, 5, 0.6);
+        }
+        if (burning) {
+          fx.emit('fire', x, h - 0.1, z, 4, 1);
+          fx.sparks(x, h, z, 4, 0.45);
+        }
+        if (wet) return fx.emit('steam', x, g, z, 2, 0.5);
+        fx.emit('dust', x, y, z, heavy ? 6 : 2, heavy ? 0.9 : 0.45);
+        // Into a wall it splinters; in the ground it stands.
+        return wall ? undefined : fx.stick(m.x0, m.y0, x, g, z, heavy, burning);
       }
       case 'bullet':
-        fx.emit('spark', x, h, z, 2, 0.4);
-        if (!m.alt) fx.emit('dust', x, g, z, 1, 0.35);
+        fx.sparks(x, h, z, 4, 0.5);
+        fx.emit('muzzle', x, h, z, 1, 0.45);
+        if (!m.alt) fx.emit(wet ? 'steam' : 'dust', x, y, z, 2, 0.45);
         return;
       case 'flame':
         fx.emit('fire', x, g + 0.1, z, 14, 2.2);
@@ -1504,15 +1581,15 @@ export class Renderer3D {
         return fx.light(x, g + 0.6, z, 0.4, 12);
       case 'plasma': return fx.emit('plasma', x, g + 0.1, z, 14, 2);
       case 'firepot':
-        fx.emit('fire', x, g + 0.1, z, 24, 2.6);
-        fx.emit('spark', x, g + 0.2, z, 8, 0.6);
-        fx.emit('blacksmoke', x, g + 0.3, z, 2, 0.5);
-        return fx.light(x, g + 0.6, z, 0.6, 18);
+        fx.explode(x, z, 0.75, y, wet);
+        return fx.emit('fire', x, y + 0.1, z, 22, 2.6);
       case 'sunbeam':
         fx.emit('fire', x, h - 0.15, z, 6, 1);
         return fx.emit('smoke', x, h, z, 1, 0.4);
       case 'heal': return fx.emit('heal', x, g + 0.2, z, 6);
-      case 'beam': return fx.emit('spark', x, h, z, 5, 0.6);
+      case 'beam':
+        fx.sparks(x, h, z, 6, 0.6);
+        return fx.emit('plasma', x, h, z, 3, 1);
     }
   }
 

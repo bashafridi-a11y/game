@@ -3,6 +3,7 @@ import type { GameState, Missile } from '../engine/state';
 import { KINDS, flightAlt } from '../entities/types';
 import { isSalvo, missileKey } from '../systems/missiles';
 import type { Effects3D } from './effects3d';
+import type { Trail } from './shotLooks';
 
 /**
  * Missiles and torpedoes in flight (`GameState.missiles`): a finned missile
@@ -30,6 +31,10 @@ const LOOKS: Partial<Record<Missile['kind'], Look>> = {
   rockettower: { size: 0.32, tube: 2.05, boom: 0.38, arc: 0.25 },
 };
 const PLAIN: Look = { size: 0.42, tube: 0.5, boom: 0.9 };
+
+/** The jet of flame behind a missile, and behind the small rockets of a salvo (length and width in tiles). */
+const JET: Trail = { len: 1.7, width: 0.34, color: '#ff7a1e', glow: 1, alpha: 1, parts: 4 };
+const SMALL_JET: Trail = { len: 1.2, width: 0.2, color: '#ff8424', glow: 1, alpha: 1, parts: 3 };
 
 const lookOf = (m: Missile): Look => LOOKS[m.kind] ?? PLAIN;
 
@@ -110,9 +115,12 @@ export class Missiles3D {
         if (visible(m.x0, m.y0)) {
           if (under) fx.emit('steam', m.x0, 0.05, m.y0, 4, 0.5);
           else {
-            fx.emit('muzzle', m.x0, h0, m.y0, 1, small ? 1 : 2);
-            fx.emit('smoke', m.x0, h0, m.y0, small ? 2 : 10, small ? 0.5 : 0.9);
-            if (!small) fx.light(m.x0, h0 + 0.3, m.y0, 0.4, 16);
+            // The jet blows back out of the tube as it leaves.
+            fx.gunfire(m.x0, h0, m.y0, m.x0 - m.x, m.y0 - m.y, small ? 1.1 : 2.2, small ? 4 : 12);
+            if (!small) {
+              fx.sparks(m.x0, h0, m.y0, 10, 0.7);
+              fx.light(m.x0, h0 + 0.3, m.y0, 0.3, 10);
+            }
           }
         }
       }
@@ -123,9 +131,14 @@ export class Missiles3D {
       e.obj.position.copy(p);
       if (this.next.distanceToSquared(p) > 1e-8) e.obj.lookAt(this.next);
       e.visible = e.obj.visible = visible(p.x, p.z);
+      if (!under && e.visible) {
+        const jet = small ? SMALL_JET : JET;
+        const back = jet.len / Math.max(1, Math.hypot(m.x - m.x0, m.y - m.y0));
+        fx.trail(jet, (k, out) => missileAt(m, Math.max(0, u - k * back), h0, h1, out));
+      }
       e.puff += p.distanceTo(e.at);
       // A trail every so many tiles, however fast the frames come.
-      const gap = under ? 0.12 : small ? 0.2 : 0.1;
+      const gap = under ? 0.12 : small ? 0.15 : 0.12;
       const from = e.at.clone();
       const len = Math.max(1e-6, p.distanceTo(from));
       for (let d = gap - (e.puff - len); d <= len && e.visible; d += gap) {
@@ -133,8 +146,8 @@ export class Missiles3D {
         const [x, y, z] = [from.x + (p.x - from.x) * t, from.y + (p.y - from.y) * t, from.z + (p.z - from.z) * t];
         if (under) fx.emit('steam', x, 0.05, z, 1, 0.3);
         else {
-          fx.emit('smoke', x, y, z, 1, small ? 0.24 : 0.42);
-          if (dt > 0) fx.emit('fire', x, y, z, 1, small ? 0.2 : 0.35);
+          fx.emit('gunsmoke', x, y, z, 1, small ? 0.5 : 0.85);
+          if (dt > 0) fx.emit('fire', x, y, z, 1, small ? 0.4 : 0.8);
         }
       }
       e.puff %= gap;
@@ -149,13 +162,13 @@ export class Missiles3D {
       if (KINDS[m.kind].missile?.under) {
         // A column of white water, then the blast.
         for (let k = 0; k < 5; k++) fx.emit('steam', m.x, 0.1 + k * 0.22, m.y, 5, 1.1 - k * 0.12);
-        fx.explode(m.x, m.y, lookOf(m).boom * 0.6, 0.1);
+        fx.explode(m.x, m.y, lookOf(m).boom * 0.6, 0.1, true);
       } else if (e.alt) {
         // An air burst: a flash, a dark puff and a few hot splinters.
         fx.emit('flash', e.at.x, e.at.y, e.at.z, 1, 0.5);
-        fx.emit('spark', e.at.x, e.at.y, e.at.z, 4, 0.6);
+        fx.sparks(e.at.x, e.at.y, e.at.z, 8, 0.7);
         fx.emit('blacksmoke', e.at.x, e.at.y, e.at.z, 2, 0.4);
-      } else fx.explode(m.x, m.y, lookOf(m).boom, groundAt(m.x, m.y));
+      } else fx.explode(m.x, m.y, lookOf(m).boom, groundAt(m.x, m.y), !!s.c.kind[m.target] && !!KINDS[s.c.kind[m.target]].naval);
     }
   }
 }
