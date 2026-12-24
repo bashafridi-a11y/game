@@ -350,6 +350,7 @@ export function manualPages(): Page[] {
             [k('guard'), 'Guard: then click the ground, one of your buildings, or one of your units. Any troops can guard; they fight off attackers, return to their posts, and follow a unit that moves'],
             [k('moveBuilding'), 'Move: with one of your buildings selected, then click where it should stand'],
             [k('stop'), 'Stop'],
+            [k('killUnits'), 'Kill the selected units of your own, to make room for others (also the Kill button above the commands). Press twice: the first press only asks. Nothing is refunded, and units the story needs are spared'],
             [k('cancel'), 'Cancel the last queued item (full refund)'],
             [k('strike'), 'Launch a strike from a charged silo, or aim a satellite scan from a satellite station'],
             [k('dive'), 'Submarines: dive or come to the surface'],
