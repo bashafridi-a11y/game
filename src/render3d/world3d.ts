@@ -117,7 +117,7 @@ type OverlayState = {
   scans?: ScanMark[];
   guards?: GuardMark[];
   attacks?: { lines: AttackLines[]; age: number };
-  ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; line?: Array<[number, number, boolean]> } | null;
+  ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; level?: number; line?: Array<[number, number, boolean]> } | null;
 };
 type Vis = { fog: Uint8Array | null; canSee: (id: EntityId) => boolean };
 
@@ -260,6 +260,10 @@ function ghostly(obj: Object3D): void {
   obj.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
+    if (mesh.name === 'ink') {
+      mesh.visible = false; // seen through a faded machine, its outline would be a black lump
+      return;
+    }
     const fade = (m: Material) => {
       const c = m.clone();
       // Copies forget their shader changes: hand them on, so the ghost wears the finished look.
@@ -706,8 +710,9 @@ export class Renderer3D {
         const fort = isFort(kind);
         const level = levelOf(s, id);
         const mask = kind === 'wall' || kind === 'gate' ? wallMask(s.map, pos.x, pos.y, (o) => s.c.owner[o] === s.c.owner[id] && isFort(s.c.kind[o])) : 0;
-        const key = fort ? `f|${kind}|${era}|${team}|${mask}|${level}` : models ? `m|${kind}|${era}|${team}|${variant}|${owner.faction}` : `b|${kind}|${style}|${owner.color}`;
+        const key = fort ? `f|${kind}|${era}|${team}|${mask}|${level}` : models ? `m|${kind}|${era}|${team}|${variant}|${owner.faction}|${pos.x},${pos.y}` : `b|${kind}|${style}|${owner.color}`;
         let e = this.ents.get(id);
+        const was = e && { x: e.x, z: e.z };
         if (!e || e.key !== key) {
           if (e) this.scene.remove(e.obj);
           const mb = fort ? makeFort(kind, era, team, mask, id, level) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant, owner.faction) : null;
@@ -736,6 +741,14 @@ export class Renderer3D {
         }
         const cx = pos.x + def.size / 2;
         const cz = pos.y + def.size / 2;
+        if (was && (was.x !== cx || was.z !== cz)) {
+          // Moved to a new place: dust where it came down and where it goes up.
+          for (const [x0, z0] of [[was.x, was.z], [cx, cz]])
+            for (let n = 0; n < 6 * def.size; n++) {
+              const [x, z] = [x0 + (Math.random() - 0.5) * def.size, z0 + (Math.random() - 0.5) * def.size];
+              this.fx3.emit('dust', x, gy(x0, z0) + 0.1, z, 1, 1.2);
+            }
+        }
         e.x = cx;
         e.z = cz;
         const by = gy(cx, cz);
@@ -1144,11 +1157,11 @@ export class Renderer3D {
       const owner = s.players[g.player];
       const style = eraStyle(owner.era);
       const size = KINDS[g.kind].size;
-      const key = `${models}|${g.kind}|${owner.era}|${owner.color}|${owner.faction}`;
+      const key = `${models}|${g.kind}|${owner.era}|${owner.color}|${owner.faction}|${g.level ?? 1}`;
       if (!this.ghost || this.ghost.key !== key) {
         if (this.ghost) this.scene.remove(this.ghost.obj);
         const fortKind = isFort(g.kind);
-        const mb = fortKind ? makeFort(g.kind, owner.era, teamOf(owner.color), 0b00010001, 0) : models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0, owner.faction) : null;
+        const mb = fortKind ? makeFort(g.kind, owner.era, teamOf(owner.color), 0b00010001, 0, g.level ?? 1) : models ? makeModelBuilding(this.assets, g.kind, owner.era, size, teamOf(owner.color), 0, owner.faction) : null;
         let obj: Object3D;
         if (mb) {
           obj = mb.root;

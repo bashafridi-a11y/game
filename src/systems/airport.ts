@@ -171,12 +171,14 @@ export function berthTick(s: GameState, id: EntityId): boolean {
   const [cx, ry] = [fp.x + KINDS.airfield.size / 2, fp.y + RUNWAY_Y];
   const bay = bayAt(s, field, b.bay);
   const wanted = busy(s, id);
+  // The airport is being moved: wait in the air until it stands.
+  const closed = s.c.construction[field] !== undefined;
 
   if (b.phase === 'air') {
     b.alt = Math.min(1, b.alt + CLIMB);
     if (s.c.combat[id]?.target) b.due = true;
     if (wanted) b.calm = 0;
-    else if (b.due && ++b.calm >= CALM) b.phase = 'home';
+    else if (!closed && b.due && ++b.calm >= CALM) b.phase = 'home';
     return false;
   }
   if (b.phase === 'home') {

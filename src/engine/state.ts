@@ -271,6 +271,8 @@ export interface Components {
   production: Record<EntityId, Production>;
   /** Present while a building is a construction site: 0..1 complete. */
   construction: Record<EntityId, number>;
+  /** Finished building being set up again on a new spot -> how long that takes (see systems/relocate.ts). */
+  moving: Record<EntityId, Moving>;
   combat: Record<EntityId, Combat>;
   vet: Record<EntityId, Veteran>;
   /** Tower or castle -> its level (2 or 3; absent = 1). See entities/defences.ts. */
@@ -299,6 +301,11 @@ export interface Components {
   berth: Record<EntityId, Berth>;
   /** Airport -> tick at which its runway is clear again. */
   runway: Record<EntityId, number>;
+}
+
+export interface Moving {
+  /** Seconds until it stands again without help. */
+  time: number;
 }
 
 export interface Mending {
@@ -538,7 +545,8 @@ export function populationOf(s: GameState, player: number): { current: number; m
     if (s.c.owner[id] !== player) continue;
     const def = KINDS[s.c.kind[id]];
     current += def.pop;
-    if (s.c.construction[id] === undefined) max += def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[player], 'homes') : 0);
+    // People keep their homes while the house is being moved.
+    if (s.c.construction[id] === undefined || s.c.moving[id]) max += def.popCap + (s.c.kind[id] === 'house' ? studyAdd(s.players[player], 'homes') : 0);
   }
   return { current, max: Math.min(max, 200) };
 }
@@ -581,7 +589,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, mend: {}, sub: {}, base: {}, berth: {}, runway: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, moving: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, mend: {}, sub: {}, base: {}, berth: {}, runway: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

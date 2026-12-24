@@ -32,8 +32,8 @@ export function refund(r: Resources, cost: Partial<Resources>): void {
   for (const k of ['wood', 'food', 'gold', 'stone'] as const) r[k] += cost[k] ?? 0;
 }
 
-/** Can a building of `kind` be placed with its top tile at (x, y)? */
-export function canPlace(s: GameState, kind: EntityKind, x: number, y: number): boolean {
+/** Can a building of `kind` be placed with its top tile at (x, y)? Ground under `self`, the building being moved, counts as free. */
+export function canPlace(s: GameState, kind: EntityKind, x: number, y: number, self: EntityId = 0): boolean {
   const size = KINDS[kind].size;
   if (!inBounds(s.map, x, y)) return false;
   // Level ground only: no cliffs, ramps, water, fords or bridges.
@@ -43,7 +43,7 @@ export function canPlace(s: GameState, kind: EntityKind, x: number, y: number): 
     for (let tx = x; tx < x + size; tx++) {
       if (!inBounds(s.map, tx, ty)) return false;
       const i = idx(s.map, tx, ty);
-      if (!buildableTerrain(s.map.terrain[i]) || s.map.elev[i] !== h || s.map.resource[i] !== ResourceKind.None || s.map.occupant[i] !== 0 || onFrontier(s, tx, ty)) return false;
+      if (!buildableTerrain(s.map.terrain[i]) || s.map.elev[i] !== h || s.map.resource[i] !== ResourceKind.None || (s.map.occupant[i] !== 0 && s.map.occupant[i] !== self) || onFrontier(s, tx, ty)) return false;
     }
   }
   return !KINDS[kind].coastal || onCoast(s, x, y, size);

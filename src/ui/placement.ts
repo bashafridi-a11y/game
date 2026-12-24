@@ -1,14 +1,20 @@
 import type { CommandQueue } from '../engine/commands';
-import type { GameState } from '../engine/state';
+import type { EntityId, GameState } from '../engine/state';
+import { levelOf } from '../engine/stats';
 import { canPlace } from '../engine/world';
 import { KINDS, type EntityKind } from '../entities/types';
 import { lineTiles } from '../systems/commands';
+import { moveBlock, moveSeconds, moveSpotBlock } from '../systems/relocate';
 import type { Camera } from '../render/camera';
 import type { SelectionController } from './selection';
 
-/** Building placement mode: a ghost follows the cursor, snapped to the grid. */
+/** Building placement mode: a ghost follows the cursor, snapped to the grid. Places new buildings, or moves a finished one (`moving`). */
 export class Placement {
   kind: EntityKind | null = null;
+  /** The finished building being moved, 0 while placing a new one. */
+  moving: EntityId = 0;
+  /** Moving: how long it takes to the spot under the cursor, or why it can't go there. */
+  note = '';
   /** Walls are laid in lines: the first click sets this start tile, the second lays the line. */
   private lineStart: [number, number] | null = null;
 
@@ -20,8 +26,18 @@ export class Placement {
     private player: number,
   ) {}
 
+  /** Choose a new place for a finished building. */
+  startMove(id: EntityId): void {
+    if (moveBlock(this.s, id)) return;
+    this.start(this.s.c.kind[id]);
+    this.moving = id;
+    this.note = 'Click where it should stand';
+  }
+
   start(kind: EntityKind): void {
     this.kind = kind;
+    this.moving = 0;
+    this.note = '';
     this.lineStart = null;
     this.sel.override = {
       click: (wx, wy, shift) => this.place(wx, wy, shift),
@@ -31,6 +47,8 @@ export class Placement {
 
   stop(): void {
     this.kind = null;
+    this.moving = 0;
+    this.note = '';
     this.lineStart = null;
     this.sel.override = null;
   }
@@ -42,9 +60,17 @@ export class Placement {
   }
 
   ghost(mouseX: number, mouseY: number) {
+    if (this.moving && this.s.c.kind[this.moving] === undefined) this.stop(); // it fell meanwhile
     if (!this.kind) return null;
     const w = this.cam.viewToWorld(mouseX, mouseY);
     const [x, y] = this.anchor(w.x, w.y);
+    if (this.moving) {
+      // It may have changed with the era since the order began.
+      this.kind = this.s.c.kind[this.moving];
+      const why = moveSpotBlock(this.s, this.moving, x, y);
+      this.note = why ?? `Click to move it here: ready in ${Math.ceil(moveSeconds(this.s, this.moving, x, y))}s`;
+      return { kind: this.kind, x, y, valid: !why, player: this.player, level: levelOf(this.s, this.moving) };
+    }
     const valid = canPlace(this.s, this.kind, x, y);
     if (this.lineStart) {
       const line = lineTiles(this.lineStart[0], this.lineStart[1], x, y).map(([tx, ty]) => [tx, ty, canPlace(this.s, this.kind!, tx, ty)] as [number, number, boolean]);
@@ -56,6 +82,11 @@ export class Placement {
   private place(wx: number, wy: number, shift: boolean): void {
     if (!this.kind) return;
     const [x, y] = this.anchor(wx, wy);
+    if (this.moving) {
+      if (moveSpotBlock(this.s, this.moving, x, y)) return;
+      this.cmds.push({ type: 'relocate', player: this.player, ids: [this.moving], x, y });
+      return this.stop();
+    }
     const workers = this.sel.ownSelected().filter((id) => this.s.c.worker[id]);
     if (!workers.length) return this.stop();
     if (this.kind === 'wall') {

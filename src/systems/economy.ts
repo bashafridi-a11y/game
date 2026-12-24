@@ -244,11 +244,14 @@ export function economySystem(s: GameState): void {
         const work = (SIM_DT * decreeSpeed(s.players[owner].decrees, 'build') * studyMul(s.players[owner], 'construction')) / def.buildTime;
         const done = Math.min(1, s.c.construction[site] + work);
         const max = maxHpFor(s, site);
-        s.c.health[site] = Math.min(max, s.c.health[site] + max * work);
+        // A building being moved keeps the damage it had.
+        const moved = !!s.c.moving[site];
+        if (!moved) s.c.health[site] = Math.min(max, s.c.health[site] + max * work);
         s.c.construction[site] = done;
         if (done >= 1) {
           delete s.c.construction[site];
-          s.c.health[site] = max;
+          delete s.c.moving[site];
+          if (!moved) s.c.health[site] = max;
           if (s.c.kind[site] === 'farm') plantFarm(s, site);
           else {
             const next = nextSite(s, owner, p.x, p.y);

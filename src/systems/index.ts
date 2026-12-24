@@ -15,6 +15,7 @@ import { movementSystem } from './movement';
 import { productionSystem } from './production';
 import { victorySystem } from './victory';
 import { missionSystem } from './mission';
+import { relocateSystem } from './relocate';
 import { reconSystem } from './recon';
 import { missileSystem } from './missiles';
 import { shotSystem } from './shots';
@@ -33,6 +34,7 @@ export const SYSTEMS: System[] = [
   commandSystem,
   (s) => aiSystem(s),
   (s) => economySystem(s),
+  (s) => relocateSystem(s),
   (s) => productionSystem(s),
   (s) => combatSystem(s),
   (s) => shotSystem(s),

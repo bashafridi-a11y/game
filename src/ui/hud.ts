@@ -19,7 +19,7 @@ import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, study
 import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, type RankDef, STATS, TECH_LEVELS, isResearch, linesAt, parseTech, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
-import { diveIcon, studyIcon } from '../render/studyIcons';
+import { diveIcon, moveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { itemLock, kindLock, lockText } from '../systems/unlocks';
@@ -30,6 +30,7 @@ import { portrait, showUnit } from './portrait';
 import { ICONS } from './icons';
 import { idleWorkers, workerJob } from './workers';
 import { guardLine } from './guard';
+import { moveBlock } from '../systems/relocate';
 import { canGuard } from '../systems/guard';
 import { MEND, canMend, isRepairShop, mendState, mendingAt } from '../systems/mend';
 import { modalOpen } from './modal';
@@ -294,14 +295,14 @@ export class Hud {
     this.alarm = this.alarmAction(s);
     const actions = this.buildActions(s, sel);
     const shown = actions.filter((a) => !a.hidden);
-    const actionKey = shown.map((a) => `${a.label}:${a.key}:${a.enabled}`).join('|') + `|${this.placement.kind}`;
+    const actionKey = shown.map((a) => `${a.label}:${a.key}:${a.enabled}`).join('|') + `|${this.placement.kind}|${this.placement.moving}`;
     this.current = actions;
     if (actionKey !== this.lastActionKey) {
       this.lastActionKey = actionKey;
       this.renderActions(shown);
     }
     const statusKey = sel.length
-      ? `sel:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${mendState(s, id)}|${s.c.kind[id] === 'repairshop' ? this.mendLine(s, id) : ''}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.kind[id] === 'airfield' ? basedAt(s, id).map((o) => s.c.berth[o]?.phase) : `${s.c.base[id]}${s.c.berth[id]?.phase}`}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
+      ? `sel:${this.placement.note}:${sel.join(',')}:${sel.map((id) => `${s.c.health[id]}|${s.c.construction[id]}|${KINDS[s.c.kind[id]].garrison ? garrisonOf(s, id).length : ''}|${workerJob(s, id)}|${sel.length === 1 ? guardLine(s, id) : ''}|${s.c.survey[id] ? 1 : 0}|${mendState(s, id)}|${s.c.kind[id] === 'repairshop' ? this.mendLine(s, id) : ''}|${s.c.sub[id] ? `${s.c.sub[id].up}${s.players.map((q) => hiddenFrom(s, id, q.id))}` : ''}|${KINDS[s.c.kind[id]].deck ? s.entities.filter((o) => s.c.base[o] === id).length : s.c.kind[id] === 'airfield' ? basedAt(s, id).map((o) => s.c.berth[o]?.phase) : `${s.c.base[id]}${s.c.berth[id]?.phase}`}|${s.c.production[id]?.queue.join()}|${s.c.production[id]?.ready}|${s.c.vet[id]?.rank}|${Math.ceil((s.c.vet[id]?.cd ?? 0) / 20)}|${s.c.vet[id]?.active}|${Math.round((s.c.vet[id]?.morale ?? 0) / 5)}|${s.c.vet[id]?.rout ? 1 : 0}|${s.c.dug[id] === undefined ? 0 : dugIn(s, id) ? 2 : 1}|${Math.floor((s.c.production[id]?.progress ?? 0) * 4)}`).join(',')}:${p.era}:${JSON.stringify(p.tech)}`
       : `hover:${hover?.x},${hover?.y}`;
     if (statusKey !== this.lastStatusKey) {
       this.lastStatusKey = statusKey;
@@ -490,6 +491,15 @@ export class Hud {
     const holding = own.filter((id) => KINDS[s.c.kind[id]].garrison && garrisonOf(s, id).length);
     if (holding.length)
       out.push({ key: keyOf('shelter'), tag: 'ungarrison', label: `${holding.some((id) => !KINDS[s.c.kind[id]].isBuilding) ? 'Unload' : 'Let out'} (${holding.reduce((n, id) => n + garrisonOf(s, id).length, 0)})`, hint: 'Everyone inside comes out (a transport lands its passengers on the shore beside it)', enabled: true, run: () => this.cmds.push({ type: 'ungarrison', player: this.player, ids: holding }) });
+    if (own.length === 1 && KINDS[kind].isBuilding) {
+      const why = moveBlock(s, first);
+      const on = this.placement.moving === first;
+      out.push({
+        key: keyOf('moveBuilding'), tag: 'moveBuilding', label: on ? 'Pick a place' : 'Move', enabled: on || !why, lit: on, icon: moveIcon(),
+        hint: `Then click where it should stand. Free: it packs up and sets itself up there, out of action until it is done (workers sent to help make it quicker). Level, damage and queue come along; anyone inside comes out${why && !on ? ` (${why})` : ''}`,
+        run: () => (on ? this.placement.stop() : this.placement.startMove(first)),
+      });
+    }
     const shelterers = own.filter((id) => canShelter(s, id));
     if (shelterers.length && !KINDS[kind].isBuilding) {
       const spots = s.entities.filter((b) => s.c.owner[b] === this.player && KINDS[s.c.kind[b]].isBuilding && (KINDS[s.c.kind[b]].garrison ?? 0) > 0 && s.c.construction[b] === undefined);
@@ -755,8 +765,9 @@ export class Hud {
         const gun = dugGun(s, id) ? ` · machine gun, ${(20 / cooldownTicks(s, id)).toFixed(1).replace(/\.0$/, '')} shots a second` : '';
         this.status.append(el('div', 'status-stats', dugIn(s, id) ? `Dug in behind ${cover}: ${Math.round((1 - COVER.shot) * 100)}% less damage from shots${gun}` : 'Digging in...'));
       }
+      if (this.placement.moving === id) this.status.append(el('div', 'status-stats', this.placement.note));
       const cons = s.c.construction[id];
-      if (cons !== undefined) this.status.append(this.progress(`Under construction`, cons));
+      if (cons !== undefined) this.status.append(this.progress(s.c.moving[id] ? 'Setting up at its new place' : 'Under construction', cons));
       const job = workerJob(s, id);
       if (job) this.status.append(el('div', 'status-stats', job));
       const mend = mendState(s, id);
