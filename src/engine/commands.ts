@@ -17,6 +17,8 @@ export type Command =
   | { type: 'rally'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'attack'; player: number; ids: EntityId[]; target: EntityId }
   | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean }
+  /** Siege engines throw at the trees round (x, y) until they are gone. */
+  | { type: 'fell'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'strike'; player: number; ids: EntityId[]; x: number; y: number }
   /** Spend a satellite pass: lift the fog round a spot for a while. */
   | { type: 'scan'; player: number; ids: EntityId[]; x: number; y: number }

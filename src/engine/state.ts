@@ -285,6 +285,14 @@ export interface Guard {
   dy: number;
 }
 
+/** Siege engine clearing trees (see systems/fell.ts): where it was sent, and the tree it is after. */
+export interface Felling {
+  x: number;
+  y: number;
+  treeX: number;
+  treeY: number;
+}
+
 export interface Components {
   kind: Record<EntityId, EntityKind>;
   owner: Record<EntityId, number>;
@@ -315,6 +323,8 @@ export interface Components {
   survey: Record<EntityId, Position>;
   /** Unit -> the place, building or unit it was told to guard. */
   guard: Record<EntityId, Guard>;
+  /** Siege engine -> the trees it was told to clear. */
+  fell: Record<EntityId, Felling>;
   /** Machine -> the repair workshop it was sent to (see systems/mend.ts). */
   mend: Record<EntityId, Mending>;
   /** Submarine -> on the surface or under water, and who knows where it is (see engine/depth.ts). */
@@ -375,6 +385,8 @@ export interface Shot {
   lob: boolean;
   /** From a dug-in machine gun. */
   gun: boolean;
+  /** Thrown at trees: it brings down those within this many tiles (absent = it leaves trees alone). */
+  fell?: number;
   /** Spare shots of a volley are seen to land this far beside the target. */
   ox: number;
   oy: number;
@@ -613,7 +625,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     ],
     nextId: 1,
     entities: [],
-    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, moving: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, mend: {}, sub: {}, base: {}, berth: {}, runway: {} },
+    c: { kind: {}, owner: {}, position: {}, health: {}, mover: {}, worker: {}, production: {}, construction: {}, moving: {}, combat: {}, vet: {}, level: {}, inside: {}, enter: {}, dug: {}, recall: {}, flight: {}, survey: {}, guard: {}, fell: {}, mend: {}, sub: {}, base: {}, berth: {}, runway: {} },
     fog: [new Uint8Array(size * size), new Uint8Array(size * size)],
     ai: {},
     winner: -1,

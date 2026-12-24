@@ -69,6 +69,7 @@ export function eventForCommand(cmd: Command): VoiceEvent | null {
     case 'move':
     case 'mend':
     case 'guard': return 'move';
+    case 'fell':
     case 'attack':
     case 'attackMove': return 'attack';
     case 'gather': return 'gather';

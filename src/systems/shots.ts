@@ -1,4 +1,5 @@
 import { HIT_RADIUS, LEAD, STRAY_RADIUS, flightTicks, instant, lobbed, shotStyle } from '../entities/ballistics';
+import { ResourceKind, idx, inBounds } from '../engine/map';
 import { studyLevel } from '../entities/studies';
 import { KINDS, flightAlt, kindDef } from '../entities/types';
 import { underwater } from '../engine/depth';
@@ -76,6 +77,36 @@ export function loose(s: GameState, id: EntityId, target: EntityId, power: numbe
   s.shots.push(shot);
 }
 
+/** Throw a shot of strength `power` at the trees on the ground at (x, y): it brings down those within `radius`, and strikes any enemy it lands on. */
+export function looseAt(s: GameState, id: EntityId, x: number, y: number, power: number, radius: number): void {
+  const kind = s.c.kind[id];
+  const pl = s.players[s.c.owner[id]];
+  const era = unitEra(pl, kind);
+  const style = shotStyle(kind, era, defOf(s, id).fires);
+  const { x: x0, y: y0 } = s.c.position[id];
+  const shot: Shot = {
+    player: pl.id, from: id, kind, era, style, target: 0, x0, y0, x, y, alt: 0,
+    start: s.tick, impact: s.tick + flightTicks(style, kind, Math.hypot(x - x0, y - y0)), power, blast: 0, lob: true, gun: false, fell: radius, ox: 0, oy: 0,
+  };
+  if (instant(style)) {
+    land(s, shot);
+    shot.power = 0;
+  }
+  s.shots.push(shot);
+}
+
+/** Bring down every tree whose tile centre is within `radius` of (x, y). The wood is lost. */
+function flatten(s: GameState, x: number, y: number, radius: number): void {
+  for (let ty = Math.floor(y - radius); ty <= y + radius; ty++)
+    for (let tx = Math.floor(x - radius); tx <= x + radius; tx++) {
+      if (!inBounds(s.map, tx, ty) || Math.hypot(tx + 0.5 - x, ty + 0.5 - y) > radius) continue;
+      const i = idx(s.map, tx, ty);
+      if (s.map.resource[i] !== ResourceKind.Tree) continue;
+      s.map.resource[i] = ResourceKind.None;
+      s.map.amount[i] = 0;
+    }
+}
+
 /** Are the shots already on their way to `id` enough to kill it? */
 export function doomed(s: GameState, id: EntityId): boolean {
   let left = s.c.health[id];
@@ -105,6 +136,7 @@ const offBy = (s: GameState, m: Shot, id: EntityId): number => Math.hypot(s.c.po
 
 function land(s: GameState, m: Shot): void {
   if (m.power <= 0) return;
+  if (m.fell !== undefined) flatten(s, m.x, m.y, m.fell);
   // An aircraft that has landed meanwhile is out of reach, as in `canHit`.
   let hit = alive(s, m.target) && s.c.inside[m.target] === undefined && !grounded(s, m.target) ? m.target : 0;
   if (hit && m.lob && !KINDS[s.c.kind[hit]].isBuilding && offBy(s, m, hit) > HIT_RADIUS) hit = 0;
