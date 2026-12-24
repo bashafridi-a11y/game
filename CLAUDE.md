@@ -268,6 +268,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 - `wildlife.ts`: render-only herds (deer, wild horses, bison, caribou, foxes) that graze, wander and flee from units; hidden outside vision.
 - `effects3d.ts`: GPU-instanced particles (smoke, fire, sparks, dust, debris, muzzle flash, heal),
   pooled point lights for explosions, and 3D projectiles (arrows, balls, tracers, rockets).
+- **Weapon fire looks**: `shotLooks.ts` (pure, tested) is the table of streaks behind each `ShotStyle` and says what burns
+  (Medieval engines throw burning boulders, castles shoot fire arrows; looks only, damage is the sim's). `streaks.ts` has the
+  instanced `Streaks` (glowing or dusty tapering lines) and `GroundMarks` (shock rings, burnt patches). `Effects3D` builds on
+  them: `gunfire` (tongue of flame and powder smoke along the barrel), `explode`, `ground` (soil, lumps, a splash on water),
+  `sparks`, `trail`. Puffs along a flight are spaced by distance (`puffsBetween`), never by frame, so none pile up while paused.
+  `Effects3D.jolts` shakes the drawn view up to 3 px for heavy blows (`shudder` in world3d.ts; off with the system's reduced
+  motion setting). Shots at a building end on its near wall (`endOf`).
 - `terrain3d.ts`: textured ground. Splat maps baked from the map blend grass, forest floor, sand, gravel, jungle, desert,
   snow and roads; in the shader `hb()` thresholds each soft weight by fine noise and the photo's grain, so edges are crisp
   (never fade two grounds with a plain `mix`). Photos are read with `textureGrad`, so each climate is only sampled where it lies.
