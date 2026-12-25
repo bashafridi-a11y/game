@@ -1,6 +1,6 @@
 import { storyName, storyPlaces, storyUnits } from '../systems/mission';
 import { isSecondary } from './selection';
-import { ResourceKind, Terrain, idx } from '../engine/map';
+import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 import { scanRadius, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
 import type { Camera } from '../render/camera';
@@ -63,7 +63,7 @@ export class Minimap {
         // Right-click on the minimap: order the selection there.
         const r = this.canvas.getBoundingClientRect();
         const w = this.toWorld(((e.clientX - r.left) / r.width) * this.canvas.width, ((e.clientY - r.top) / r.height) * this.canvas.height);
-        this.onOrder?.(w.x, w.y);
+        if (inBounds(this.s.map, Math.floor(w.x), Math.floor(w.y))) this.onOrder?.(w.x, w.y);
         return;
       }
       dragging = true;
@@ -225,6 +225,14 @@ export class Minimap {
       const c = this.toMini(k.x, k.y);
       ctx.fillRect(c.x - 1.5, c.y - 1.5, 3, 3);
     }
+    // Names may reach past the edge of the land; scans and the view stay on it.
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(this.size / 2, 0);
+    ctx.lineTo(this.size, this.size / 4);
+    ctx.lineTo(this.size / 2, this.size / 2);
+    ctx.lineTo(0, this.size / 4);
+    ctx.clip();
     // Satellite scans of ours: the ring they uncover.
     ctx.strokeStyle = '#8fe6ff';
     ctx.lineWidth = 1;
@@ -254,5 +262,6 @@ export class Minimap {
     pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.closePath();
     ctx.stroke();
+    ctx.restore();
   }
 }

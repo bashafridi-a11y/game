@@ -36,7 +36,7 @@ describe('save files', () => {
     }
     expect(b.tick).toBe(a.tick);
     expect(serialize(b)).toBe(serialize(a));
-   }, 30000);
+   });
 
   it('keep veterancy, morale, research and AI memory', () => {
     const s = midGame(5, 20 * 60 * 10);
@@ -46,7 +46,7 @@ describe('save files', () => {
     expect(r.ai).toEqual(s.ai);
     expect(r.rng).toEqual(s.rng);
     expect(r.fog[0]).toBeInstanceOf(Uint8Array);
-  }, 30_000);
+  });
 
   it('carry list metadata and UI extras', () => {
     const s = midGame(3, 200);

@@ -16,11 +16,11 @@ export function makeWater(w: number, h: number, pad: number, shared: Record<stri
       .replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;\nuniform sampler2D uSplat2, uSplat3, uNoise;\nuniform vec2 uMapSize;\nuniform float uTime;\nfloat gFoam, gIce;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;\nuniform sampler2D uSplat2, uSplat3, uNoise;\nuniform vec2 uMapSize, uWindow;\nuniform float uTime;\nfloat gFoam, gIce;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-vec2 suv = vWXZ / uMapSize;
+vec2 suv = clamp(vWXZ, vec2(0.0625), uMapSize - 0.0625) / uWindow;
 vec4 s2 = texture2D(uSplat2, suv);
 float cold = texture2D(uSplat3, suv).r;
 vec4 na = texture2D(uNoise, vWXZ * 0.13 + vec2(uTime * 0.006, 0.0));

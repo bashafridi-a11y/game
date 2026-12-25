@@ -21,56 +21,56 @@ function ensure(n: number): void {
   stamp = new Uint32Array(n);
 }
 
-/** Minimal binary heap of [f, seq, node]. */
-class Heap {
-  private f: number[] = [];
-  private s: number[] = [];
-  private n: number[] = [];
-  private seq = 0;
-  get size(): number {
-    return this.n.length;
+/** Binary heap of [f, seq, node] in flat arrays, reused from search to search. */
+let hf = new Float64Array(1024);
+let hs = new Int32Array(1024);
+let hn = new Int32Array(1024);
+let size = 0;
+let seq = 0;
+
+function push(f: number, node: number): void {
+  if (size === hf.length) {
+    const grown = <T extends Float64Array | Int32Array>(a: T, b: T): T => (b.set(a), b);
+    hf = grown(hf, new Float64Array(size * 2));
+    hs = grown(hs, new Int32Array(size * 2));
+    hn = grown(hn, new Int32Array(size * 2));
   }
-  push(f: number, node: number): void {
-    this.f.push(f);
-    this.s.push(this.seq++);
-    this.n.push(node);
-    let i = this.n.length - 1;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (this.less(i, p)) {
-        this.swap(i, p);
-        i = p;
-      } else break;
-    }
+  let i = size++;
+  // A later entry goes behind an equal one, so only a smaller f moves up.
+  while (i > 0) {
+    const p = (i - 1) >> 1;
+    if (hf[p] <= f) break;
+    hf[i] = hf[p];
+    hs[i] = hs[p];
+    hn[i] = hn[p];
+    i = p;
   }
-  pop(): number {
-    const top = this.n[0];
-    const last = this.n.length - 1;
-    this.swap(0, last);
-    this.f.pop();
-    this.s.pop();
-    this.n.pop();
-    let i = 0;
-    for (;;) {
-      const l = i * 2 + 1;
-      const r = l + 1;
-      let m = i;
-      if (l < this.n.length && this.less(l, m)) m = l;
-      if (r < this.n.length && this.less(r, m)) m = r;
-      if (m === i) break;
-      this.swap(i, m);
-      i = m;
-    }
-    return top;
+  hf[i] = f;
+  hs[i] = seq++;
+  hn[i] = node;
+}
+
+function pop(): number {
+  const top = hn[0];
+  size--;
+  const f = hf[size];
+  const q = hs[size];
+  let i = 0;
+  for (;;) {
+    let c = i * 2 + 1;
+    if (c >= size) break;
+    const r = c + 1;
+    if (r < size && (hf[r] < hf[c] || (hf[r] === hf[c] && hs[r] < hs[c]))) c = r;
+    if (f < hf[c] || (f === hf[c] && q < hs[c])) break;
+    hf[i] = hf[c];
+    hs[i] = hs[c];
+    hn[i] = hn[c];
+    i = c;
   }
-  private less(a: number, b: number): boolean {
-    return this.f[a] < this.f[b] || (this.f[a] === this.f[b] && this.s[a] < this.s[b]);
-  }
-  private swap(a: number, b: number): void {
-    [this.f[a], this.f[b]] = [this.f[b], this.f[a]];
-    [this.s[a], this.s[b]] = [this.s[b], this.s[a]];
-    [this.n[a], this.n[b]] = [this.n[b], this.n[a]];
-  }
+  hf[i] = f;
+  hs[i] = q;
+  hn[i] = hn[size];
+  return top;
 }
 
 const DIRS = [
@@ -105,6 +105,9 @@ function heuristic(g: Goal, x: number, y: number): number {
   return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
 }
 
+/** Steps from which a goal counts as far. No walk on the smallest maps is. */
+const FAR = 80;
+
 /**
  * Find a tile path from (sx, sy) to the goal. Returns tile indices, start
  * excluded. If the goal is unreachable, returns a path to the closest reachable
@@ -120,17 +123,20 @@ export function findPath(m: TileMap, sx: number, sy: number, goal: Goal, passabl
   }
   const start = idx(m, sx, sy);
   if (inGoal(goal, sx, sy)) return [];
-  const open = new Heap();
+  size = 0;
+  seq = 0;
   stamp[start] = gen;
   gScore[start] = 0;
   parent[start] = -1;
   closed[start] = 0;
-  open.push(heuristic(goal, sx, sy), start);
   let best = start;
   let bestH = heuristic(goal, sx, sy);
+  push(bestH, start);
+  // Far goals lean harder on the direction of the goal: a slightly longer road, found many times sooner.
+  const lean = 1.001 + Math.min(0.2, Math.max(0, bestH - FAR) / 400);
   let expanded = 0;
-  while (open.size && expanded < maxNodes) {
-    const cur = open.pop();
+  while (size && expanded < maxNodes) {
+    const cur = pop();
     if (closed[cur] && stamp[cur] === gen) continue;
     closed[cur] = 1;
     expanded++;
@@ -160,7 +166,7 @@ export function findPath(m: TileMap, sx: number, sy: number, goal: Goal, passabl
       if (closed[ni] || g >= gScore[ni]) continue;
       gScore[ni] = g;
       parent[ni] = cur;
-      open.push(g + heuristic(goal, nx, ny) * 1.001, ni);
+      push(g + heuristic(goal, nx, ny) * lean, ni);
     }
   }
   const path: number[] = [];
@@ -169,19 +175,28 @@ export function findPath(m: TileMap, sx: number, sy: number, goal: Goal, passabl
   return path;
 }
 
+/** Small sideways margins at which a straight line is tested, so units don't clip corners. */
+const MARGIN = [0, 0, 0.25, 0.25, -0.25, -0.25, 0.25, -0.25, -0.25, 0.25];
+/** The tile last tested at each margin: samples lie much closer than tiles. */
+const tested = new Int32Array(5);
+
 /** True if a unit can walk in a straight line between two tile centres. */
 export function lineClear(m: TileMap, x0: number, y0: number, x1: number, y1: number, passable: Blocked): boolean {
   const dist = Math.hypot(x1 - x0, y1 - y0);
   const steps = Math.ceil(dist / 0.2);
-  // Sample along the segment with a small sideways margin so units don't clip corners.
+  tested.fill(-1);
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const x = x0 + (x1 - x0) * t;
     const y = y0 + (y1 - y0) * t;
-    for (const [ox, oy] of [[0, 0], [0.25, 0.25], [-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25]]) {
-      const tx = Math.floor(x + ox);
-      const ty = Math.floor(y + oy);
-      if (!inBounds(m, tx, ty) || !passable(tx, ty)) return false;
+    for (let k = 0; k < 5; k++) {
+      const tx = Math.floor(x + MARGIN[k * 2]);
+      const ty = Math.floor(y + MARGIN[k * 2 + 1]);
+      if (!inBounds(m, tx, ty)) return false;
+      const at = ty * m.width + tx;
+      if (tested[k] === at) continue;
+      if (!passable(tx, ty)) return false;
+      tested[k] = at;
     }
   }
   return true;

@@ -89,10 +89,19 @@ describe('story campaign, new chapters', () => {
     const s = startMission('caravan', 1);
     const m = s.mission!;
     const town = m.places![0];
-    step(s, [{ type: 'attackMove', player: 0, ids: armyOf(s, 0), x: town.x - 3, y: town.y - 3 }]);
-    run(s, 110, () => s.winner >= 0);
+    const escort = (x: number, y: number) => step(s, [{ type: 'attackMove', player: 0, ids: armyOf(s, 0), x, y, formation: true }]);
+    escort(town.x - 3, town.y - 3);
+    run(s, 40, () => s.winner >= 0);
     step(s, [{ type: 'move', player: 0, ids: [...m.groups.carts], x: town.x - 3, y: town.y - 3 }]);
-    run(s, 240, () => s.winner >= 0);
+    // On the long road riders come from behind: the escort turns back to the carts, then goes on.
+    run(s, 900, () => s.winner >= 0 || m.fired.raid !== undefined);
+    for (let i = 0; i < 7 && s.winner < 0; i++) {
+      const cart = s.c.position[m.groups.carts.find((id) => s.c.kind[id])!];
+      escort(cart.x, cart.y);
+      run(s, 10, () => s.winner >= 0);
+    }
+    if (s.winner < 0) escort(town.x - 3, town.y - 3);
+    run(s, 600, () => s.winner >= 0);
     expect(m.result).toBe('won');
   });
 

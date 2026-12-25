@@ -1,5 +1,5 @@
 import { BASE_TILES } from '../entities/maptypes';
-import { CACHE_PAIRS, FAR_CACHES, WAYSTONES, WAYSTONE_CLEAR, type CacheKind, type WaystoneId } from '../entities/frontier';
+import { CACHE_PAIRS, FAR_CACHES, NEAR_CACHES, WAYSTONES, WAYSTONE_CLEAR, type CacheKind, type WaystoneId } from '../entities/frontier';
 import { ResourceKind, buildableTerrain, idx, inBounds, isPassable } from './map';
 import type { GameState } from './state';
 
@@ -122,7 +122,6 @@ export function layFrontier(s: GameState, starts: Array<{ x: number; y: number }
   for (const w of WAYSTONES) {
     const tx = w.at[0] * m.width;
     const ty = w.at[1] * m.height;
-    // In dense forest the circle gets a glade of its own.
     // In dense forest the circle gets a glade of its own; between cliffs it makes do with less room.
     const want = { within: 26 * g, trees: true, fair: 2, owed, walk: STONE_WALK * g, apart: STONE_GAP * g };
     const roomy = clearing(s, walks, tx, ty, { ...want, clear: 2 });
@@ -142,7 +141,7 @@ export function layFrontier(s: GameState, starts: Array<{ x: number; y: number }
     f.stones.push({ id: w.id, x: spot.x + 0.5, y: spot.y + 0.5, owner: -1, side: -1, hold: 0, contested: false });
   }
   let id = 1;
-  for (const [kind, fx, fy] of [...CACHE_PAIRS, ...(g > 1.5 ? FAR_CACHES : [])]) {
+  for (const [kind, fx, fy] of [...CACHE_PAIRS, ...(g > 1.5 ? FAR_CACHES : []), ...(g > 4 ? NEAR_CACHES : [])]) {
     const pair = [[fx, fy], [1 - fx, 1 - fy]].map(([ax, ay]) => clearing(s, walks, ax * m.width, ay * m.height, { clear: 0, within: 14 * g }));
     // Both or neither, so the land never favours one side.
     if (!pair[0] || !pair[1]) continue;

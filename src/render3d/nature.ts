@@ -66,7 +66,8 @@ export class Nature {
   private cropLevel: Uint8Array | null = null;
 
   constructor(private m: TileMap, private seed: number) {
-    const cap = m.width * m.height;
+    // Room for everything that grows now and a good many fields besides.
+    const cap = m.resource.reduce((n, r) => n + (r === ResourceKind.None ? 0 : 1), 0) + 2000;
     const add = (geo: BufferGeometry, match: Layer['match'], scale: Layer['scale'] = () => 1, shiny = false) => {
       const mesh = new InstancedMesh(geo, shiny ? MAT_SHINY : MAT, cap);
       mesh.castShadow = true;

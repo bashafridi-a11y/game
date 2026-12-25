@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CHAPTERS } from '../src/entities/campaign';
 import { KINDS } from '../src/entities/types';
 import { ResourceKind, idx } from '../src/engine/map';
-import { createGame, deserialize, removeEntity, serialize, type EntityId, type GameState } from '../src/engine/state';
+import { deserialize, removeEntity, serialize, type EntityId, type GameState } from '../src/engine/state';
 import { canReach, regionLabels } from '../src/engine/world';
 import { step } from '../src/systems';
 import { GOAL, MISSIONS, armyOf, inPlainView, startMission, storyPlaces, storyUnits } from '../src/systems/mission';
@@ -56,12 +55,13 @@ describe('the captives at the Ashen stockade', () => {
   it('are put right in a game saved while the forest still shut them in', () => {
     const s = startMission('crown', 1);
     const m = s.mission!;
-    const ch = CHAPTERS.find((c) => c.id === 'crown')!;
-    const wild = createGame(ch.seed, 64, { mapType: ch.map }).map;
-    for (let i = 0; i < wild.resource.length; i++)
-      if (wild.resource[i] === ResourceKind.Tree && !s.map.occupant[i]) {
-        s.map.resource[i] = wild.resource[i];
-        s.map.amount[i] = wild.amount[i];
+    // A belt of trees round the stockade, as the forest stood on the older, smaller land.
+    for (let y = -7; y <= 7; y++)
+      for (let x = -7; x <= 7; x++) {
+        const i = idx(s.map, Math.floor(m.vars.stockX) + x, Math.floor(m.vars.stockY) + y);
+        if (Math.max(Math.abs(x), Math.abs(y)) < 5 || s.map.occupant[i]) continue;
+        s.map.resource[i] = ResourceKind.Tree;
+        s.map.amount[i] = 100;
       }
     delete m.vars.penX;
     delete m.vars.penY;
@@ -76,16 +76,15 @@ describe('the captives at the Ashen stockade', () => {
 });
 
 describe('what every chapter sends the player to', () => {
-  it('leaves no soldier, gatherer or enemy walled in at the start', () => {
-    for (const id of MISSIONS)
-      for (const lvl of [0, 1, 2, 3]) {
-        const s = deserialize(serialize(startMission(id, lvl)));
-        const lab = regionLabels(s, 0);
-        const region = (e: EntityId) => lab[idx(s.map, Math.floor(at(s, e).x), Math.floor(at(s, e).y))];
-        const home = region(s.entities.find((e) => s.c.owner[e] === 0 && s.c.kind[e] === 'worker')!);
-        for (const e of s.entities) if (!KINDS[s.c.kind[e]].isBuilding && !KINDS[s.c.kind[e]].flying) expect(region(e), `${id} ${lvl} ${s.c.kind[e]}`).toBe(home);
+  it.each([0, 1, 2, 3])('leaves no soldier, gatherer or enemy walled in at the start (difficulty %i)', (lvl) => {
+    for (const id of MISSIONS) {
+      const s = deserialize(serialize(startMission(id, lvl)));
+      const lab = regionLabels(s, 0);
+      const region = (e: EntityId) => lab[idx(s.map, Math.floor(at(s, e).x), Math.floor(at(s, e).y))];
+      const home = region(s.entities.find((e) => s.c.owner[e] === 0 && s.c.kind[e] === 'worker')!);
+      for (const e of s.entities) if (!KINDS[s.c.kind[e]].isBuilding && !KINDS[s.c.kind[e]].flying) expect(region(e), `${id} ${lvl} ${s.c.kind[e]}`).toBe(home);
       }
-  }, 30_000);
+  });
 
   it('puts the player\'s people where no tree hides them', () => {
     for (const id of MISSIONS) {
@@ -96,7 +95,7 @@ describe('what every chapter sends the player to', () => {
         for (let d = 1; d <= 2; d++) expect(s.map.resource[idx(s.map, Math.floor(at(s, e).x) + d, Math.floor(at(s, e).y) + d)], `${id} ${s.c.kind[e]}`).not.toBe(ResourceKind.Tree);
       }
     }
-  }, 30_000);
+  });
 
   it('is named on the map while its goal is open, and can be walked to', () => {
     for (const id of MISSIONS) {
@@ -116,7 +115,7 @@ describe('what every chapter sends the player to', () => {
       for (const g of Object.keys(m.goals)) m.goals[g] = GOAL.done;
       expect(storyPlaces(s)).toEqual(m.places ?? []);
     }
-  }, 30_000);
+  });
 
   it('loses its name when it falls', () => {
     const s = startMission('sands', 1);

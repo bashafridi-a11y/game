@@ -103,11 +103,23 @@ export function makeLand(m: TileMap, seed: number): Land {
 /** Segments along each side of a carved tile. */
 export const FINE = 7;
 
+/** Tiles x0 to x1 and y0 to y1, the far ends left out. */
+export interface Area {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 /**
- * Triangles for the whole land plus `pad` tiles past its edge: carved tiles as a fine grid, all others
- * as a fan round their centre that meets a carved neighbour point for point (so no cracks show).
+ * Triangles for the land in `area`, by default all of it and `pad` tiles past its edge: carved tiles as a
+ * fine grid, all others as a fan round their centre that meets a carved neighbour point for point (so no
+ * cracks show, also between two areas). The triangles from `inner` on are a rim of the tiles round the
+ * area: not to be drawn, but with them the light is worked out alike on both sides of its border.
  */
-export function landMesh(m: TileMap, land: Land, pad: number): { pos: Float32Array; index: Uint32Array } {
+export function landMesh(m: TileMap, land: Land, pad: number, area?: Area): { pos: Float32Array; index: Uint32Array; inner: number } {
+  const all: Area = { x0: -pad, y0: -pad, x1: m.width + pad, y1: m.height + pad };
+  const part = area ?? all;
   const pos: number[] = [];
   const index: number[] = [];
   const at = new Map<number, number>();
@@ -126,61 +138,36 @@ export function landMesh(m: TileMap, land: Land, pad: number): { pos: Float32Arr
     }
     return k;
   };
-  for (let ty = -pad; ty < m.height + pad; ty++)
-    for (let tx = -pad; tx < m.width + pad; tx++) {
-      const i0 = (tx + pad) * G;
-      const j0 = (ty + pad) * G;
-      if (land.rock(tx, ty)) {
-        for (let b = 0; b < G; b += 2)
-          for (let a = 0; a < G; a += 2) {
-            const p = v(i0 + a, j0 + b);
-            const q = v(i0 + a + 2, j0 + b);
-            const r = v(i0 + a, j0 + b + 2);
-            const s = v(i0 + a + 2, j0 + b + 2);
-            // Alternate the diagonal so faces break up like rock instead of combing one way.
-            if (((a + b) / 2) & 1) index.push(p, r, q, q, r, s);
-            else index.push(p, r, s, p, s, q);
-          }
-        continue;
-      }
-      const c = v(i0 + FINE, j0 + FINE);
-      const side = (fine: boolean, x0: number, y0: number, dx: number, dy: number) => {
-        const step = fine ? 2 : G;
-        for (let k = 0; k < G; k += step) index.push(c, v(x0 + dx * k, y0 + dy * k), v(x0 + dx * (k + step), y0 + dy * (k + step)));
-      };
-      // Anticlockwise seen from above.
-      side(land.rock(tx - 1, ty), i0, j0, 0, 1);
-      side(land.rock(tx, ty + 1), i0, j0 + G, 1, 0);
-      side(land.rock(tx + 1, ty), i0 + G, j0 + G, 0, -1);
-      side(land.rock(tx, ty - 1), i0 + G, j0, -1, 0);
+  const tile = (tx: number, ty: number) => {
+    const i0 = (tx + pad) * G;
+    const j0 = (ty + pad) * G;
+    if (land.rock(tx, ty)) {
+      for (let b = 0; b < G; b += 2)
+        for (let a = 0; a < G; a += 2) {
+          const p = v(i0 + a, j0 + b);
+          const q = v(i0 + a + 2, j0 + b);
+          const r = v(i0 + a, j0 + b + 2);
+          const s = v(i0 + a + 2, j0 + b + 2);
+          // Alternate the diagonal so faces break up like rock instead of combing one way.
+          if (((a + b) / 2) & 1) index.push(p, r, q, q, r, s);
+          else index.push(p, r, s, p, s, q);
+        }
+      return;
     }
-  return { pos: new Float32Array(pos), index: new Uint32Array(index) };
-}
-
-/** Sort a mesh's triangles into squares of `size` tiles, each with a sphere round its corners. */
-export function cells(pos: Float32Array, index: Uint32Array, size: number): Array<{ index: Uint32Array; centre: [number, number, number]; radius: number }> {
-  const lists = new Map<number, number[]>();
-  for (let k = 0; k < index.length; k += 3) {
-    const [a, b, c] = [index[k] * 3, index[k + 1] * 3, index[k + 2] * 3];
-    const cx = Math.floor((pos[a] + pos[b] + pos[c]) / 3 / size) + 64;
-    const cz = Math.floor((pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3 / size) + 64;
-    const key = cz * 1024 + cx;
-    let l = lists.get(key);
-    if (!l) lists.set(key, (l = []));
-    l.push(index[k], index[k + 1], index[k + 2]);
-  }
-  return [...lists.values()].map((l) => {
-    const lo = [Infinity, Infinity, Infinity];
-    const hi = [-Infinity, -Infinity, -Infinity];
-    for (const i of l)
-      for (let d = 0; d < 3; d++) {
-        lo[d] = Math.min(lo[d], pos[i * 3 + d]);
-        hi[d] = Math.max(hi[d], pos[i * 3 + d]);
-      }
-    return {
-      index: Uint32Array.from(l),
-      centre: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2],
-      radius: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2,
+    const c = v(i0 + FINE, j0 + FINE);
+    const side = (fine: boolean, x0: number, y0: number, dx: number, dy: number) => {
+      const step = fine ? 2 : G;
+      for (let k = 0; k < G; k += step) index.push(c, v(x0 + dx * k, y0 + dy * k), v(x0 + dx * (k + step), y0 + dy * (k + step)));
     };
-  });
+    // Anticlockwise seen from above.
+    side(land.rock(tx - 1, ty), i0, j0, 0, 1);
+    side(land.rock(tx, ty + 1), i0, j0 + G, 1, 0);
+    side(land.rock(tx + 1, ty), i0 + G, j0 + G, 0, -1);
+    side(land.rock(tx, ty - 1), i0 + G, j0, -1, 0);
+  };
+  for (let ty = part.y0; ty < part.y1; ty++) for (let tx = part.x0; tx < part.x1; tx++) tile(tx, ty);
+  const inner = index.length;
+  for (let ty = Math.max(all.y0, part.y0 - 1); ty < Math.min(all.y1, part.y1 + 1); ty++)
+    for (let tx = Math.max(all.x0, part.x0 - 1); tx < Math.min(all.x1, part.x1 + 1); tx++) if (ty < part.y0 || ty >= part.y1 || tx < part.x0 || tx >= part.x1) tile(tx, ty);
+  return { pos: new Float32Array(pos), index: new Uint32Array(index), inner };
 }

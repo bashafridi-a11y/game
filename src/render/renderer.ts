@@ -183,9 +183,9 @@ export class Renderer {
       const sx0 = left + g0.offsetX;
       const cx0 = Math.max(0, sx0);
       const cy0 = Math.max(0, top);
-      const cx1 = Math.min(g0.canvas.width, sx0 + bw);
-      const cy1 = Math.min(g0.canvas.height, top + bh);
-      if (cx1 > cx0 && cy1 > cy0) b.drawImage(g0.canvas, cx0, cy0, cx1 - cx0, cy1 - cy0, cx0 - sx0, cy0 - top, cx1 - cx0, cy1 - cy0);
+      const cx1 = Math.min(g0.canvas.width * g0.shrink, sx0 + bw);
+      const cy1 = Math.min(g0.canvas.height * g0.shrink, top + bh);
+      if (cx1 > cx0 && cy1 > cy0) b.drawImage(g0.canvas, cx0 / g0.shrink, cy0 / g0.shrink, (cx1 - cx0) / g0.shrink, (cy1 - cy0) / g0.shrink, cx0 - sx0, cy0 - top, cx1 - cx0, cy1 - cy0);
     }
     drawWaterGlints(b, g0, this.time, left, top, bw, bh);
     for (let y = minY; y <= maxY; y++) {

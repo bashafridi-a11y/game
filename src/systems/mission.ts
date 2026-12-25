@@ -4,7 +4,7 @@ import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { factionOf } from '../entities/factions';
 import { STORY_TILES } from '../entities/maptypes';
 import { KINDS, type EntityKind } from '../entities/types';
-import { nearestFreeTiles } from '../engine/pathfinding';
+import { findPath, nearestFreeTiles } from '../engine/pathfinding';
 import { createGame, removeEntity, revealAll, sayAs, spawn, type EntityId, type GameState, type MissionState, type StoryPlace } from '../engine/state';
 import { maxHpFor, renewTowers } from '../engine/stats';
 import { findSpot } from './ai';
@@ -12,7 +12,7 @@ import { applyCommand } from './commands';
 import { kill } from './combat';
 import { available } from './unlocks';
 import { passableFn } from './movement';
-import { canPlace, longerRoad, nearestResource } from '../engine/world';
+import { canPlace, longerRoad, nearestResource, regionLabels } from '../engine/world';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
 
 /**
@@ -179,19 +179,61 @@ function armsYards(s: GameState, p: number): void {
 const hearth = (s: GameState) => (own(s, P, 'capital').length === 0 ? GOAL.failed : undefined);
 const allDead = (group: string) => (s: GameState, m: MissionState) => (m.groups[group]?.length && aliveIn(s, m.groups[group]).length === 0 ? GOAL.done : undefined);
 
-/** A point part-way from a to b (t 0..1), pushed sideways by `side` tiles. */
-function along(a: { x: number; y: number }, b: { x: number; y: number }, t: number, side = 0): { x: number; y: number } {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  return { x: a.x + dx * t - (dy / len) * side, y: a.y + dy * t + (dx / len) * side };
+type Point = { x: number; y: number };
+
+/** The walk from a to b, tile by tile (a straight line if there is none). Story sites lie along it, however far it winds round hills and lakes. */
+function roadTo(s: GameState, a: Point, b: Point): Point[] {
+  const free = passableFn(s);
+  const w = s.map.width;
+  const labels = regionLabels(s, -1);
+  const [to] = nearestFreeTiles(s.map, b.x, b.y, 1, free);
+  const [from] = to ? nearestFreeTiles(s.map, a.x, a.y, 1, (x, y) => free(x, y) && labels[idx(s.map, x, y)] === labels[idx(s.map, to[0], to[1])]) : [];
+  const path = from ? findPath(s.map, from[0], from[1], { x0: to[0], y0: to[1], x1: to[0] + 1, y1: to[1] + 1, adjacent: false }, free) : [];
+  if (path.length > 1) return path.map((i) => ({ x: (i % w) + 0.5, y: Math.floor(i / w) + 0.5 }));
+  const n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y)));
+  return Array.from({ length: n + 1 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n }));
 }
 
-/** Raise a line of wall square across the road from a to b at t, between two sideways offsets; skips tiles that can't take it. */
-function wallAcross(s: GameState, owner: number, a: { x: number; y: number }, b: { x: number; y: number }, t: number, from: number, to: number): EntityId[] {
+/** A point part-way down a road (t 0..1), pushed sideways by `side` tiles. */
+function along(road: Point[], t: number, side = 0): Point {
+  const last = road.length - 1;
+  const i = Math.max(0, Math.min(last, Math.round(last * t)));
+  // Which way the road runs here, taken over a stretch of it so that one bend does not decide.
+  const a = road[Math.max(0, i - 12)];
+  const b = road[Math.min(last, i + 12)];
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return { x: road[i].x - ((b.y - a.y) / len) * side, y: road[i].y + ((b.x - a.x) / len) * side };
+}
+
+/** The share t of a road, but no further out than on a road of 170 tiles: what the player has to look after stays within reach of home. */
+const closeBy = (road: Point[], t: number) => t * Math.min(1, 170 / road.length);
+
+/** How far out (tiles of road) a column sent against the player is first seen: some two minutes' march. */
+const COLUMN = 190;
+/** Extra ticks such a column marches compared with the smallest map. */
+const columnRoad = (s: GameState) => Math.min(longerRoad(s), 100 * 20);
+
+/** Open ground `far` tiles down the road from `to` toward `from`, or further back if the player's people are about. */
+function muster(s: GameState, from: Point, to: Point, far = COLUMN): Point {
+  const road = roadTo(s, to, from);
+  const mine = own(s, P).map((id) => centre(s, id));
+  for (let i = far; i < road.length; i += 10) if (!mine.some((c) => Math.hypot(c.x - road[i].x, c.y - road[i].y) < 16)) return road[i];
+  return from;
+}
+
+/** Send a new enemy column against a place. It has been marching a while already: on a great map it joins the road part-way. */
+function column(s: GameState, kinds: Array<[EntityKind, number]>, to: Point, far = COLUMN, from: Point = home(s, E)): EntityId[] {
+  const at = muster(s, from, to, far);
+  const ids = squad(s, E, at === from ? at.x - 5 : at.x, at === from ? at.y - 5 : at.y, kinds);
+  attackMove(s, E, ids, to);
+  return ids;
+}
+
+/** Raise a line of wall square across a road at t, between two sideways offsets; skips tiles that can't take it. */
+function wallAcross(s: GameState, owner: number, road: Point[], t: number, from: number, to: number): EntityId[] {
   const ids: EntityId[] = [];
   for (let side = from; side <= to; side++) {
-    const p = along(a, b, t, side);
+    const p = along(road, t, side);
     const x = Math.floor(p.x);
     const y = Math.floor(p.y);
     if (canPlace(s, 'wall', x, y)) ids.push(spawn(s, 'wall', owner, x, y));
@@ -215,7 +257,7 @@ const lockCheck = (i: number, need = 30) => (s: GameState, m: MissionState) => {
 
 /** The Romans finish their next road fort: a tower and its guards, nearer the village each time. */
 function roadFort(s: GameState, m: MissionState): EntityId | null {
-  const steps = [0.72, 0.6, 0.5, 0.4, 0.3];
+  const steps = [0.54, 0.45, 0.37, 0.3, 0.22];
   const i = m.vars.fort;
   if (i >= steps.length) {
     // Out of road: rebuild on the old sites, further from the village.
@@ -223,8 +265,8 @@ function roadFort(s: GameState, m: MissionState): EntityId | null {
     return roadFort(s, m);
   }
   m.vars.fort = i + 1;
-  m.vars.nextFort = s.tick + ([4.5, 3.5, 3, 2.5][level(m)] ?? 3.5) * MIN;
-  const at = along(home(s, P), home(s, E), steps[i], i % 2 ? -3 : 3);
+  m.vars.nextFort = s.tick + ([4.5, 3.5, 3, 2.5][level(m)] ?? 3.5) * MIN + Math.round(longerRoad(s) * 0.4);
+  const at = along(roadTo(s, home(s, P), home(s, E)), steps[i], i % 2 ? -3 : 3);
   const id = place(s, 'tower', E, at.x, at.y, 1, 8);
   if (id === null) return null;
   m.groups.forts.push(id);
@@ -383,9 +425,7 @@ const SCRIPTS: Record<string, Script> = {
         m.vars.raidAt = s.tick + 20 * 25;
       });
       once(s, m, 'raid', m.vars.raidAt !== undefined && s.tick >= m.vars.raidAt, () => {
-        const from = { x: (m.vars.campX + home(s, P).x) / 2 + 6, y: (m.vars.campY + home(s, P).y) / 2 + 6 };
-        m.groups.raiders = squad(s, E, from.x, from.y, [['melee', n(m, 4)], ['ranged', n(m, 1)]]);
-        attackMove(s, E, m.groups.raiders, home(s, P));
+        m.groups.raiders = column(s, [['melee', n(m, 4)], ['ranged', n(m, 1)]], home(s, P), 80, { x: m.vars.campX, y: m.vars.campY });
         line(s, 'raider', 'Warm fire! Full baskets! Thank you for gathering it all for us!');
         line(s, 'ama', 'Everyone to the hearth! Clubs, slings, cooking pots, whatever you have!');
         reveal(m, 'raid');
@@ -442,10 +482,12 @@ const SCRIPTS: Record<string, Script> = {
       const e = home(s, E);
       squad(s, P, h.x + 3, h.y + 3, [['worker', 5]]);
       for (const k of ['barracks', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 9);
-      place(s, 'tower', P, h.x + (e.x - h.x) * 0.25, h.y + (e.y - h.y) * 0.25, 0, 8);
+      const road = roadTo(s, h, e);
+      const watch = along(road, closeBy(road, 0.25));
+      place(s, 'tower', P, watch.x, watch.y, 0, 8);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 4]]);
       for (const k of ['barracks', 'tower', 'tower', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
-      m.vars['timer:hold'] = 11 * MIN + longerRoad(s);
+      m.vars['timer:hold'] = 11 * MIN + columnRoad(s);
       m.vars.nextWave = 2 * MIN;
       m.vars.wave = 0;
     },
@@ -458,15 +500,13 @@ const SCRIPTS: Record<string, Script> = {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'oren', 'Relief column’s coming "soon". Until then, Greyford is us. Get stone on that crossing, lads.'));
       once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'Pick a worker, choose Wall, then click two points to lay a line. A gate lets your own people through.'));
       once(s, m, 'saffira', secs(s) >= 50, () => line(s, 'saffira', 'Little river fort, I have a dozen legions and a very tight schedule. Kindly fall over.'));
-      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:hold'] - 30 * 20 - longerRoad(s)) {
+      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:hold'] - 30 * 20 - columnRoad(s)) {
         const w = ++m.vars.wave;
         m.vars.nextWave = s.tick + 80 * 20;
-        const e = home(s, E);
         const kinds: Array<[EntityKind, number]> = [['melee', n(m, 2 + w)], ['ranged', n(m, 1 + w / 2)]];
         if (w >= 3) kinds.push(['cavalry', n(m, w / 2)]);
         if (w >= 5) kinds.push(['siege', w >= 8 ? 2 : 1]);
-        const ids = squad(s, E, e.x - 5, e.y - 5, kinds);
-        attackMove(s, E, ids, home(s, P));
+        column(s, kinds, home(s, P));
         if (w === 1) line(s, 'scout', 'Dominion banners on the far bank! First wave crossing!');
         if (w === 4) line(s, 'saffira', 'Wave four. I do hope you are enjoying the parade.');
         if (w === 7) line(s, 'saffira', 'Why is that fort still there? Somebody explain the fort to me.');
@@ -493,8 +533,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.admiral = squad(s, P, h.x + 5, h.y + 5, [['hero', 1]]);
       squad(s, P, h.x + 6, h.y + 6, [['cavalry', 5], ['melee', 6], ['ranged', 4]]);
       // The stockade: off to one side of the road between the camps.
-      const sx = (h.x + e.x) / 2 + 10;
-      const sy = (h.y + e.y) / 2 - 8;
+      const { x: sx, y: sy } = along(roadTo(s, h, e), 0.5, -13);
       const at = nearestFreeTiles(s.map, sx, sy, 1, passableFn(s), 16)[0] ?? [Math.floor(sx), Math.floor(sy)];
       m.vars.stockX = at[0] + 0.5;
       m.vars.stockY = at[1] + 0.5;
@@ -578,8 +617,9 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, E, at.x - 2, at.y - 2, [['melee', n(m, 2)], ['ranged', 1]]);
       m.vars.campX = at.x;
       m.vars.campY = at.y;
-      const mid = along(h, at, 0.55, 6);
-      const q = nearestResource(s, ResourceKind.Stone, mid.x, mid.y, 18) ?? [Math.floor(mid.x), Math.floor(mid.y)];
+      const road = roadTo(s, h, at);
+      const mid = along(road, Math.min(0.55, 170 / road.length), 6);
+      const q = nearestResource(s, ResourceKind.Stone, mid.x, mid.y, 50) ?? [Math.floor(mid.x), Math.floor(mid.y)];
       m.vars.qx = q[0] + 0.5;
       m.vars.qy = q[1] + 0.5;
       m.groups.qguards = squad(s, E, m.vars.qx, m.vars.qy, [['melee', n(m, 3)], ['ranged', 1]]);
@@ -602,8 +642,7 @@ const SCRIPTS: Record<string, Script> = {
         m.vars.bandAt = s.tick + 20 * 35;
       });
       once(s, m, 'band', m.vars.bandAt !== undefined && s.tick >= m.vars.bandAt, () => {
-        m.groups.band = squad(s, E, m.vars.campX - 3, m.vars.campY - 3, [['melee', n(m, 4)], ['ranged', n(m, 2)]]);
-        attackMove(s, E, m.groups.band, { x: m.vars.qx, y: m.vars.qy });
+        m.groups.band = column(s, [['melee', n(m, 4)], ['ranged', n(m, 2)]], { x: m.vars.qx, y: m.vars.qy }, 80, { x: m.vars.campX, y: m.vars.campY });
         line(s, 'raider', 'Those are OUR rocks! We found them first! Well, second!');
         reveal(m, 'band');
       });
@@ -632,15 +671,16 @@ const SCRIPTS: Record<string, Script> = {
       housing(s, P);
       place(s, 'dock', P, mc.x - 9, mc.y + 5, 0, 6);
       for (const [dx, dy] of [[6, -3], [6, 1], [1, 6]]) place(s, 'house', P, mc.x + dx, mc.y + dy, 0, 3);
-      const a1 = along(h, mc, 0.5, -4);
-      const a2 = along(h, mc, 0.7, 4);
+      const road = roadTo(s, h, mc);
+      const a1 = along(road, 0.5, -4);
+      const a2 = along(road, 0.7, 4);
       m.vars.a1x = a1.x;
       m.vars.a1y = a1.y;
       m.vars.a2x = a2.x;
       m.vars.a2y = a2.y;
       m.groups.ambush1 = squad(s, E, a1.x, a1.y, [['melee', n(m, 3)], ['ranged', n(m, 1)]]);
       m.groups.ambush2 = squad(s, E, a2.x, a2.y, [['melee', n(m, 3)], ['cavalry', n(m, 1)]]);
-      const c = along(h, mc, 0.5, 28);
+      const c = along(road, 0.5, 45);
       m.vars.cx = c.x;
       m.vars.cy = c.y;
       m.groups.camp = (['barracks', 'house'] as EntityKind[]).map((k) => place(s, k, E, c.x, c.y, 1, 10)).filter((id): id is EntityId => id !== null);
@@ -655,7 +695,7 @@ const SCRIPTS: Record<string, Script> = {
     },
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'bryn', 'Six carts, four hats, one road. How hard can it be? Don’t answer that.'));
-      once(s, m, 'hint', secs(s) >= 15, () => line(s, 'maro', 'The six salt carts stand loaded below the Longhouse. Send the escort ahead, then bring the carts down the road to Saltmouth: the gold mark on your minimap.'));
+      once(s, m, 'hint', secs(s) >= 15, () => line(s, 'maro', 'The six salt carts stand loaded below the Longhouse. Send the escort ahead and the carts close behind it, down the road to Saltmouth: the gold mark on your minimap. It is a long road, so be ready to turn back if riders come for the carts.'));
       const carts = aliveIn(s, m.groups.carts);
       for (const k of ['1', '2']) {
         const x = m.vars[`a${k}x`];
@@ -665,9 +705,8 @@ const SCRIPTS: Record<string, Script> = {
           line(s, 'clanless', k === '1' ? 'Toll road! The toll is everything!' : 'More salt! You lot never learn!');
         });
       }
-      once(s, m, 'raid', s.tick >= 4 * MIN + longerRoad(s) && carts.length > 0, () => {
-        const ids = squad(s, E, m.vars.cx, m.vars.cy, [['melee', n(m, 3)], ['cavalry', n(m, 1)]]);
-        attackMove(s, E, ids, centre(s, carts[0]));
+      once(s, m, 'raid', s.tick >= 4 * MIN + Math.round(longerRoad(s) / 2) && carts.length > 0, () => {
+        column(s, [['melee', n(m, 3)], ['cavalry', n(m, 1)]], centre(s, carts[0]), 80, { x: m.vars.cx, y: m.vars.cy });
         line(s, 'scout', 'Riders from the Clanless camp, coming for the carts!');
       });
       once(s, m, 'camp', isDone(m, 'camp'), () => line(s, 'bryn', 'Their camp is ash. I am counting that as a discount.'));
@@ -687,8 +726,9 @@ const SCRIPTS: Record<string, Script> = {
       for (const k of ['barracks', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 9);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 6], ['ranged', 4], ['cavalry', 3], ['siege', 1]]);
       m.groups.depots = [];
+      const road = roadTo(s, h, e);
       for (const [t, side] of [[0.45, 12], [0.55, -12], [0.85, 0]] as Array<[number, number]>) {
-        const at = along(h, e, t, side);
+        const at = along(road, t, side);
         const id = place(s, 'storehouse', E, at.x, at.y, 0, 10);
         if (id === null) continue;
         m.groups.depots.push(id);
@@ -723,8 +763,9 @@ const SCRIPTS: Record<string, Script> = {
       place(s, 'barracks', P, h.x, h.y, 3, 8);
       squad(s, P, h.x + 5, h.y + 5, [['melee', 4], ['ranged', 4], ['cavalry', 2]]);
       m.groups.farms = [];
+      const road = roadTo(s, h, e);
       for (const [t, side] of [[0.12, 10], [0.12, -10], [0.25, 4], [0.22, -5], [0.3, 12]] as Array<[number, number]>) {
-        const at = along(h, e, t, side);
+        const at = along(road, closeBy(road, t), side);
         const id = place(s, 'house', P, at.x, at.y, 0, 6);
         if (id !== null) m.groups.farms.push(id);
       }
@@ -747,17 +788,12 @@ const SCRIPTS: Record<string, Script> = {
       if (m.fired.warlord === undefined && s.tick >= m.vars.nextWave && farms.length) {
         const w = ++m.vars.wave;
         m.vars.nextWave = s.tick + 100 * 20;
-        const e = home(s, E);
-        const ids = squad(s, E, e.x - 4, e.y - 4, [['melee', n(m, 2 + w)], ['cavalry', n(m, 1 + w / 2)]]);
-        attackMove(s, E, ids, centre(s, farms[w % farms.length]));
+        column(s, [['melee', n(m, 2 + w)], ['cavalry', n(m, 1 + w / 2)]], centre(s, farms[w % farms.length]));
         if (w === 1) line(s, 'scout', 'Riders off the moor! Black banner! They’re going for the farms!');
         if (w === 3) line(s, 'brannagh', 'Your barns are very full, little warden. I am here to help you empty them.');
       }
       once(s, m, 'warlord', m.vars.wave >= 4 || s.tick >= 8 * MIN, () => {
-        const e = home(s, E);
-        const ids = squad(s, E, e.x - 4, e.y - 4, [['hero', 1], ['melee', n(m, 4)], ['cavalry', n(m, 2)]]);
-        m.groups.warlord = ids.slice(0, 1);
-        attackMove(s, E, ids, farms.length ? centre(s, farms[0]) : home(s, P));
+        m.groups.warlord = column(s, [['hero', 1], ['melee', n(m, 4)], ['cavalry', n(m, 2)]], farms.length ? centre(s, farms[0]) : home(s, P)).slice(0, 1);
         line(s, 'brannagh', 'Enough sending boys! I will carry off your harvest MYSELF!');
         line(s, 'rowan', 'There he is. Bring him down and the rest will run.');
         reveal(m, 'warlord');
@@ -781,8 +817,9 @@ const SCRIPTS: Record<string, Script> = {
       for (const k of ['barracks', 'house', 'house', 'storehouse'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 10);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 6], ['ranged', 6], ['cavalry', 3]]);
       m.groups.bastions = [];
+      const road = roadTo(s, h, e);
       for (const [t, side] of [[0.62, 7], [0.62, -7], [0.85, 9], [0.85, -9]] as Array<[number, number]>) {
-        const at = along(h, e, t, side);
+        const at = along(road, t, side);
         const id = place(s, 'tower', E, at.x, at.y, 0, 8);
         if (id !== null) m.groups.bastions.push(id);
       }
@@ -838,9 +875,7 @@ const SCRIPTS: Record<string, Script> = {
       once(s, m, 'odo', secs(s) >= 60, () => line(s, 'odo', 'Neighbour! Our engine runs on coal, our coal runs on hard work, and our hard work runs on you not interfering.'));
       for (const [id, at] of [['raid1', 4], ['raid2', 8]] as Array<[string, number]>)
         once(s, m, id, s.tick >= at * MIN && m.goals.advance === GOAL.open, () => {
-          const e = home(s, E);
-          const ids = squad(s, E, e.x - 4, e.y - 4, [['melee', n(m, 3)], ['cavalry', n(m, 2)]]);
-          attackMove(s, E, ids, home(s, P));
+          column(s, [['melee', n(m, 3)], ['cavalry', n(m, 2)]], home(s, P));
           line(s, 'scout', 'Ironmarch raiders! Coming down the coal road!');
         });
       once(s, m, 'lost', m.goals.first === GOAL.failed, () => line(s, 'odo', 'Ironmarch first! Write it down! Engrave it! On something metal!'));
@@ -860,8 +895,9 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, P, h.x + 3, h.y + 3, [['worker', 7]]);
       for (const k of ['barracks', 'factory', 'house', 'house', 'storehouse'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 11);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 6], ['ranged', 4], ['siege', 2], ['tank', 2]]);
+      const road = roadTo(s, h, e);
       for (const [i, t, side] of [[1, 0.35, 8], [2, 0.5, -8], [3, 0.68, 6]] as Array<[number, number, number]>) {
-        const at = along(h, e, t, side);
+        const at = along(road, t, side);
         const id = place(s, 'tower', E, at.x, at.y, 0, 12);
         const c = id !== null ? centre(s, id) : at;
         m.groups[`lock${i}`] = id !== null ? [id] : [];
@@ -929,14 +965,15 @@ const SCRIPTS: Record<string, Script> = {
       const e = home(s, E);
       squad(s, P, h.x + 3, h.y + 3, [['worker', 8]]);
       for (const k of ['barracks', 'factory', 'airfield', 'house', 'house', 'house', 'storehouse'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 12);
+      const road = roadTo(s, h, e);
       for (const side of [5, -5]) {
-        const at = along(h, e, 0.18, side);
+        const at = along(road, closeBy(road, 0.18), side);
         place(s, 'tower', P, at.x, at.y, 0, 6);
       }
       place(s, 'flak', P, h.x, h.y, 3, 10);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 8], ['ranged', 6], ['tank', 4], ['aircraft', 2], ['fighter', 1]]);
       for (const k of ['barracks', 'factory', 'airfield', 'tower', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
-      m.vars['timer:dawn'] = 12 * MIN + longerRoad(s);
+      m.vars['timer:dawn'] = 12 * MIN + columnRoad(s);
       m.vars.nextWave = 90 * 20;
       m.vars.wave = 0;
     },
@@ -947,15 +984,14 @@ const SCRIPTS: Record<string, Script> = {
     events(s, m) {
       once(s, m, 'intro', secs(s) >= 2, () => line(s, 'corin', 'Help comes at dawn. Until then, Fourways is ours and nobody else’s. Dig in.'));
       once(s, m, 'hint', secs(s) >= 20, () => line(s, 'maro', 'They will come in waves, heavier each time. Keep your workers repairing and your army near the town.'));
-      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:dawn'] - 40 * 20 - longerRoad(s)) {
+      if (s.tick >= m.vars.nextWave && s.tick < m.vars['timer:dawn'] - 40 * 20 - columnRoad(s)) {
         const w = ++m.vars.wave;
         m.vars.nextWave = s.tick + 75 * 20;
-        const e = home(s, E);
         const kinds: Array<[EntityKind, number]> = [['melee', n(m, 3 + w)], ['ranged', n(m, 2 + w / 2)]];
         if (w >= 2) kinds.push(['tank', n(m, w / 2)]);
         if (w >= 4) kinds.push(['aircraft', n(m, w / 3)]);
         if (w >= 6) kinds.push(['bomber', 1]);
-        attackMove(s, E, squad(s, E, e.x - 5, e.y - 5, kinds), home(s, P));
+        column(s, kinds, home(s, P));
         if (w === 1) line(s, 'scout', 'Contact north! First wave of the Push!');
         if (w === 4) line(s, 'odo', 'This is the Great Push, Marshal. Pushing is the whole idea.');
         if (w === 7) line(s, 'odo', 'Why is the town still THERE?');
@@ -992,7 +1028,7 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.silo = silo !== null ? [silo] : [];
       for (const k of ['tower', 'tower', 'tower', 'barracks', 'factory', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 12);
       squad(s, E, e.x - 6, e.y - 6, [['melee', n(m, 6)], ['ranged', n(m, 4)], ['tank', n(m, 3)]]);
-      m.vars['timer:silo'] = ([18, 15, 13, 12][level(m)] ?? 15) * MIN + 3 * longerRoad(s);
+      m.vars['timer:silo'] = ([18, 15, 13, 12][level(m)] ?? 15) * MIN + 2 * longerRoad(s);
     },
     marks: (s, m) => targets(s, m, 'silo', 'Doomsday Silo', m.groups.silo),
     checks: {
@@ -1028,8 +1064,9 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, P, h.x + 6, h.y + 6, [['melee', 4], ['ranged', 3]]);
       m.groups.stations = [];
       m.places = [];
+      const road = roadTo(s, h, e);
       for (const [i, t, side] of [[1, 0.25, 6], [2, 0.48, -6], [3, 0.72, 6], [4, 0.95, 0]] as Array<[number, number, number]>) {
-        const at = along(h, e, t, side);
+        const at = along(road, t, side);
         const id = place(s, 'storehouse', P, at.x, at.y, 1, 10);
         const c = id !== null ? centre(s, id) : at;
         if (id !== null) {
@@ -1042,7 +1079,7 @@ const SCRIPTS: Record<string, Script> = {
       m.vars.stop = 0;
       m.groups.camps = [];
       for (const [i, t, side] of [[1, 0.42, 14], [2, 0.66, -14]] as Array<[number, number, number]>) {
-        const at = along(h, e, t, side);
+        const at = along(road, t, side);
         for (const k of ['barracks', 'tower'] as EntityKind[]) {
           const id = place(s, k, E, at.x, at.y, 1, 10);
           if (id !== null) m.groups.camps.push(id);
@@ -1085,7 +1122,7 @@ const SCRIPTS: Record<string, Script> = {
         // The robbers ride for the courier after the first and third stations.
         if (next === 1 || next === 3) {
           const c = next === 1 ? 1 : 2;
-          attackMove(s, E, squad(s, E, m.vars[`c${c}x`], m.vars[`c${c}y`], [['cavalry', n(m, 1 + c)], ['melee', n(m, 2)]]), centre(s, courier));
+          column(s, [['cavalry', n(m, 1 + c)], ['melee', n(m, 2)]], centre(s, courier), 25, { x: m.vars[`c${c}x`], y: m.vars[`c${c}y`] });
           line(s, 'scout', 'Dominion robbers, riding for the courier!');
         }
       }
@@ -1153,11 +1190,12 @@ const SCRIPTS: Record<string, Script> = {
       for (const k of ['barracks', 'workshop', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 10);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 5], ['unique', 2]]);
       // Three broken stretches of the old wall, each with room for a tower behind it.
+      const road = roadTo(s, h, e);
       for (const [i, side] of [[1, -15], [2, 0], [3, 15]] as Array<[number, number]>) {
-        const at = along(h, e, 0.34, side);
+        const at = along(road, closeBy(road, 0.34), side);
         m.vars[`b${i}x`] = at.x;
         m.vars[`b${i}y`] = at.y;
-        m.groups[`ruin${i}`] = [...wallAcross(s, P, h, e, 0.4, side - 4, side - 2), ...wallAcross(s, P, h, e, 0.4, side + 2, side + 4)];
+        m.groups[`ruin${i}`] = [...wallAcross(s, P, road, closeBy(road, 0.4), side - 4, side - 2), ...wallAcross(s, P, road, closeBy(road, 0.4), side + 2, side + 4)];
       }
       for (const k of ['barracks', 'house', 'house', 'tower'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
       m.vars.nextWave = 2.5 * MIN;
@@ -1178,22 +1216,21 @@ const SCRIPTS: Record<string, Script> = {
           line(s, 'linbao', ['The first beacon is ready. I have dusted it. It was very dusty.', 'Two beacons! I can nearly remember the signals.', 'All three! One fire for riders, two for many riders, three for "come at once".'][[1, 2, 3].filter((k) => beaconAt(s, m, k) !== undefined).length - 1]),
         );
       once(s, m, 'hold', isDone(m, 'beacons') && isDone(m, 'carts'), () => {
-        m.vars['timer:moon'] = s.tick + 7 * MIN + longerRoad(s);
+        m.vars['timer:moon'] = s.tick + 7 * MIN + columnRoad(s);
         m.vars.nextWave = Math.min(m.vars.nextWave, s.tick + 30 * 20);
         line(s, 'linbao', 'Beacons lit! The next tower has answered, and the next. The army of the south will be here by the autumn moon.');
         line(s, 'yulan', 'Then we hold until the autumn moon. Rocket carts behind the wall, lances in the gaps.');
         reveal(m, 'moon');
       });
       const holding = m.goals.moon === GOAL.open;
-      if (s.tick >= m.vars.nextWave && !(holding && timeLeft(s, 'moon')! < 30 * 20 + longerRoad(s))) {
+      if (s.tick >= m.vars.nextWave && !(holding && timeLeft(s, 'moon')! < 30 * 20 + columnRoad(s))) {
         const w = ++m.vars.wave;
         m.vars.nextWave = s.tick + (holding ? 75 : 150) * 20;
-        const e = home(s, E);
         // Scouting raids while the wall is mended, real assaults once the beacons call for help.
         const kinds: Array<[EntityKind, number]> = holding ? [['cavalry', n(m, 2 + w / 2)], ['melee', n(m, 2 + w)], ['ranged', n(m, 2)]] : [['cavalry', n(m, 1 + w / 2)], ['melee', n(m, 1)]];
         if (holding && w >= 6) kinds.push(['siege', 1]);
         const target = beaconAt(s, m, (w % 3) + 1);
-        attackMove(s, E, squad(s, E, e.x - 5, e.y - 5, kinds), target !== undefined ? centre(s, target) : home(s, P));
+        column(s, kinds, target !== undefined ? centre(s, target) : home(s, P));
         if (w === 1) line(s, 'brannagh', 'Two years we rode, to get away from walls! TWO YEARS!');
         if (holding) once(s, m, 'assault', true, () => line(s, 'scout', 'They have seen the beacons! The whole steppe is moving!'));
       }
@@ -1216,8 +1253,9 @@ const SCRIPTS: Record<string, Script> = {
       m.groups.scholars = squad(s, P, h.x - 4, h.y - 4, [['worker', 6]]);
       for (const k of ['barracks', 'stable', 'workshop', 'house', 'house'] as EntityKind[]) place(s, k, P, h.x, h.y, 3, 10);
       squad(s, P, h.x + 6, h.y + 6, [['melee', 5], ['ranged', 3], ['unique', 3], ['signature', 1]]);
+      const road = roadTo(s, h, e);
       for (const [i, t, side] of [[1, 0.45, 9], [2, 0.58, -9], [3, 0.76, 7]] as Array<[number, number, number]>) {
-        const at = along(h, e, t, side);
+        const at = along(road, t, side);
         const id = place(s, 'tower', E, at.x, at.y, 1, 12);
         const c = id !== null ? centre(s, id) : at;
         m.groups[`lock${i}`] = id !== null ? [id] : [];
@@ -1226,7 +1264,10 @@ const SCRIPTS: Record<string, Script> = {
         m.vars[`hold${i}`] = 0;
         squad(s, E, c.x, c.y, [['melee', n(m, 1 + i)], ['ranged', n(m, 2)]]);
       }
-      const camp = along(h, e, 0.6, 18);
+      const camp = along(road, 0.6, 18);
+      const mid = along(road, 0.5);
+      m.vars.midx = mid.x;
+      m.vars.midy = mid.y;
       m.vars.cx = camp.x;
       m.vars.cy = camp.y;
       for (const k of ['barracks', 'house'] as EntityKind[]) place(s, k, E, camp.x, camp.y, 1, 10);
@@ -1249,7 +1290,7 @@ const SCRIPTS: Record<string, Script> = {
       for (const i of [1, 2, 3])
         once(s, m, `open${i}`, isDone(m, `well${i}`), () => {
           line(s, 'scout', 'The well is ours! Filling every skin we have!');
-          attackMove(s, E, squad(s, E, m.vars.cx, m.vars.cy, [['cavalry', n(m, 2)], ['melee', n(m, 2)]]), { x: m.vars[`lock${i}x`], y: m.vars[`lock${i}y`] });
+          column(s, [['cavalry', n(m, 2)], ['melee', n(m, 2)]], { x: m.vars[`lock${i}x`], y: m.vars[`lock${i}y`] }, 45, { x: m.vars.cx, y: m.vars.cy });
         });
       once(s, m, 'books', [1, 2, 3].every((i) => isDone(m, `well${i}`)), () => {
         line(s, 'zahir', 'Water all the way across. Master Idris, wake your scholars. Riders on both sides of them, and nobody walks alone.');
@@ -1258,9 +1299,10 @@ const SCRIPTS: Record<string, Script> = {
         reveal(m, 'books');
       });
       const scholars = aliveIn(s, m.groups.scholars);
-      const mid = along(home(s, P), { x: m.vars.hx, y: m.vars.hy }, 0.5);
+      // (Games saved before roads wound: half-way as the crow flies.)
+      const mid = { x: m.vars.midx ?? (home(s, P).x + m.vars.hx) / 2, y: m.vars.midy ?? (home(s, P).y + m.vars.hy) / 2 };
       once(s, m, 'ambush', m.goals.books === GOAL.open && near(s, scholars, mid.x, mid.y, 12) > 0, () => {
-        attackMove(s, E, squad(s, E, m.vars.cx, m.vars.cy, [['cavalry', n(m, 3)], ['melee', n(m, 3)]]), centre(s, scholars[0]));
+        column(s, [['cavalry', n(m, 3)], ['melee', n(m, 3)]], centre(s, scholars[0]), 30, { x: m.vars.cx, y: m.vars.cy });
         line(s, 'scout', 'Dominion lancers, coming for the scholars!');
       });
       once(s, m, 'won', isDone(m, 'books'), () => line(s, 'idris', 'Every book, and the globe. Nobody sleeps until they are on the shelves in the right order.'));
@@ -1281,13 +1323,14 @@ const SCRIPTS: Record<string, Script> = {
       squad(s, P, h.x + 6, h.y + 6, [['melee', 6], ['ranged', 4], ['cavalry', 3]]);
       // The gate towers, with stretches of wall between them.
       m.groups.towers = [];
+      const road = roadTo(s, h, e);
       for (const side of [-9, 0, 9]) {
-        const at = along(h, e, 0.68, side);
+        const at = along(road, 0.68, side);
         const id = place(s, 'tower', E, at.x, at.y, 1, 8);
         if (id !== null) m.groups.towers.push(id);
       }
-      wallAcross(s, E, h, e, 0.64, -7, -3);
-      wallAcross(s, E, h, e, 0.64, 3, 7);
+      wallAcross(s, E, road, 0.64, -7, -3);
+      wallAcross(s, E, road, 0.64, 3, 7);
       for (const k of ['barracks', 'house', 'house'] as EntityKind[]) place(s, k, E, e.x, e.y, 3, 10);
       squad(s, E, e.x - 5, e.y - 5, [['melee', n(m, 5)], ['ranged', n(m, 4)], ['cavalry', n(m, 2)]]);
       m.groups.citadel = own(s, E, 'capital');

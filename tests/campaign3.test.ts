@@ -137,7 +137,7 @@ describe('story campaign, the nations of the road', () => {
     const s = startMission('eagle', 1);
     const m = s.mission!;
     expect(m.groups.forts.length).toBe(1);
-    run(s, 215);
+    run(s, 400, () => m.groups.forts.length > 1);
     expect(m.groups.forts.length).toBe(2);
     kill(s, m.groups.forts);
     m.vars.nextFort = s.tick;
