@@ -27,6 +27,8 @@ import { Biome } from '../entities/maptypes';
 import type { Land } from './cliffs';
 import { meadow, type Meadow } from './groundFields';
 import { groundY } from './height';
+import { lighter } from './lighten';
+import type { SeenLand } from './seenLand';
 import { FLOWER_KINDS, dryTuft, flowerPatch, reedBed, shootMaterial } from './meadowPlants';
 import type { Tracks } from './tracks';
 import { HEIGHT_PX } from './camera3d';
@@ -45,6 +47,8 @@ interface Part {
   geo: BufferGeometry;
   mat: Material;
   shadow: boolean;
+  /** Its lighter copy, once asked for (see lighten.ts). */
+  light?: { geo: BufferGeometry | null };
 }
 interface Proto {
   parts: Part[];
@@ -64,6 +68,8 @@ const TALLEST = 3.2;
 const KEEP = 1000;
 /** Land out of sight is looked over for changes a part at a time: all of it every this many frames. */
 const ROUNDS = 16;
+/** Zoomed out further than this, plants and rocks are small enough for their lighter copies. */
+const FAR_ZOOM = 1.15;
 
 /** A square of the map with everything planted on it, ready to copy into the instance buffers. */
 interface Chunk {
@@ -79,6 +85,8 @@ interface Chunk {
 /** One model's meshes (a mesh per part) sharing one instance buffer, filled with the chunks in view. */
 interface Batch {
   meshes: InstancedMesh[];
+  /** The lighter copy of each part, where there is one: drawn from afar, and for the shadows. */
+  light: Array<InstancedMesh | null>;
   mats: InstancedBufferAttribute;
   tints: InstancedBufferAttribute;
   cap: number;
@@ -106,6 +114,7 @@ export function inView(v: ViewBox, x0: number, y0: number, size: number, rise: n
   return right + cast * 48 > v.left && left - cast * 48 < v.right && bottom + cast * 24 > v.top && top < v.bottom;
 }
 
+const NOTHING = () => {};
 const UP = new Vector3(0, 1, 0);
 const BERRY_MAT = new MeshStandardMaterial({ color: '#a00716', roughness: 0.45, metalness: 0, emissive: '#200003' });
 
@@ -128,6 +137,7 @@ export class Scatter {
   private batches = new Map<string, Batch>();
   private planted = 0;
   private round = 0;
+  private far = false;
 
   constructor(private m: TileMap, private seed: number, private assets: Assets, private land: Land, private tracks: Tracks) {
     this.meadow = meadow(seed);
@@ -283,14 +293,16 @@ export class Scatter {
     }
   }
 
-  /** Replant what changed (resources, or `blocked` tiles under buildings) and show the chunks in view. */
-  update(blocked: Set<number>, view: ViewBox): void {
+  /** Replant what changed (resources, or `blocked` tiles under buildings) and show the chunks in view that lie on seen land. */
+  update(blocked: Set<number>, view: ViewBox, seen: SeenLand, zoom: number): void {
     const m = this.m;
     this.round = (this.round + 1) % ROUNDS;
-    let changed = false;
+    const far = zoom < FAR_ZOOM;
+    let changed = far !== this.far;
+    this.far = far;
     const shown: Chunk[] = [];
     this.chunks.forEach((c, k) => {
-      const see = inView(view, c.x0, c.y0, CHUNK, c.top + TALLEST);
+      const see = inView(view, c.x0, c.y0, CHUNK, c.top + TALLEST) && seen.near(c.x0, c.y0, CHUNK);
       if (see !== c.shown) changed = true;
       c.shown = see;
       if (see) shown.push(c);
@@ -332,27 +344,32 @@ export class Scatter {
   private fill(shown: Chunk[]): void {
     const need = new Map<string, number>();
     for (const c of shown) for (const [model, p] of c.models) need.set(model, (need.get(model) ?? 0) + p.n);
-    for (const [model, b] of this.batches) if (!need.has(model)) for (const im of b.meshes) im.visible = false;
+    for (const [model, b] of this.batches) if (!need.has(model)) for (const im of [...b.meshes, ...b.light]) if (im) im.visible = false;
     for (const [model, n] of need) {
       let b = this.batches.get(model);
       if (!b || b.cap < n) {
         const pr = this.proto(model);
         if (!pr) continue;
-        if (b) for (const im of b.meshes) this.root.remove(im), im.dispose();
+        if (b) for (const im of [...b.meshes, ...b.light]) if (im) this.root.remove(im), im.dispose();
         const cap = Math.ceil(n * 1.5) + 8;
         const mats = new InstancedBufferAttribute(new Float32Array(cap * 16), 16).setUsage(DynamicDrawUsage);
         const tints = new InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DynamicDrawUsage);
+        const make = (part: Part, geo: BufferGeometry) => {
+          const im = new InstancedMesh(geo, part.mat, 0);
+          im.instanceMatrix = mats;
+          im.instanceColor = tints;
+          im.castShadow = part.shadow;
+          im.receiveShadow = true;
+          im.frustumCulled = false; // culled by chunk
+          this.root.add(im);
+          return im;
+        };
         b = {
           mats, tints, cap,
-          meshes: pr.parts.map((part) => {
-            const im = new InstancedMesh(part.geo, part.mat, 0);
-            im.instanceMatrix = mats;
-            im.instanceColor = tints;
-            im.castShadow = part.shadow;
-            im.receiveShadow = true;
-            im.frustumCulled = false; // culled by chunk
-            this.root.add(im);
-            return im;
+          meshes: pr.parts.map((part) => make(part, part.geo)),
+          light: pr.parts.map((part, i) => {
+            part.light ??= { geo: lighter(model, part.geo, i) };
+            return part.light.geo && make(part, part.light.geo);
           }),
         };
         this.batches.set(model, b);
@@ -370,10 +387,18 @@ export class Scatter {
         attr.addUpdateRange(0, at * size);
         attr.needsUpdate = true;
       }
-      for (const im of b.meshes) {
+      b.meshes.forEach((im, i) => {
+        const light = b!.light[i];
         im.count = at;
-        im.visible = true;
-      }
+        im.visible = !light || !this.far;
+        if (!light) return;
+        im.castShadow = false;
+        light.visible = this.far || light.castShadow;
+        // Close up the light copy is there for the shadow pass alone: the picture draws none of it.
+        light.count = this.far ? at : 0;
+        light.onBeforeShadow = this.far ? NOTHING : () => void (light.count = at);
+        light.onAfterShadow = this.far ? NOTHING : () => void (light.count = 0);
+      });
     }
   }
 
