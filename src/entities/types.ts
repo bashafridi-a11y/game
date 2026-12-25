@@ -7,7 +7,7 @@ import type { ResearchItem } from './upgrades';
  * Unit hit points and damage scale with the owner's era (see statsFor).
  */
 export type EntityKind =
-  | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'repairshop' | 'academy' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'bombard' | 'castle' | 'dock'
+  | 'capital' | 'house' | 'storehouse' | 'lumberyard' | 'quarry' | 'barracks' | 'stable' | 'workshop' | 'repairshop' | 'academy' | 'market' | 'mint' | 'farm' | 'factory' | 'airfield' | 'silo' | 'wall' | 'gate' | 'tower' | 'bombard' | 'castle' | 'dock'
   | 'worker' | 'melee' | 'ranged' | 'cavalry' | 'healer' | 'siege' | 'signature' | 'tank' | 'aircraft' | 'unique' | 'hero'
   | 'fisher' | 'warship' | 'siegeship' | 'transport' | 'submarine' | 'destroyer' | 'carrier' | 'missileship'
   | 'fighter' | 'bomber' | 'flaktrack' | 'flak'
@@ -131,6 +131,8 @@ export interface KindDef {
   deck?: boolean;
   /** Shoots homing missiles that take time to arrive (systems/missiles.ts): tiles per second, `under` for torpedoes. */
   missile?: { speed: number; under?: boolean };
+  /** Buildings: a player may own this many at most, sites included. */
+  limit?: number;
   /** Only a story chapter puts it on the map: never trained, never listed among the unlocks. */
   story?: boolean;
   /** Building that must stand on the shore of open water (docks). */
@@ -165,6 +167,9 @@ export const KINDS: Record<EntityKind, KindDef> = {
   // Puts damaged machines right, a few at a time, for part of their price (systems/mend.ts).
   repairshop: { name: 'Repair Workshop', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150, stone: 50 }, buildTime: 35, trains: [], buildable: true, minEra: 2 },
   academy: { name: 'Academy', size: 3, maxHp: 1100, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 180, stone: 60 }, buildTime: 40, trains: [], buildable: true, minEra: 1 },
+  // Swaps any resource for any other, and strikes coins for as long as it stands (entities/trade.ts).
+  market: { name: 'Market', size: 3, maxHp: 900, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 150 }, buildTime: 30, trains: [], buildable: true, minEra: 1 },
+  mint: { name: 'Mint', size: 3, maxHp: 1200, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 200, stone: 150 }, buildTime: 45, trains: ['fortify'], buildable: true, limit: 3, minEra: 2 },
   factory: { name: 'Factory', size: 3, maxHp: 1600, isBuilding: true, popCap: 0, pop: 0, sight: 5, speed: 0, cost: { wood: 250, stone: 150 }, buildTime: 45, trains: ['tank', 'flaktrack', 'salvotruck', 'missiletruck'], buildable: true, minEra: 5 },
   airfield: { name: 'Airport', size: 5, maxHp: 1800, isBuilding: true, popCap: 0, pop: 0, sight: 6, speed: 0, cost: { wood: 250, gold: 150, stone: 100 }, buildTime: 50, trains: ['fighter', 'bomber', 'aircraft'], buildable: true, minEra: 5 },
   silo: { name: 'Strike Silo', size: 2, maxHp: 2000, isBuilding: true, popCap: 0, pop: 0, sight: 4, speed: 0, cost: { wood: 300, gold: 500, stone: 400 }, buildTime: 60, trains: ['strike'], buildable: true, minEra: 7 },

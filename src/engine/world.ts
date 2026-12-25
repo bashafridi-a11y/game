@@ -49,6 +49,12 @@ export function canPlace(s: GameState, kind: EntityKind, x: number, y: number, s
   return !KINDS[kind].coastal || onCoast(s, x, y, size);
 }
 
+/** Has the player as many buildings of this kind as anyone may own? */
+export function limitReached(s: GameState, player: number, kind: EntityKind): boolean {
+  const { limit } = KINDS[kind];
+  return limit !== undefined && s.entities.filter((id) => s.c.kind[id] === kind && s.c.owner[id] === player).length >= limit;
+}
+
 /** Docks: at least two water tiles of a sailable sea (not a pond) touch the footprint's sides. */
 export function onCoast(s: GameState, x: number, y: number, size: number): boolean {
   const lab = regionLabels(s, SEA);

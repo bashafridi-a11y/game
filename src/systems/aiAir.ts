@@ -48,7 +48,7 @@ function knownFlak(s: GameState, p: number): EntityId[] {
 export function bombTarget(s: GameState, p: number, home: [number, number]): EntityId {
   const guns = knownFlak(s, p);
   // What losing it costs them, in "tiles of detour".
-  const WORTH: Partial<Record<EntityKind, number>> = { silo: 30, airfield: 22, factory: 18, workshop: 14, repairshop: 10, barracks: 12, stable: 12, academy: 10, dock: 8, storehouse: 6, quarry: 6, lumberyard: 6, bombard: 8, capital: 6 };
+  const WORTH: Partial<Record<EntityKind, number>> = { silo: 30, airfield: 22, factory: 18, workshop: 14, repairshop: 10, barracks: 12, stable: 12, academy: 10, mint: 14, market: 6, dock: 8, storehouse: 6, quarry: 6, lumberyard: 6, bombard: 8, capital: 6 };
   let best = 0;
   let bestScore = -Infinity;
   for (const id of s.entities) {

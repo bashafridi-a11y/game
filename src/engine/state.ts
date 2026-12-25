@@ -51,6 +51,8 @@ export interface Player {
   tech: Record<string, number>;
   /** Decrees proclaimed so far, one per era reached (entities/decrees.ts). */
   decrees: string[];
+  /** What each resource fetches at the market, as a share of its usual price (entities/trade.ts). */
+  prices: Resources;
 }
 
 /** A pending or recent superweapon strike. */
@@ -617,8 +619,8 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     rng: createRng(seed),
     map: generateMap(size, size, seed, starts, opts.mapType, opts.homelands),
     players: [
-      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, decrees: [] },
-      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, decrees: [] },
+      { id: 0, name: 'Azure Banner', color: '#2f6fd6', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[0], defeated: false, faction: factions[0], tech: {}, decrees: [], prices: { wood: 1, food: 1, gold: 1, stone: 1 } },
+      { id: 1, name: 'Crimson Banner', color: '#c8312b', resources: { wood: 200, food: 200, gold: 100, stone: 200 }, era: 0, ai: ai[1], defeated: false, faction: factions[1], tech: {}, decrees: [], prices: { wood: 1, food: 1, gold: 1, stone: 1 } },
     ],
     nextId: 1,
     entities: [],

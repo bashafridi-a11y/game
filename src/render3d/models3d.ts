@@ -529,7 +529,7 @@ export interface ModelBuilding {
   smoke?: Vector3[];
 }
 
-export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number, faction = ''): ModelBuilding | null {
+export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number, size: number, team: Team, variant: number, faction = '', level = 1): ModelBuilding | null {
   if (kind === 'farm') {
     // Ploughed at once, then the crop comes up as the work goes on.
     const { bed, shoots } = youngField(size);
@@ -539,7 +539,7 @@ export function makeModelBuilding(assets: Assets, kind: EntityKind, era: number,
   }
   if (isWorks(kind)) {
     // The buildings of the trades and arms, with loaded models (horses, engines) standing in their yards.
-    const works = makeWorks(assets, kind, era, size, team, faction);
+    const works = makeWorks(assets, kind, era, size, team, faction, level);
     for (const p of works.props) if (p.name.startsWith('proc/')) repaint(p, team === 'blue' ? '#3f6fb0' : '#b0402f');
     const root = new Group();
     root.add(works.model, works.scaffold);

@@ -10,7 +10,8 @@ describe('trade and arms buildings', () => {
       for (let era = KINDS[kind].minEra ?? 0; era < 8; era++) {
         const k = new WorksKit(era, 'blue');
         const props: Prop[] = [];
-        expect(WORKS[kind](k, era, props)).toBeGreaterThan(0.5);
+        for (const level of [2, 3]) expect(WORKS[kind](new WorksKit(era, 'blue'), era, [], level)).toBeGreaterThan(0.5);
+        expect(WORKS[kind](k, era, props, 1)).toBeGreaterThan(0.5);
         expect(k.surfaces.length).toBeGreaterThan(4);
         expect(k.surfaces.filter((n) => !isSurface(n)), `${kind} era ${era}`).toEqual([]);
         for (const [name, x, , z] of props) expect(Math.max(Math.abs(x), Math.abs(z)), name).toBeLessThan(half);

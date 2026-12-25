@@ -1,5 +1,5 @@
 import type { EntityKind, ProductionItem } from '../entities/types';
-import type { EntityId } from './state';
+import type { EntityId, ResourceName } from './state';
 
 /**
  * Player intents. The only way input reaches the simulation. Commands are
@@ -44,6 +44,8 @@ export type Command =
   | { type: 'ungarrison'; player: number; ids: EntityId[] }
   /** The player kills their own units (see systems/putDown.ts). */
   | { type: 'putDown'; player: number; ids: EntityId[] }
+  /** Swap `amount` of one resource for another at an own market (see systems/trade.ts). */
+  | { type: 'trade'; player: number; ids: EntityId[]; give: ResourceName; get: ResourceName; amount: number }
   /** Proclaim one of the decrees on offer (see entities/decrees.ts). */
   | { type: 'decree'; player: number; ids: EntityId[]; decree: string }
   /** Town alarm, rung at the capital (`ids`): on sends workers to the nearest shelter, off (all clear) back to work. */

@@ -1,7 +1,7 @@
 import type { CommandQueue } from '../engine/commands';
 import type { EntityId, GameState } from '../engine/state';
 import { levelOf } from '../engine/stats';
-import { canPlace } from '../engine/world';
+import { canPlace, limitReached } from '../engine/world';
 import { KINDS, type EntityKind } from '../entities/types';
 import { lineTiles } from '../systems/commands';
 import { moveBlock, moveSeconds, moveSpotBlock } from '../systems/relocate';
@@ -71,12 +71,17 @@ export class Placement {
       this.note = why ?? `Click to move it here: ready in ${Math.ceil(moveSeconds(this.s, this.moving, x, y))}s`;
       return { kind: this.kind, x, y, valid: !why, player: this.player, level: levelOf(this.s, this.moving) };
     }
-    const valid = canPlace(this.s, this.kind, x, y);
+    const valid = this.fits(x, y);
     if (this.lineStart) {
       const line = lineTiles(this.lineStart[0], this.lineStart[1], x, y).map(([tx, ty]) => [tx, ty, canPlace(this.s, this.kind!, tx, ty)] as [number, number, boolean]);
       return { kind: this.kind, x, y, valid, player: this.player, line };
     }
     return { kind: this.kind, x, y, valid, player: this.player };
+  }
+
+  /** Free ground, and not one more than the player may own. */
+  private fits(x: number, y: number): boolean {
+    return canPlace(this.s, this.kind!, x, y) && !limitReached(this.s, this.player, this.kind!);
   }
 
   private place(wx: number, wy: number, shift: boolean): void {
@@ -100,7 +105,7 @@ export class Placement {
       if (!shift) this.stop();
       return;
     }
-    if (!canPlace(this.s, this.kind, x, y)) return;
+    if (!this.fits(x, y)) return;
     this.cmds.push({ type: 'build', player: this.player, ids: workers, kind: this.kind, x, y });
     if (!shift) this.stop();
   }

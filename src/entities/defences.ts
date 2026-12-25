@@ -1,10 +1,12 @@
 import type { Resources } from '../engine/state';
 import { ERAS } from './eras';
+import { mintRate } from './trade';
 import { KINDS, type EntityKind } from './types';
 
 /**
  * Towers and castles: which kinds shoot from the walls, and the levels each
- * building can be raised to (one by one, at the building itself). Data and
+ * building can be raised to (one by one, at the building itself). The mint is
+ * raised the same way and strikes coins faster instead of shooting. Data and
  * pure lookups only; engine/stats.ts applies the bonuses.
  */
 
@@ -75,6 +77,7 @@ export function levelBonus(level: number): string {
 
 /** What a level adds to one kind of building, for buttons. */
 export function describeLevel(kind: EntityKind, level: number): string {
+  if (kind === 'mint') return `${mintRate(level)} gold a minute, +${Math.round((DEFENCE_LEVELS[level - 1].hp - 1) * 100)}% hit points`;
   const bits = [levelBonus(level)];
   const d = KINDS[kind];
   const shots = d.shots?.[level - 1] ?? 1;

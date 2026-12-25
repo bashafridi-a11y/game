@@ -3,7 +3,7 @@ import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
 import { alarmOn, alarmWorkers, allClear, assignShelter, letOut } from './alarm';
 import { SIM_HZ, defOf, say, spawn, type EntityId, type GameState } from '../engine/state';
-import { canAfford, canPlace, pay, takes } from '../engine/world';
+import { canAfford, canPlace, limitReached, pay, takes } from '../engine/world';
 import { KINDS, SCAN, STRIKE, hasRally } from '../entities/types';
 import { factionOf } from '../entities/factions';
 import { canDigIn, digIn } from './digin';
@@ -20,6 +20,7 @@ import { airportOf, assignBay } from './airport';
 import { canGuard, orderGuard } from './guard';
 import { putDown } from './putDown';
 import { canFell, orderFell } from './fell';
+import { isMarket, trade } from './trade';
 import { bestShop, canMend, isRepairShop, orderMend } from './mend';
 
 /** Push units standing on a new building's footprint out to free tiles. */
@@ -192,7 +193,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
       const def = KINDS[cmd.kind];
       const workers = owned.filter((id) => s.c.kind[id] === 'worker');
       const cost = costOf(cmd.kind, player.faction);
-      if (!def.buildable || !available(s, cmd.player, cmd.kind) || !workers.length || !canPlace(s, cmd.kind, cmd.x, cmd.y) || !canAfford(player.resources, cost)) break;
+      if (!def.buildable || !available(s, cmd.player, cmd.kind) || limitReached(s, cmd.player, cmd.kind) || !workers.length || !canPlace(s, cmd.kind, cmd.x, cmd.y) || !canAfford(player.resources, cost)) break;
       pay(player.resources, cost);
       const site = spawn(s, cmd.kind, cmd.player, cmd.x, cmd.y);
       s.c.construction[site] = 0;
@@ -289,6 +290,11 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'decree':
       proclaim(s, cmd.player, cmd.decree);
       break;
+    case 'trade': {
+      const market = owned.find((id) => isMarket(s, id, cmd.player));
+      if (market !== undefined) trade(s, cmd.player, market, cmd.give, cmd.get, cmd.amount);
+      break;
+    }
     case 'train':
       for (const id of owned) enqueue(s, id, cmd.item);
       break;
