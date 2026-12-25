@@ -1,5 +1,5 @@
 import type { StudyId } from '../entities/studies';
-import { ASH, BRASS, GRAIN, IRON, LEAF, LINEN, STEEL, ball, drawResource, drawTool, glyphCanvas, shape, stroke, type G, type Ramp } from './glyphs';
+import { ASH, BRASS, GRAIN, IRON, LEAF, LINEN, STEEL, ball, drawResource, drawTool, glyphCanvas, shape, stroke, type G, type Ramp, type ResourceGlyph } from './glyphs';
 
 /**
  * Icons for the studies (entities/studies.ts), in the same slim vector style
@@ -168,6 +168,19 @@ const DRAW: Record<StudyId, (g: G) => void> = {
     satellite(g, 12, 9.4, 1.05);
     stroke(g, 'M9.6 14.4C11 15.4 13 15.4 14.4 14.4M8 16.2C10.4 17.8 13.6 17.8 16 16.2', 0.8, 'rgba(120, 210, 230, 0.95)');
   },
+  bargaining: (g) => {
+    // A merchant's scales: a coin in one pan, goods in the other.
+    stroke(g, 'M12 3.4L12 20M7.6 20.8L16.4 20.8', 2.2, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, 'M12 3.4L12 20M7.6 20.8L16.4 20.8', 1.3, '#d0a24a');
+    stroke(g, 'M4.6 7.4L19.4 5', 1.8, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, 'M4.6 7.4L19.4 5', 1, '#fbe6a6');
+    stroke(g, 'M4.6 7.4L2 14M4.6 7.4L7.2 14M19.4 5L16.8 11.6M19.4 5L22 11.6', 0.4, '#e8dcb8');
+    ball(g, 4.6, 12.6, 1.9, ['#fff3b0', '#ffd84a', '#b98a10']);
+    ball(g, 19.4, 10.2, 1.9, LEAF);
+    shape(g, 'M1.4 14L7.8 14C7.2 16.4 2 16.4 1.4 14Z', BRASS, [2, 13], [7, 17], 0.35);
+    shape(g, 'M16.2 11.6L22.6 11.6C22 14 16.8 14 16.2 11.6Z', BRASS, [17, 11], [22, 15], 0.35);
+    ball(g, 12, 3.6, 1.4, BRASS);
+  },
   payload: (g) => {
     // A finned bomb, nose down.
     shape(g, 'M8.4 2.6L15.6 2.6L14.4 7L9.6 7Z', IRON, [8, 3], [16, 7]);
@@ -202,6 +215,19 @@ export function studyIcon(id: StudyId, level: number, size = 60): HTMLCanvasElem
     }, size);
     cache.set(key, c);
   }
+  return c;
+}
+
+/** Market button: a resource with an arrow out of the player's stock, or into it. */
+export function goodsIcon(kind: ResourceGlyph, into: boolean, size = 60): HTMLCanvasElement {
+  const key = `goods|${kind}|${into}|${size}`;
+  const c = cache.get(key) ?? glyphCanvas((g) => {
+    corner(g, () => drawResource(g, kind), into ? 5.4 : 0, 2.4, 0.78);
+    const d = into ? 'M1.6 20.6L8.4 20.6M5.6 17.8L8.6 20.6L5.6 23.2' : 'M15.4 20.6L22.2 20.6M19.4 17.8L22.4 20.6L19.4 23.2';
+    stroke(g, d, 2.6, 'rgba(30, 22, 16, 0.85)');
+    stroke(g, d, 1.5, into ? '#a6dc78' : '#f0d48a');
+  }, size);
+  cache.set(key, c);
   return c;
 }
 

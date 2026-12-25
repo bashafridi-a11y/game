@@ -8,33 +8,34 @@ import { DARK } from './fortKit';
 import { GLOW, TEAM_COLOR, scaffolding } from './town3d';
 import { TownKit, thatchRoof } from './townKit';
 import { nationWorks } from './townNations';
+import { market, mint } from './trade3d';
 import { TOWN_STYLES, type TownStyle } from './townStyle';
 
 /**
  * The buildings of the trades and arms: lumber yard, quarry, stables, siege
- * workshop, repair workshop and academy, one look per era. The camera sees the +X and +Z sides,
+ * workshop, repair workshop and academy, one look per era (market and mint: trade3d.ts). The camera sees the +X and +Z sides,
  * so the open yards, doors and finest work face there. Everything is built
  * round the origin; `half` a side is 1 tile for the yards and 1.5 for the rest.
  */
-export type WorksKind = 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'repairshop' | 'academy';
+export type WorksKind = 'lumberyard' | 'quarry' | 'stable' | 'workshop' | 'repairshop' | 'academy' | 'market' | 'mint';
 export function isWorks(kind: EntityKind): kind is WorksKind {
-  return kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'repairshop' || kind === 'academy';
+  return kind === 'lumberyard' || kind === 'quarry' || kind === 'stable' || kind === 'workshop' || kind === 'repairshop' || kind === 'academy' || kind === 'market' || kind === 'mint';
 }
 
 /** A loaded model set among the procedural parts: name, x, y, z, longest side, yaw. */
 export type Prop = [string, number, number, number, number, number];
 
-const TAU = Math.PI * 2;
+export const TAU = Math.PI * 2;
 // Colour names standing for a different photo material in each era; see `lookOf`.
-const WOOD = 'plank';
-const WOOD_DARK = 'beam';
-const STONE = 'footing';
+export const WOOD = 'plank';
+export const WOOD_DARK = 'beam';
+export const STONE = 'footing';
 const STONE_DARK = 'rubble';
-const PLASTER = 'fair';
-const TRIM = 'slab';
+export const PLASTER = 'fair';
+export const TRIM = 'slab';
 const MUD = 'daub';
-const CONCRETE = 'concrete';
-const WHITE = 'ceramic';
+export const CONCRETE = 'concrete';
+export const WHITE = 'ceramic';
 
 /** The material a name stands for: roofs and stonework change with the era and the side. */
 function lookOf(name: string, era: number, team: Team): string {
@@ -62,7 +63,7 @@ export class WorksKit extends TownKit {
 }
 
 /** A place on the plot with its own heading; parts are laid out relative to it. */
-class Spot {
+export class Spot {
   private q: Quaternion;
   constructor(readonly k: WorksKit, readonly x = 0, readonly z = 0, readonly yaw = 0, readonly y = 0) {
     this.q = new Quaternion().setFromEuler(new Euler(0, yaw, 0));
@@ -95,7 +96,7 @@ class Spot {
 
 // ---------------------------------------------------------------- shared parts
 
-const slab = (pts: Array<[number, number]>, depth: number): BufferGeometry => {
+export const slab = (pts: Array<[number, number]>, depth: number): BufferGeometry => {
   const g = new ExtrudeGeometry(new Shape(pts.map(([x, y]) => new Vector2(x, y))), { depth, bevelEnabled: false });
   g.translate(0, 0, -depth / 2);
   return g;
@@ -110,13 +111,13 @@ function archShape(w: number, h: number): Shape {
   return s;
 }
 /** Round-headed panel facing +Z. */
-function archway(f: Spot, color: string, x: number, y: number, z: number, w: number, h: number, depth: number): void {
+export function archway(f: Spot, color: string, x: number, y: number, z: number, w: number, h: number, depth: number): void {
   const g = new ExtrudeGeometry(archShape(w, h), { depth, bevelEnabled: false, curveSegments: 8 });
   f.put(color, g, x, y, z);
 }
 
 /** Two-slope roof with real thickness; the ridge runs along X. */
-function gableRoof(f: Spot, color: string, y: number, l: number, w: number, h: number, thick = 0.05, over = 0.1): void {
+export function gableRoof(f: Spot, color: string, y: number, l: number, w: number, h: number, thick = 0.05, over = 0.1): void {
   if (color === 'roof' && f.k.era <= 2) return thatchRoof(f.k, f.x, f.y + y, f.z, l, w, h, f.yaw);
   const a = Math.atan2(h, w / 2);
   const len = Math.hypot(w / 2, h) + over;
@@ -127,33 +128,33 @@ function gableRoof(f: Spot, color: string, y: number, l: number, w: number, h: n
   f.box(color, 0, y + h - thick * 0.1, 0, l + over * 2 + 0.02, thick * 1.25, 0.09);
 }
 /** Triangular wall ends under a gable roof. */
-function gableEnds(f: Spot, color: string, y: number, l: number, w: number, h: number): void {
+export function gableEnds(f: Spot, color: string, y: number, l: number, w: number, h: number): void {
   f.put(color, slab([[-w / 2, 0], [w / 2, 0], [0, h]], l), 0, y, 0, 0, Math.PI / 2);
 }
 /** Dark timbers over a plaster wall on the +Z side: posts, rails and braces. */
-function framing(f: Spot, z: number, y: number, l: number, h: number, bays: number): void {
+export function framing(f: Spot, z: number, y: number, l: number, h: number, bays: number): void {
   for (let i = 0; i <= bays; i++) f.box(WOOD_DARK, -l / 2 + (l * i) / bays, y, z, 0.045, h, 0.04);
   for (const v of [0, 0.5, 1]) f.box(WOOD_DARK, 0, y + (h - 0.045) * v, z, l, 0.045, 0.04);
 }
-function window(f: Spot, x: number, y: number, z: number, w: number, h: number, frame = TRIM, glass = 'glass'): void {
+export function window(f: Spot, x: number, y: number, z: number, w: number, h: number, frame = TRIM, glass = 'glass'): void {
   f.box(frame, x, y - 0.02, z, w + 0.05, h + 0.045, 0.03);
   f.box(glass, x, y, z + 0.008, w, h, 0.03);
   f.box(frame, x, y, z + 0.018, 0.012, h, 0.022);
   f.box(frame, x, y - 0.035, z + 0.015, w + 0.08, 0.02, 0.06);
 }
-function plankDoor(f: Spot, x: number, y: number, z: number, w: number, h: number): void {
+export function plankDoor(f: Spot, x: number, y: number, z: number, w: number, h: number): void {
   f.box(WOOD_DARK, x, y, z, w + 0.06, h + 0.04, 0.03);
   f.box(WOOD, x, y, z + 0.012, w, h, 0.03);
   for (const v of [0.2, 0.75]) f.box('iron', x, y + h * v, z + 0.03, w * 0.92, 0.018, 0.008);
 }
 /** Long team pennant hanging from a pole. */
-function pennant(f: Spot, x: number, z: number, h: number, style: number): void {
+export function pennant(f: Spot, x: number, z: number, h: number, style: number): void {
   f.cyl(style === 2 ? 'steel' : WOOD_DARK, x, 0, z, 0.014, 0.02, h, 8);
   f.ball(style === 0 ? WOOD : 'bronze', x, h + 0.02, z, 0.026);
   f.put('cloth', slab([[0, 0], [0.34, 0.02], [0.27, 0.1], [0.35, 0.19], [0, 0.2]], 0.008), x + 0.012, h - 0.23, z, 0, -0.35);
 }
 /** Banner flat against a wall facing +Z. */
-function banner(f: Spot, x: number, y: number, z: number, w: number, h: number): void {
+export function banner(f: Spot, x: number, y: number, z: number, w: number, h: number): void {
   f.put('cloth', slab([[-w / 2, 0], [0, -h * 0.16], [w / 2, 0], [w / 2, h], [-w / 2, h]], 0.01), x, y, z);
   f.bar('bronze', [x - w / 2 - 0.02, y + h, z], [x + w / 2 + 0.02, y + h, z], 0.01);
 }
@@ -171,7 +172,7 @@ function logPile(f: Spot, x: number, z: number, len: number, r: number, base: nu
     }
 }
 /** Sawn boards stacked on battens. */
-function boards(f: Spot, x: number, z: number, l: number, w: number, layers: number): void {
+export function boards(f: Spot, x: number, z: number, l: number, w: number, layers: number): void {
   for (let j = 0; j < layers; j++) {
     const n = Math.max(3, Math.round(w / 0.085));
     for (let i = 0; i < n; i++) f.box('plank', x + (hash2(i, j, 4) - 0.5) * 0.04, 0.03 + j * 0.044, z - w / 2 + ((i + 0.5) * w) / n, l, 0.03, w / n - 0.008);
@@ -184,14 +185,14 @@ function wheel(f: Spot, x: number, y: number, z: number, r: number, ry = 0, rx =
   f.put('iron', new CylinderGeometry(r * 0.17, r * 0.17, r * 0.4, 8).rotateX(Math.PI / 2), x, y, z, rx, ry);
 }
 /** Square stack with a corbelled head; returns nothing, smoke comes from the renderer. */
-function chimney(f: Spot, color: string, x: number, z: number, w: number, h: number, y = 0): void {
+export function chimney(f: Spot, color: string, x: number, z: number, w: number, h: number, y = 0): void {
   f.box(color, x, y, z, w * 1.25, h * 0.14, w * 1.25);
   f.box(color, x, y, z, w, h, w);
   f.box(color, x, y + h, z, w * 1.22, 0.05, w * 1.22);
   f.box(DARK, x, y + h + 0.05, z, w * 0.7, 0.012, w * 0.7);
   f.k.smokeAt(f.x + x, y + h + 0.1, f.z + z);
 }
-function roundStack(f: Spot, color: string, x: number, z: number, r: number, h: number): void {
+export function roundStack(f: Spot, color: string, x: number, z: number, r: number, h: number): void {
   f.cyl(color, x, 0, z, r * 1.35, r * 1.45, 0.16, 16);
   f.cyl(color, x, 0, z, r * 0.78, r * 1.1, h, 16);
   f.cyl(color, x, h - 0.05, z, r * 0.98, r * 0.86, 0.07, 16);
@@ -228,7 +229,7 @@ function goldHeap(f: Spot, x: number, y: number, z: number, r: number): void {
     f.put(i % 3 ? 'gold' : STONE_DARK, new BoxGeometry(s, s * 0.8, s * 0.9), x + Math.cos(a) * d, y + (r - d) * 0.45 + s * 0.3, z + Math.sin(a) * d, a, a * 2, a * 3);
   }
 }
-function cart(f: Spot, x: number, z: number, ry: number, load: 'gold' | 'stone', iron = false): void {
+export function cart(f: Spot, x: number, z: number, ry: number, load: 'gold' | 'stone', iron = false): void {
   const c = new Spot(f.k, x, z, ry);
   const body = iron ? 'iron' : WOOD;
   c.box(body, 0, 0.11, 0, 0.42, 0.025, 0.25);
@@ -252,27 +253,27 @@ function rollerDoor(f: Spot, x: number, z: number, w: number, h: number): void {
   for (let y = 0; y < h - 0.02; y += 0.05) f.box('steel', x, y, z + 0.018, w, 0.036, 0.018);
 }
 /** Glowing strip or ring for the last era. */
-function glowRing(f: Spot, x: number, y: number, z: number, r: number, t = 0.022, rx = Math.PI / 2, ry = 0): void {
+export function glowRing(f: Spot, x: number, y: number, z: number, r: number, t = 0.022, rx = Math.PI / 2, ry = 0): void {
   f.put('glow', new TorusGeometry(r, t, 8, 40), x, y, z, rx, ry);
 }
 /** Doric column on a square foot. */
-function column(f: Spot, color: string, x: number, y: number, z: number, h: number, r: number): void {
+export function column(f: Spot, color: string, x: number, y: number, z: number, h: number, r: number): void {
   f.box(color, x, y, z, r * 2.7, 0.03, r * 2.7);
   f.cyl(color, x, y + 0.03, z, r * 0.84, r, h - 0.08, 14);
   f.cyl(color, x, y + h - 0.055, z, r * 1.25, r * 0.86, 0.025, 14);
   f.box(color, x, y + h - 0.03, z, r * 2.7, 0.03, r * 2.7);
 }
-function dome(f: Spot, color: string, x: number, y: number, z: number, r: number, squash = 1, seg = 28): void {
+export function dome(f: Spot, color: string, x: number, y: number, z: number, r: number, squash = 1, seg = 28): void {
   const pts: Vector2[] = [];
   for (let i = 0; i <= 10; i++) pts.push(new Vector2(Math.max(0.001, Math.cos((i / 10) * (Math.PI / 2)) * r), Math.sin((i / 10) * (Math.PI / 2)) * r * squash));
   f.put(color, new LatheGeometry(pts, seg), x, y, z);
 }
-function steps(f: Spot, color: string, l: number, w: number, n: number, rise: number, run: number): number {
+export function steps(f: Spot, color: string, l: number, w: number, n: number, rise: number, run: number): number {
   for (let i = 0; i < n; i++) f.box(color, 0, i * rise, 0, l - i * run * 2, rise, w - i * run * 2);
   return n * rise;
 }
 /** Flat roof with a raised rim and vents. */
-function flatRoof(f: Spot, y: number, l: number, w: number, rim = CONCRETE): void {
+export function flatRoof(f: Spot, y: number, l: number, w: number, rim = CONCRETE): void {
   f.box('concreteDark', 0, y, 0, l, 0.03, w);
   for (const s of [1, -1]) {
     f.box(rim, 0, y, s * (w / 2 - 0.025), l, 0.085, 0.05);
@@ -1290,7 +1291,10 @@ function academy(k: WorksKit, era: number): number {
 // ----------------------------------------------------------------
 
 /** Draws a building into the kit and lists the models set in its yard; returns its height. */
-export const WORKS: Record<WorksKind, (k: WorksKit, era: number, props: Prop[]) => number> = { lumberyard, quarry, stable, workshop, repairshop, academy };
+export const WORKS: Record<WorksKind, (k: WorksKit, era: number, props: Prop[], level: number) => number> = {
+  lumberyard, quarry, stable, workshop, repairshop, academy, market, mint: (k, era, _props, level) => mint(k, era, level),
+};
+
 interface Design {
   group: Group;
   scaffold: Group;
@@ -1312,13 +1316,13 @@ export interface WorksModel {
 }
 
 /** The finished building; geometry is shared between copies of the same look. */
-export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: number, team: Team, faction = ''): WorksModel {
-  const key = `${kind}|${era}|${team}|${faction}`;
+export function makeWorks(assets: Assets, kind: WorksKind, era: number, size: number, team: Team, faction = '', level = 1): WorksModel {
+  const key = `${kind}|${era}|${team}|${faction}|${level}`;
   let c = cache.get(key);
   if (!c) {
     const k = new WorksKit(era, team, TOWN_STYLES[faction]);
     const props: Prop[] = [];
-    const height = nationWorks(k, kind, era, props) ?? WORKS[kind](k, era, props);
+    const height = nationWorks(k, kind, era, props) ?? WORKS[kind](k, era, props, level);
     const group = k.build(era, team, TEAM_COLOR[team], GLOW[team]);
     cache.set(key, (c = { group, scaffold: scaffolding(size, Math.min(height, size * 0.75), era, team), props, height, smoke: k.smoke }));
   }

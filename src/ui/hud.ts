@@ -2,9 +2,11 @@ import type { CommandQueue } from '../engine/commands';
 import { bayCount } from '../entities/airport';
 import { airportOf, basedAt } from '../systems/airport';
 import { ResourceKind, Terrain, idx, inBounds } from '../engine/map';
-import { SURFACE_SIGHT, garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type Resources } from '../engine/state';
+import { SURFACE_SIGHT, garrisonOf, populationOf, scanRadius, sightOf, type EntityId, type GameState, type ResourceName, type Resources } from '../engine/state';
 import { hiddenFrom, sonarOf } from '../engine/depth';
-import { canAfford } from '../engine/world';
+import { canAfford, limitReached } from '../engine/world';
+import { MARKET, TRADE_GOODS, mintRate } from '../entities/trade';
+import { isMarket, marketFee, mintIncome, tradeYield } from '../systems/trade';
 import { alarmWorkers, calledIn, shelterRoom } from '../systems/alarm';
 import { canShelter } from '../systems/commands';
 import { spreadGarrison } from './garrison';
@@ -19,7 +21,7 @@ import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, study
 import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, type RankDef, STATS, TECH_LEVELS, isResearch, linesAt, parseTech, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
-import { diveIcon, moveIcon, studyIcon } from '../render/studyIcons';
+import { diveIcon, goodsIcon, moveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { itemLock, kindLock, lockText } from '../systems/unlocks';
@@ -59,9 +61,15 @@ const BUILDS: [EntityKind, number, string][] = [
   ['lumberyard', 4, 'drop-off for wood, worth 10% more here; researches axes and timber carts'],
   ['quarry', 5, 'drop-off for stone and gold, worth 10% more here; researches picks, mining and ore carts'],
   ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
-  ['academy', 6, 'researches sciences: masonry, engineering, ballistics, medicine, logistics, scholarship'],
   ['dock', 10, 'on the shore: fishing boats, warships and transports, later submarines, destroyers, aircraft carriers and missile ships; hears submarines nearby; drop-off for food'],
 ];
+/** The Trade page: what turns goods, coins and books into an advantage. */
+const TRADE: [EntityKind, number, string][] = [
+  ['market', 0, 'swaps any resource for any other, at prices that move as you trade; researches bargaining'],
+  ['mint', 1, `strikes gold all by itself, ${mintRate(1)} a minute, ${mintRate(2)} and ${mintRate(3)} once raised to level II and III; at most ${KINDS.mint.limit}`],
+  ['academy', 6, 'researches sciences: masonry, engineering, ballistics, medicine, logistics, scholarship'],
+];
+const TRADE_SLOT = 6;
 /** The Military page: one building for each arm. */
 const MILITARY: [EntityKind, number, string][] = [
   ['barracks', 2, 'trains and upgrades foot and missile soldiers'],
@@ -190,7 +198,10 @@ export class Hud {
   private armoryFor = 0;
   private readonly bells = [bellIcon(false), bellIcon(true)];
   /** Page of the worker's build menu. */
-  private page: 'main' | 'military' | 'defences' = 'main';
+  private page: 'main' | 'trade' | 'military' | 'defences' = 'main';
+  /** Market: what the player is selling, and how much at a time. */
+  private give: ResourceName = 'wood';
+  private amount = MARKET.lot;
   /** Starts attack-move targeting (wired by main). */
   onAttackMove: (() => void) | null = null;
   /** Starts guard targeting (wired by main). */
@@ -286,6 +297,8 @@ export class Hud {
     const p = s.players[this.player];
     for (const k of ['wood', 'food', 'gold', 'stone'] as const) this.res[k].textContent = String(Math.floor(p.resources[k]));
     const pop = populationOf(s, this.player);
+    const coins = mintIncome(s, this.player);
+    this.res.gold.parentElement!.title = coins ? `Gold (+${coins} a minute from your mints)` : 'Gold';
     this.res.pop.textContent = `${pop.current} / ${pop.max}`;
     this.res.pop.parentElement!.classList.toggle('capped', pop.current >= pop.max);
     const idle = idleWorkers(s, this.player).length;
@@ -443,6 +456,7 @@ export class Hud {
       });
       return out;
     }
+    if (kind === 'market' && own.every((id) => isMarket(s, id, this.player))) out.push(...this.tradeActions(s, first));
     if (def.trains) {
       def.trains
         .filter((item) => !isUnitItem(item) || unlocked(item, pl.era + 1))
@@ -490,13 +504,14 @@ export class Hud {
         const name = displayName(k, pl.era, pl.faction);
         const cost = costOf(k, pl.faction);
         const lock = kindLock(s, k);
+        const full = limitReached(s, this.player, k);
         out.push({
           key: slotKey(slot),
           tag: k,
           label: name,
           cost,
-          hint: `Build ${name}: ${costText(cost)} · ${what}${lock ? ` (${lockText(lock)})` : ''}`,
-          enabled: !lock && canAfford(pl.resources, cost),
+          hint: `Build ${name}: ${costText(cost)} · ${what}${lock ? ` (${lockText(lock)})` : full ? ` (you have ${KINDS[k].limit}, the most allowed)` : ''}`,
+          enabled: !lock && !full && canAfford(pl.resources, cost),
           lock,
           icon: portrait(k, pl.era, pl.faction, pl.color, 30),
           run: () => this.placement.start(k),
@@ -504,12 +519,22 @@ export class Hud {
         });
       };
       if (this.page !== 'main') {
-        this.actionsTitle.textContent = this.page === 'defences' ? 'Defences' : 'Military';
-        for (const d of this.page === 'defences' ? DEFENCES : MILITARY) add(d);
+        this.actionsTitle.textContent = { trade: 'Trade and learning', military: 'Military', defences: 'Defences' }[this.page];
+        for (const d of { trade: TRADE, military: MILITARY, defences: DEFENCES }[this.page]) add(d);
         out.push({ key: keyOf('upgrades'), tag: 'back', label: '◂ Back', hint: 'Back to the other buildings', enabled: true, run: () => this.openPage('main') });
         return out;
       }
       for (const d of BUILDS) add(d);
+      if (unlocked('market', pl.era))
+        out.push({
+          key: slotKey(TRADE_SLOT),
+          tag: 'trade',
+          label: 'Trade ▸',
+          hint: `Trade and learning: ${TRADE.filter(([k]) => unlocked(k, pl.era)).map(([k]) => displayName(k, pl.era, pl.faction)).join(', ')}`,
+          enabled: true,
+          icon: portrait('market', pl.era, pl.faction, pl.color, 30),
+          run: () => this.openPage('trade'),
+        });
       if (unlocked('stable', pl.era))
         out.push({
           key: slotKey(MILITARY_SLOT),
@@ -632,6 +657,34 @@ export class Hud {
     this.lastActionKey = '';
   }
 
+  /** The market's counter: a row of goods to give, a row of what they bring, and how much changes hands. */
+  private tradeActions(s: GameState, market: EntityId): Action[] {
+    const res = s.players[this.player].resources;
+    const { give, amount } = this;
+    const again = (fn: () => void) => () => {
+      fn();
+      this.lastActionKey = '';
+    };
+    const out: Action[] = TRADE_GOODS.map((k, i) => ({
+      key: slotKey(i), tag: `give-${k}`, label: `Give ${k}`, enabled: true, lit: k === give, icon: goodsIcon(k, false),
+      hint: `Pay with ${k}. Then pick below what you want for it`,
+      run: again(() => (this.give = k)),
+    }));
+    TRADE_GOODS.forEach((k, i) => {
+      const n = tradeYield(s, this.player, give, k, amount);
+      const short = res[give] < amount;
+      out.push({
+        key: slotKey(4 + i), tag: `get-${k}`, label: k === give ? '–' : `${n} ${k}`, enabled: k !== give && !short, icon: goodsIcon(k, true),
+        cost: k === give ? undefined : { [give]: amount },
+        hint: k === give ? `You are paying with ${k}` : `Swap ${amount} ${give} for ${n} ${k}${short ? ` (not enough ${give})` : ''}. Every swap makes ${give} cheaper and ${k} dearer for a while`,
+        run: () => this.cmds.push({ type: 'trade', player: this.player, ids: [market], give, get: k, amount }),
+      });
+    });
+    const other = MARKET.amounts[(MARKET.amounts.indexOf(amount) + 1) % MARKET.amounts.length];
+    out.push({ key: slotKey(8), tag: 'amount', label: `By ${amount}`, enabled: true, hint: `Each swap gives away ${amount}. Click for ${other} at a time`, run: again(() => (this.amount = other)) });
+    return out;
+  }
+
   /** Raise the selected towers and castles a level (each pays its own way). */
   private fortify(s: GameState, ids: EntityId[]): Action {
     const pl = s.players[this.player];
@@ -650,7 +703,7 @@ export class Hud {
       tag: 'fortify',
       label: ids.length > 1 ? `Upgrade all (${ready.length})` : `Upgrade to ${name}`,
       cost,
-      hint: `Raise ${displayName(kind, pl.era, pl.faction)} to level ${name}: ${describeLevel(kind, next)} · ${costText(cost)}${ids.length > 1 ? ' for this one' : ''} · ${Math.round(itemTime('fortify', pl.faction, next, kind))}s. It keeps shooting meanwhile.${reason ? ` (${reason})` : ''}`,
+      hint: `Raise ${displayName(kind, pl.era, pl.faction)} to level ${name}: ${describeLevel(kind, next)} · ${costText(cost)}${ids.length > 1 ? ' for this one' : ''} · ${Math.round(itemTime('fortify', pl.faction, next, kind))}s. It keeps ${kind === 'mint' ? 'working' : 'shooting'} meanwhile.${reason ? ` (${reason})` : ''}`,
       enabled: !reason,
       lock: itemLock(s, id, 'fortify'),
       icon,
@@ -759,7 +812,7 @@ export class Hud {
       frame.append(img);
       this.status.append(frame);
       const vet = s.c.vet[id];
-      const head = el('div', 'status-name', vet?.rank ? `${name} · ${RANKS[vet.rank].name}` : isStronghold(kind) ? `${name} · Level ${DEFENCE_LEVELS[levelOf(s, id) - 1].name}` : name);
+      const head = el('div', 'status-name', vet?.rank ? `${name} · ${RANKS[vet.rank].name}` : isStronghold(kind) || kind === 'mint' ? `${name} · Level ${DEFENCE_LEVELS[levelOf(s, id) - 1].name}` : name);
       const sub = el('div', 'status-sub', `${owner.name} · ${factionOf(owner.faction).name}`);
       sub.style.color = owner.color;
       const bar = el('div', 'hp-bar');
@@ -817,6 +870,8 @@ export class Hud {
       if (job) this.status.append(el('div', 'status-stats', job));
       const mend = mendState(s, id);
       if (mend) this.status.append(el('div', 'status-stats', { coming: 'On the way to be repaired', waiting: 'Waiting for a free place at the workshop', broke: 'Repairs stopped: not enough resources', mending: 'Being repaired' }[mend]));
+      if (kind === 'mint') this.status.append(el('div', 'status-stats', cons === undefined ? `Strikes ${mintRate(lvl)} gold a minute` : `Will strike ${mintRate(lvl)} gold a minute`));
+      if (isMarket(s, id, this.player)) this.status.append(el('div', 'status-stats', `Traders keep ${Math.round(marketFee(s, this.player) * 100)}% of every swap`), el('div', 'status-coords', 'Prices move against you as you trade and settle again within a few minutes'));
       if (kind === 'repairshop' && cons === undefined) this.status.append(el('div', 'status-stats', this.mendLine(s, id)));
       const watch = guardLine(s, id);
       if (watch) this.status.append(el('div', 'status-stats', watch));

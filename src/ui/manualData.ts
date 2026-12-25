@@ -1,3 +1,4 @@
+import { MARKET, mintRate } from '../entities/trade';
 import { LEAD } from '../entities/ballistics';
 import { STUDIES, STUDY_LEVELS, studiesAt, studyCost } from '../entities/studies';
 import { CARRY_CAP, YARD_BONUS, GATHER_RATE } from '../engine/resources';
@@ -42,7 +43,7 @@ export interface Page {
 }
 
 const UNITS: EntityKind[] = ['worker', 'melee', 'ranged', 'cavalry', 'healer', 'siege', 'signature', 'tank', 'flaktrack', 'salvotruck', 'missiletruck', 'aircraft', 'fighter', 'bomber', 'drone', 'fisher', 'warship', 'siegeship', 'transport', 'submarine', 'destroyer', 'carrier', 'missileship'];
-const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'repairshop', 'academy', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
+const BUILDINGS: EntityKind[] = ['capital', 'house', 'storehouse', 'lumberyard', 'quarry', 'farm', 'barracks', 'stable', 'workshop', 'repairshop', 'academy', 'market', 'mint', 'dock', 'factory', 'airfield', 'satstation', 'silo', 'wall', 'gate', ...TOWER_KINDS, 'castle'];
 const ROLE_NAME: Record<UnitRole, string> = {
   infantry: 'Infantry', archer: 'Missile', cavalry: 'Mounted', siege: 'Siege', vehicle: 'Vehicle', air: 'Air', support: 'Support', civilian: 'Civilian', naval: 'Naval',
 };
@@ -399,8 +400,11 @@ export function manualPages(): Page[] {
       title: 'Buildings',
       blocks: [
         { p: 'Select workers and pick a building from the command panel, then left-click to place it (right-click or Esc cancels). Several workers build faster. Names change as your eras advance.' },
-        { p: 'Each trade and each arm has its own building, and that building researches better ways to do its job. Military buildings are on the Military page of the worker\'s menu, towers and walls on the Defences page.' },
+        { p: 'Each trade and each arm has its own building, and that building researches better ways to do its job. The market, the mint and the academy are on the Trade page of the worker\'s menu, military buildings on the Military page, towers and walls on the Defences page.' },
         buildingsTable(),
+        { h: 'Market and mint' },
+        { p: `The market (from the ${ERAS[KINDS.market.minEra!].name}) swaps any resource for any other. Select it, pick what you give in the top row and click what you want in the second: the button shows how much you get. The traders keep ${pct(MARKET.fee)}, less with each level of Bargaining researched there. Every swap makes what you sell cheaper and what you buy dearer; prices settle again within a few minutes. One market is enough.` },
+        { p: `The mint (from the ${ERAS[KINDS.mint.minEra!].name}) strikes gold at an even pace without any workers: ${mintRate(1)} a minute at level I, ${mintRate(2)} at level II and ${mintRate(3)} at level III. Select it and press ${k('upgrades')} to raise it. You may own ${KINDS.mint.limit} at a time, so guard them: a lost mint pays nothing.` },
         { h: 'Towers and castles' },
         { p: 'With workers selected, open Defences. Guard towers come in two types: one shoots arrows and later bullets, the other throws stones, later shells, and turns into a rocket tower in the Modern Era by itself. Flak batteries are for aircraft only. Stats grow with your era. To garrison one, or your capital, select soldiers on foot and right-click it. Every two soldiers inside add a shot, and each raises its firepower: 40% in a tower or the capital, 15% in a castle. A flag with crossed swords flies over any building that holds soldiers, yours or the enemy\'s, and a badge at the foot of your own counts them.' },
         defencesTable(),

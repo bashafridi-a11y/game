@@ -22,6 +22,8 @@ import { navyThink } from './aiNavy';
 import { airThink } from './aiAir';
 import { decreeOffer } from './decrees';
 import { canClaim } from './frontier';
+import { MARKET, TRADE_GOODS } from '../entities/trade';
+import { isMarket, tradeYield } from './trade';
 
 /**
  * Computer opponent. Runs inside the deterministic simulation and acts only
@@ -293,6 +295,25 @@ export function aiSystem(s: GameState): void {
   }
 }
 
+/** What the AI likes to have of everything, what it keeps when selling, and the least it takes for a lot. */
+const SHORT = 150;
+const HEAP = 400;
+const FAIR = 45;
+
+/** Sell a lot of whatever lies about in heaps for what is shortest, counting what the next era needs. */
+function marketThink(s: GameState, p: number, need: Partial<Resources>): void {
+  const market = mine(s, p, 'market').find((id) => isMarket(s, id, p));
+  if (market === undefined) return;
+  const res = s.players[p].resources;
+  const want = (k: ResourceName) => Math.max(SHORT, need[k] ?? 0);
+  const by = (score: (k: ResourceName) => number) => TRADE_GOODS.reduce((a, b) => (score(b) > score(a) ? b : a));
+  const give = by((k) => res[k] - want(k));
+  const get = by((k) => want(k) - res[k]);
+  if (give === get || res[give] - want(give) < HEAP || res[get] >= want(get)) return;
+  if (tradeYield(s, p, give, get, MARKET.lot) < FAIR) return;
+  issue(s, { type: 'trade', player: p, ids: [market], give, get, amount: MARKET.lot });
+}
+
 function think(s: GameState, p: number): void {
   const ai = s.ai[p];
   const lv = difficulty(ai.level);
@@ -556,6 +577,18 @@ function think(s: GameState, p: number): void {
         if (pick !== undefined) issue(s, { type: 'train', player: p, ids: [pick], item: 'fortify' });
       }
     }
+  }
+  // --- The mint: raised a level at a time from spare stock, and the market: what lies about in heaps buys what is short.
+  if (lv.research !== 'none') {
+    // While an era is being saved up for, its price stays out of reach, whatever else is in the store.
+    const put: Partial<Resources> = saving ? (ahead?.advanceCost ?? {}) : {};
+    const spare = (c: Partial<Resources>, keep: number) =>
+      (['wood', 'food', 'gold', 'stone'] as const).every((r) => !c[r] || res[r] - c[r]! - (put[r] ?? 0) >= (r === 'wood' ? keep : keep / 2));
+    const add = ([['market', 1], ['mint', pl.era >= 4 ? 2 : 1]] as const).find(([k, n]) => available(s, p, k) && mine(s, p, k).length < n);
+    if (add && pl.era >= 2 && workers.length >= 14 && army.length >= 6 && sites.length < 2 && spare(costOf(add[0], pl.faction), 200)) build(add[0], home, 5, 16);
+    const rise = mine(s, p, 'mint').find((id) => !blockReason(s, id, 'fortify') && spare(itemCost(s, id, 'fortify')!, 150));
+    if (rise !== undefined) issue(s, { type: 'train', player: p, ids: [rise], item: 'fortify' });
+    marketThink(s, p, ahead?.advanceCost ?? {}); // the next era's price is not for sale
   }
   // --- The air: flak, fighters over home, bombing raids. Before the other arms, which would spend the gold first.
   // With a fair army on its feet, what the next aircraft (or the airfield) costs is kept back from the cheap troops.

@@ -10,6 +10,7 @@ import type { EntityKind } from './types';
 export type StudyId =
   | 'forestry' | 'timbercarts' | 'stonework' | 'goldwork' | 'orecarts' | 'farming' | 'foodcarts' | 'homes' | 'hardiness' | 'pace' | 'nets'
   | 'masonry' | 'construction' | 'ballistics' | 'medicine' | 'drill' | 'scholarship' | 'charging'
+  | 'bargaining'
   | 'payload' | 'radar' | 'overhaul'
   | 'optics' | 'widebeam' | 'constellation';
 export type StudyItem = `study.${StudyId}`;
@@ -57,6 +58,8 @@ export const STUDIES: StudyDef[] = [
   { id: 'radar', building: 'flak', label: 'Early warning', names: ['Sound Locators', 'Radar Sets', 'Tracking Arrays'], eras: [5, 6, 7], perLevel: 0.75, cost: { wood: 120, gold: 100 }, describe: (t) => `flak guns and flak vehicles reach ${t} tiles further` },
   // Repair workshop.
   { id: 'overhaul', building: 'repairshop', label: 'Faster repairs', names: ['Spare Wheels', 'Steam Hoists', 'Repair Robots'], eras: [2, 5, 7], perLevel: 0.25, cost: { wood: 120, gold: 60 }, describe: (t) => `damaged machines are repaired ${pct(t)} faster` },
+  // Market.
+  { id: 'bargaining', building: 'market', label: 'Bargaining', names: ['Honest Scales', 'Letters of Credit', 'Telegraph Prices'], eras: [1, 3, 5], perLevel: 0.06, cost: { food: 80, wood: 100 }, describe: (t) => `traders keep ${pct(t)} less of every swap` },
   // Academy: sciences that help everyone.
   { id: 'masonry', building: 'academy', label: 'Masonry', names: ['Dressed Stone', 'Buttresses', 'Steel Frames'], eras: [1, 3, 5], perLevel: 0.1, cost: { food: 120, stone: 80 }, describe: (t) => `buildings and walls have ${pct(t)} more health` },
   { id: 'construction', building: 'academy', label: 'Engineering', names: ['Plumb Lines', 'Treadwheel Cranes', 'Power Tools'], eras: [1, 3, 5], perLevel: 0.15, cost: { food: 120, wood: 80 }, describe: (t) => `workers build ${pct(t)} faster` },

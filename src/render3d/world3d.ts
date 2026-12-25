@@ -63,6 +63,7 @@ import { drawRankBadge, drawRoutFlag } from '../render/rank';
 import { drawFrontier } from '../render/frontier';
 import { Frontier3D } from './frontier3d';
 import { storyPlaces } from '../systems/mission';
+import { drawCoins } from '../render/coins';
 import { drawPlaces, drawStoryUnits } from '../render/places';
 import { Places3D, registerCarts } from './places3d';
 import { drawAttackLines, type AttackLines } from '../render/attackLines';
@@ -731,12 +732,12 @@ export class Renderer3D {
         const fort = isFort(kind);
         const level = levelOf(s, id);
         const mask = kind === 'wall' || kind === 'gate' ? wallMask(s.map, pos.x, pos.y, (o) => s.c.owner[o] === s.c.owner[id] && isFort(s.c.kind[o])) : 0;
-        const key = fort ? `f|${kind}|${era}|${team}|${mask}|${level}` : models ? `m|${kind}|${era}|${team}|${variant}|${owner.faction}|${pos.x},${pos.y}` : `b|${kind}|${style}|${owner.color}`;
+        const key = fort ? `f|${kind}|${era}|${team}|${mask}|${level}` : models ? `m|${kind}|${era}|${team}|${variant}|${owner.faction}|${level}|${pos.x},${pos.y}` : `b|${kind}|${style}|${owner.color}`;
         let e = this.ents.get(id);
         const was = e && { x: e.x, z: e.z };
         if (!e || e.key !== key) {
           if (e) this.scene.remove(e.obj);
-          const mb = fort ? makeFort(kind, era, team, mask, id, level) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant, owner.faction) : null;
+          const mb = fort ? makeFort(kind, era, team, mask, id, level) : models ? makeModelBuilding(this.assets, kind, era, def.size, team, variant, owner.faction, level) : null;
           if (mb) {
             e = this.makeEnt(key, true, mb.root, def.size * 0.72, null);
             if (def.size > 4) e.ring.geometry = WIDE_RING_GEO;
@@ -1681,6 +1682,7 @@ export class Renderer3D {
       }
     }
 
+    drawCoins(b, s, (id) => vis.canSee(id), left, top, cam.zoom, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     drawCrewBadges(b, crews, left, top, cam.zoom);
     drawFrontier(b, s, vis.fog, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
     drawPlaces(b, s, left, top, cam.zoom, this.time, (x, y) => groundY(m, x, y) * HEIGHT_PX);
