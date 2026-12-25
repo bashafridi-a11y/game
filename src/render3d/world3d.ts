@@ -104,6 +104,7 @@ import { Nature } from './nature';
 import { PictureBooth } from './pictures';
 import { STEPS, makeQuality, pace } from './quality';
 import { Scatter, inView, type ViewBox } from './scatter';
+import { SeenLand } from './seenLand';
 import { Wildlife } from './wildlife';
 import { makeLand } from './cliffs';
 import { makeTerrain, skyEnvironment, type TerrainMeshes } from './terrain3d';
@@ -372,6 +373,7 @@ export class Renderer3D {
   private mode: 'none' | 'basic' | 'model' = 'none';
   private groundMesh: Mesh | null = null;
   private terrain: TerrainMeshes | null = null;
+  private seenLand = new SeenLand(0, 0);
   private nature: Nature | null = null;
   private scatter: Scatter | null = null;
   private bridges: Group | null = null;
@@ -596,7 +598,8 @@ export class Renderer3D {
       for (const p of storyPlaces(s)) if (p.pen || s.mission!.places?.includes(p)) seats.push({ x: p.x, y: p.y });
       const land = makeLand(m, s.seed);
       const tracks = makeTracks(m, s.seed, seats);
-      this.terrain = makeTerrain(m, s.seed, tracks, land);
+      this.terrain = makeTerrain(m, s.seed, tracks, land, this.gl);
+      this.seenLand = new SeenLand(m.width, m.height);
       this.scene.add(this.terrain.ground, this.terrain.water);
       this.scatter = new Scatter(m, s.seed, this.assets, land, tracks);
       this.scene.add(this.scatter.root);
@@ -674,9 +677,10 @@ export class Renderer3D {
       left: cam.x - cam.viewW / 2 / cam.zoom, right: cam.x + cam.viewW / 2 / cam.zoom,
       top: cam.y - cam.viewH / 2 / cam.zoom, bottom: cam.y + cam.viewH / 2 / cam.zoom,
     };
-    if (this.scatter) this.scatter.update(this.blocked, view);
+    this.seenLand.update(vis.fog);
+    this.scatter?.update(this.blocked, view, this.seenLand, cam.zoom);
     this.terrain?.tick(t);
-    this.terrain?.stream(view);
+    this.terrain?.stream(view, this.seenLand);
     this.frontier?.update(s, t);
     this.places?.update(s);
     if (this.wildlife) {
