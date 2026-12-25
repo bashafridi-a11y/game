@@ -60,3 +60,15 @@ export const FAR_CACHES: Array<[CacheKind, number, number]> = [
   ['wood', 0.2, 0.74],
   ['wanderers', 0.36, 0.62],
 ];
+
+/** And on the largest, a ring of finds within a scout's reach of each home, or there would be none for the first minutes. */
+export const NEAR_CACHES: Array<[CacheKind, number, number]> = [
+  ['food', 0.19, 0.13],
+  ['wood', 0.11, 0.22],
+  ['gold', 0.24, 0.24],
+  ['wanderers', 0.3, 0.12],
+  ['gold', 0.1, 0.36],
+  ['food', 0.32, 0.44],
+  ['wood', 0.58, 0.1],
+  ['wanderers', 0.5, 0.32],
+];

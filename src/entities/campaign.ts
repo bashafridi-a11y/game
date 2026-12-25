@@ -250,7 +250,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'greenvale',
     lands: [],
     landNote: 'Open green country all the way to the sea market at Saltmouth.',
-    seed: 5309,
+    seed: 96,
     enemy: 'ashen',
     hero: 'bryn',
     briefing: [
@@ -478,7 +478,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'greenvale',
     lands: [{ side: 'enemy', biome: Biome.Snow, reach: 1.1 }],
     landNote: 'Green terraces behind the old wall; beyond it, the frozen steppe and the Ashen riders.',
-    seed: 7591,
+    seed: 7592,
     people: 'china',
     enemy: 'ashen',
     hero: 'yulan',

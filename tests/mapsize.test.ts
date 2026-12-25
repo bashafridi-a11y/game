@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { startMission } from '../src/systems/mission';
+import { armyOf, startMission } from '../src/systems/mission';
 import { step } from '../src/systems';
 import { createGame, deserialize, serialize, spawn } from '../src/engine/state';
-import { canReach, longerRoad } from '../src/engine/world';
-import { startSpots } from '../src/engine/map';
+import { canReach, longerRoad, regionLabels } from '../src/engine/world';
+import { ResourceKind, Terrain, startSpots } from '../src/engine/map';
 import { BASE_TILES, DEFAULT_MAP_SIZE, MAP_SIZES, MAP_TYPES, STORY_TILES, mapSizeOf } from '../src/entities/maptypes';
 import { Camera } from '../src/render/camera';
-import { cells } from '../src/render3d/cliffs';
+import { landMesh, makeLand } from '../src/render3d/cliffs';
 
 const TYPES = Object.values(MAP_TYPES).map((t) => t.id);
 
@@ -37,7 +37,7 @@ describe('map sizes', () => {
       expect(canReach(s, 0, a.x + 4, a.y + 4, b.x - 5, b.y - 5, b.x + 5, b.y + 5), `${mapType} ${seed}`).toBe(true);
       expect(s.frontier!.stones.length).toBeGreaterThanOrEqual(2);
     }
-  }, 30_000);
+  });
 
   it('a large army given one far order arrives together', () => {
     const s = createGame(1, 144, { ai: [false, false] });
@@ -47,7 +47,7 @@ describe('map sizes', () => {
     for (let t = 0; t < 200 * 20; t++) step(s, []);
     const there = ids.filter((id) => Math.hypot(s.c.position[id].x - 112, s.c.position[id].y - 90) < 8);
     expect(there.length).toBeGreaterThanOrEqual(23);
-  }, 30_000);
+  });
 
   it('a save of a small map stays small, and the camera follows it', () => {
     const s = deserialize(serialize(createGame(3)));
@@ -64,20 +64,78 @@ describe('map sizes', () => {
 });
 
 describe('ground squares', () => {
-  it('hold every triangle once, inside their spheres', () => {
-    const pos: number[] = [];
-    const index: number[] = [];
-    for (let y = 0; y < 60; y += 3)
-      for (let x = -12; x < 60; x += 3) {
-        const v = pos.length / 3;
-        pos.push(x, (x + y) % 4, y, x + 3, 0, y, x, 1, y + 3);
-        index.push(v, v + 1, v + 2);
+  it('together hold every triangle of the land once, and meet without cracks', () => {
+    const m = createGame(5, 64, { mapType: 'highlands' }).map;
+    const land = makeLand(m, 5);
+    /** Triangles as sorted corner positions. */
+    const faces = ({ pos, index, inner }: ReturnType<typeof landMesh>, to = inner) => {
+      const out: string[] = [];
+      for (let i = 0; i < to; i += 3) out.push([0, 1, 2].map((k) => Array.from(pos.subarray(index[i + k] * 3, index[i + k] * 3 + 3), (v) => v.toFixed(4)).join()).sort().join(' '));
+      return out;
+    };
+    const parts: string[] = [];
+    for (let y0 = 0; y0 < 64; y0 += 24)
+      for (let x0 = 0; x0 < 64; x0 += 24) {
+        const part = landMesh(m, land, 0, { x0, y0, x1: Math.min(64, x0 + 24), y1: Math.min(64, y0 + 24) });
+        expect(part.index.length).toBeGreaterThan(part.inner);
+        parts.push(...faces(part));
       }
-    const p = Float32Array.from(pos);
-    const parts = cells(p, Uint32Array.from(index), 24);
-    expect(parts.length).toBeGreaterThan(4);
-    expect(parts.flatMap((c) => [...c.index]).sort((a, b) => a - b)).toEqual(index);
-    for (const c of parts)
-      for (const i of c.index) expect(Math.hypot(p[i * 3] - c.centre[0], p[i * 3 + 1] - c.centre[1], p[i * 3 + 2] - c.centre[2])).toBeLessThanOrEqual(c.radius + 1e-4);
+    expect(parts.sort()).toEqual(faces(landMesh(m, land, 0)).sort());
+  });
+});
+
+describe('the widest land', () => {
+  it('puts the homes in far corners, minutes of marching apart', () => {
+    expect(STORY_TILES).toBe(480);
+    expect(mapSizeOf(undefined).tiles).toBe(480);
+    const [a, b] = startSpots(480);
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(550);
+    for (const v of [a.x, a.y, 480 - b.x, 480 - b.y]) expect(v).toBeGreaterThanOrEqual(30);
+  });
+
+  it.each(TYPES)('%s: can be walked from home to home', (mapType) => {
+    const s = createGame(1, 480, { mapType, frontier: true });
+    const [a, b] = startSpots(480);
+    expect(canReach(s, 0, a.x + 4, a.y + 4, b.x - 5, b.y - 5, b.x + 5, b.y + 5)).toBe(true);
+    expect(s.frontier!.stones.length).toBeGreaterThanOrEqual(2);
+    expect(s.frontier!.caches.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('saves small and loads the same, and still reads the plain lists of older saves', () => {
+    const s = createGame(2, 480);
+    const text = serialize(s);
+    expect(text.length).toBeLessThan(1_000_000);
+    expect(deserialize(text)).toEqual(s);
+    const old = JSON.stringify(s, (_k, v) => (ArrayBuffer.isView(v) ? { __ta: v.constructor.name, d: Array.from(v as Uint8Array) } : v));
+    expect(deserialize(old)).toEqual(s);
+  });
+
+  it('an order onto rock or a building leads to the nearest open ground, without searching the whole land', () => {
+    const s = createGame(1, 480, { ai: [false, false], frontier: true });
+    const [, b] = startSpots(480);
+    const id = armyOf(s, 0)[0];
+    const lab = regionLabels(s, 0);
+    // The enemy's own town hall stands there.
+    step(s, [{ type: 'move', player: 0, ids: [id], x: b.x + 0.5, y: b.y + 0.5 }]);
+    const mv = s.c.mover[id];
+    expect(Math.hypot(mv.goalX - b.x, mv.goalY - b.y)).toBeLessThan(6);
+    const p = s.c.position[id];
+    expect(lab[Math.floor(mv.goalY) * 480 + Math.floor(mv.goalX)]).toBe(lab[Math.floor(p.y) * 480 + Math.floor(p.x)]);
+  });
+
+  it('notices at once when the way is walled off or opened', () => {
+    const s = createGame(4, 64);
+    const x = 30;
+    const y = 30;
+    for (let ty = y - 3; ty <= y + 3; ty++) for (let tx = x - 3; tx <= x + 3; tx++) { const i = ty * 64 + tx; s.map.terrain[i] = Terrain.Grass; s.map.resource[i] = ResourceKind.None; s.map.occupant[i] = 0; s.map.elev[i] = 0; }
+    const same = () => { const l = regionLabels(s, 0); return l[y * 64 + x] === l[y * 64 + x + 3]; };
+    expect(same()).toBe(true);
+    const ring = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (y + dy) * 64 + x + dx)).filter((i) => i !== y * 64 + x);
+    for (const i of ring) s.map.terrain[i] = Terrain.Cliff;
+    s.tick++;
+    expect(same()).toBe(false);
+    s.map.terrain[ring[1]] = Terrain.Grass;
+    s.tick++;
+    expect(same()).toBe(true);
   });
 });

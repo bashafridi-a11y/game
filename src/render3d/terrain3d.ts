@@ -18,16 +18,15 @@ import {
   SRGBColorSpace,
   Scene,
   ShaderMaterial,
-  Sphere,
   SphereGeometry,
-  Vector3,
   type Texture,
   type WebGLRenderer,
 } from 'three';
 import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
 import { Biome } from '../entities/maptypes';
-import { cells, landMesh, type Land } from './cliffs';
+import { landMesh, type Land } from './cliffs';
 import { meadow, noiseField, smooth, swell } from './groundFields';
+import { inView, type ViewBox } from './scatter';
 import type { Tracks } from './tracks';
 import { makeWater } from './water3d';
 
@@ -71,13 +70,28 @@ const TEX = './textures/';
 const RES = 8; // splat texels per tile
 /** Tiles of land drawn past the edge of the map. */
 const PAD = 12;
-/** Side in tiles of the squares the ground is drawn in. */
+/** Side in tiles of the squares the ground is made and drawn in. */
 const SQUARE = 24;
+/**
+ * The splat maps hold this many squares each way. A larger map does not fit: each square then has a
+ * place in them by its position modulo this, and is painted when the view comes near, over one the
+ * view has left behind. Wide enough for a 5K screen at the farthest zoom.
+ */
+const WINDOW = 12;
+/** Finished squares of ground kept, most recently seen first. */
+const KEEP = 240;
+/** Milliseconds a frame spent on squares that are near but not in view yet. */
+const AHEAD_MS = 3;
+/** Highest land above its lowest, in tiles. */
+const RISE = 3;
 
 export interface TerrainMeshes {
   ground: Object3D;
   water: Mesh;
   tick: (seconds: number) => void;
+  /** Make the land in view, and a little of what lies round it. */
+  stream: (view: ViewBox) => void;
+  dispose: () => void;
 }
 
 /** Repeating 256 px noise: two independent cloud patterns, then the slopes (x, z) of small water waves. */
@@ -191,70 +205,101 @@ export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land
   const n3 = noiseField(seed + 303);
   const grows = meadow(seed);
   const rises = swell(seed);
-  const W = w * RES;
-  const H = h * RES;
-  const splat = new Uint8Array(W * H * 4);
-  const splat2 = new Uint8Array(W * H * 4);
-  const splat3 = new Uint8Array(W * H * 4);
-  const splat4 = new Uint8Array(W * H * 4);
-  const relief = new Float32Array(W * H);
-  for (let py = 0; py < H; py++) {
-    for (let px = 0; px < W; px++) {
-      const x = (px + 0.5) / RES;
-      const y = (py + 0.5) / RES;
-      // Domain warp so blend edges wander instead of following tiles.
-      const wx = x + (n1(x * 0.35, y * 0.35) - 0.5) * 1.2;
-      const wy = y + (n2(x * 0.35, y * 0.35) - 0.5) * 1.2;
-      const fine = n3(x * 1.7, y * 1.7) - 0.5;
-      const wv = sample(water, wx, wy);
-      const o = (py * W + px) * 4;
-      splat[o] = smooth(0.2, 0.75, sample(forest, wx, wy) + fine * 0.3) * 255; // forest floor
-      splat[o + 1] = smooth(0.1, 0.32, wv + fine * 0.18) * 255; // shore
-      splat[o + 2] = smooth(0.2, 0.55, sample(rock, wx, wy) + fine * 0.25) * 255; // gravel
-      splat[o + 3] = grows.lush(x, y) * 255;
-      splat2[o] = Math.min(1, Math.max(0, wv + fine * 0.05)) * 255; // how far into the water; its edge is SHORELINE
-      splat2[o + 1] = smooth(0.3, 0.95, sample(deep, x, y)) * 255; // depth
-      splat2[o + 2] = tracks.at(x, y) * 255; // roads: 1 on the crown, 0 at the verge
-      splat2[o + 3] = sample(rubble, wx, wy) * 255; // rubble at the foot of cliffs
-      const coarse = n2(x * 0.5 + 11, y * 0.5) - 0.5;
-      const sn = smooth(0.3, 0.7, sample(snow, wx, wy) + coarse * 0.35);
-      const ds = smooth(0.3, 0.7, sample(desert, wx, wy) + coarse * 0.35);
-      splat3[o] = sn * 255;
-      splat3[o + 1] = ds * 255;
-      splat3[o + 2] = smooth(0.3, 0.7, sample(jungle, wx, wy) + coarse * 0.35) * 255;
-      splat3[o + 3] = grows.dry(x, y) * 255;
-      splat4[o + 3] = grows.bare(x, y) * 255;
-      let r = 0;
-      if (sn > 0) r += sn * rises.drifts(x, y);
-      if (ds > 0) r += ds * rises.dunes(x, y);
-      if (sn + ds < 1) r += (1 - sn - ds) * rises.meadow(x, y) * 0.8;
-      relief[py * W + px] = r;
+  // The splat maps: the whole of a small map, or a window that travels with the view.
+  const across = Math.min(w, WINDOW * SQUARE);
+  const down = Math.min(h, WINDOW * SQUARE);
+  const W = across * RES;
+  const H = down * RES;
+  const splats = [0, 1, 2, 3].map(() => new Uint8Array(W * H * 4));
+  const [splat, splat2, splat3, splat4] = splats;
+  /** Does a tile field hold anything on or round a square? Most squares lack most things. */
+  const lies = (f: Float32Array, x0: number, y0: number) => {
+    for (let y = Math.max(0, y0 - 2); y < Math.min(h, y0 + SQUARE + 2); y++) for (let x = Math.max(0, x0 - 2); x < Math.min(w, x0 + SQUARE + 2); x++) if (f[y * w + x] !== 0) return true;
+    return false;
+  };
+  /** Paint one square of the splat maps, a few rows at a time so that a frame can stop in between. */
+  function* paint(x0: number, y0: number): Generator<void> {
+    const px0 = x0 * RES;
+    const py0 = y0 * RES;
+    const pw = (Math.min(w, x0 + SQUARE) - x0) * RES;
+    const ph = (Math.min(h, y0 + SQUARE) - y0) * RES;
+    const read = (f: Float32Array) => (lies(f, x0, y0) ? (x: number, y: number) => sample(f, x, y) : () => 0);
+    const [water_, deep_, forest_, rock_, snow_, desert_, jungle_, rubble_] = [water, deep, forest, rock, snow, desert, jungle, rubble].map(read);
+    const climate = [snow, desert, jungle].some((f) => lies(f, x0, y0));
+    // The swell of the land, with one texel more all round for its slopes.
+    const rw = pw + 2;
+    const relief = new Float32Array(rw * (ph + 2));
+    for (let py = -1; py <= ph; py++) {
+      for (let px = -1; px <= pw; px++) {
+        const x = (Math.min(w * RES - 1, Math.max(0, px0 + px)) + 0.5) / RES;
+        const y = (Math.min(h * RES - 1, Math.max(0, py0 + py)) + 0.5) / RES;
+        // Domain warp so blend edges wander instead of following tiles.
+        const b2 = n2(x * 0.35, y * 0.35);
+        const wx = x + (n1(x * 0.35, y * 0.35) - 0.5) * 1.2;
+        const wy = y + (b2 - 0.5) * 1.2;
+        let sn = 0;
+        let ds = 0;
+        let coarse = 0;
+        if (climate) {
+          coarse = n2(x * 0.5 + 11, y * 0.5) - 0.5;
+          sn = smooth(0.3, 0.7, snow_(wx, wy) + coarse * 0.35);
+          ds = smooth(0.3, 0.7, desert_(wx, wy) + coarse * 0.35);
+        }
+        let r = 0;
+        if (sn > 0) r += sn * rises.drifts(x, y);
+        if (ds > 0) r += ds * rises.dunes(x, y);
+        if (sn + ds < 1) r += (1 - sn - ds) * rises.meadow(x, y) * 0.8;
+        relief[(py + 1) * rw + px + 1] = r;
+        if (px < 0 || py < 0 || px >= pw || py >= ph) continue;
+        const fine = n3(x * 1.7, y * 1.7) - 0.5;
+        const wv = water_(wx, wy);
+        const o = (((py0 + py) % H) * W + ((px0 + px) % W)) * 4;
+        splat[o] = smooth(0.2, 0.75, forest_(wx, wy) + fine * 0.3) * 255; // forest floor
+        splat[o + 1] = smooth(0.1, 0.32, wv + fine * 0.18) * 255; // shore
+        splat[o + 2] = smooth(0.2, 0.55, rock_(wx, wy) + fine * 0.25) * 255; // gravel
+        splat[o + 3] = grows.lush(x, y) * 255;
+        splat2[o] = Math.min(1, Math.max(0, wv + fine * 0.05)) * 255; // how far into the water; its edge is SHORELINE
+        splat2[o + 1] = smooth(0.3, 0.95, deep_(x, y)) * 255; // depth
+        splat2[o + 2] = tracks.at(x, y) * 255; // roads: 1 on the crown, 0 at the verge
+        splat2[o + 3] = rubble_(wx, wy) * 255; // rubble at the foot of cliffs
+        splat3[o] = sn * 255;
+        splat3[o + 1] = ds * 255;
+        splat3[o + 2] = climate ? smooth(0.3, 0.7, jungle_(wx, wy) + coarse * 0.35) * 255 : 0;
+        splat3[o + 3] = grows.dry(x, y) * 255;
+        splat4[o + 3] = grows.bare(x, y) * 255;
+      }
+      if (py % 8 === 7) yield;
     }
+    // The swell's slopes, baked as normals, and its height (hollows are darker and damper).
+    const pack = (v: number) => 127.5 + Math.max(-1, Math.min(1, v)) * 127;
+    for (let py = 0; py < ph; py++) {
+      const row = ((py0 + py) % H) * W;
+      for (let px = 0; px < pw; px++) {
+        const i = (py + 1) * rw + px + 1;
+        const o = (row + ((px0 + px) % W)) * 4;
+        splat4[o] = pack(((relief[i - 1] - relief[i + 1]) * RES) / 2);
+        splat4[o + 1] = pack(((relief[i - rw] - relief[i + rw]) * RES) / 2);
+        splat4[o + 2] = Math.min(1, Math.max(0, relief[i] / 1.4)) * 255;
+      }
+      for (const t of maps) t.addUpdateRange((row + (px0 % W)) * 4, pw * 4);
+    }
+    for (const t of maps) t.needsUpdate = true;
   }
-  // The swell's slopes, baked as normals, and its height (hollows are darker and damper).
-  for (let py = 0; py < H; py++)
-    for (let px = 0; px < W; px++) {
-      const at = (x: number, y: number) => relief[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))];
-      const o = (py * W + px) * 4;
-      const pack = (v: number) => 127.5 + Math.max(-1, Math.min(1, v)) * 127;
-      splat4[o] = pack(((at(px - 1, py) - at(px + 1, py)) * RES) / 2);
-      splat4[o + 1] = pack(((at(px, py - 1) - at(px, py + 1)) * RES) / 2);
-      splat4[o + 2] = Math.min(1, Math.max(0, at(px, py) / 1.4)) * 255;
-    }
-  const mk = (data: Uint8Array) => {
+  const maps = splats.map((data) => {
     const t = new DataTexture(data, W, H, RGBAFormat);
     t.magFilter = LinearFilter;
     t.minFilter = LinearFilter;
+    t.wrapS = t.wrapT = RepeatWrapping;
     t.flipY = false;
     t.needsUpdate = true;
     return t;
-  };
+  });
   noise ??= noiseTexture();
-  const shared = { uSplat2: { value: mk(splat2) }, uSplat3: { value: mk(splat3) }, uMapSize: { value: [w, h] }, uNoise: { value: noise } };
+  const shared = { uSplat2: { value: maps[1] }, uSplat3: { value: maps[2] }, uMapSize: { value: [w, h] }, uWindow: { value: [across, down] }, uNoise: { value: noise } };
   const uniforms = {
     ...shared,
-    uSplat: { value: mk(splat) },
-    uSplat4: { value: mk(splat4) },
+    uSplat: { value: maps[0] },
+    uSplat4: { value: maps[3] },
     uGround: { value: texArray(GROUND_LAYERS, true) },
     uGroundN: { value: texArray(['grass_n', 'cliff_n'], false) },
   };
@@ -271,33 +316,121 @@ export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.45, gWet);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${GROUND_NORMAL}`);
   };
-  const { pos, index } = landMesh(m, land, PAD);
-  const geo = new BufferGeometry();
-  geo.setAttribute('position', new BufferAttribute(pos, 3));
-  geo.setIndex(new BufferAttribute(index, 1));
-  geo.computeVertexNormals();
-  // One vertex buffer, cut into squares so that only the land in view is drawn.
   const ground = new Group();
-  for (const part of cells(pos, index, SQUARE)) {
+  /** A square's place on the map, its mesh once made, and the work on it that is under way. */
+  interface Square {
+    x: number;
+    y: number;
+    mesh: Mesh | null;
+    paint: Generator<void> | null;
+    seen: number;
+  }
+  const cols = Math.ceil(w / SQUARE);
+  const rows = Math.ceil(h / SQUARE);
+  const squares: Square[] = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) squares.push({ x, y, mesh: null, paint: null, seen: 0 });
+  /** Which square each place in the splat maps shows, once it is painted. */
+  const shows = new Int32Array(WINDOW * WINDOW).fill(-1);
+  const place = (q: Square) => (q.y % WINDOW) * WINDOW + (q.x % WINDOW);
+  const shape = (q: Square): Mesh => {
+    // Squares on the edge take the land past it with them.
+    const area = {
+      x0: q.x ? q.x * SQUARE : -PAD, x1: q.x === cols - 1 ? w + PAD : (q.x + 1) * SQUARE,
+      y0: q.y ? q.y * SQUARE : -PAD, y1: q.y === rows - 1 ? h + PAD : (q.y + 1) * SQUARE,
+    };
+    const { pos, index, inner } = landMesh(m, land, PAD, area);
     const g = new BufferGeometry();
-    g.setAttribute('position', geo.attributes.position);
-    g.setAttribute('normal', geo.attributes.normal);
-    g.setIndex(new BufferAttribute(part.index, 1));
-    g.boundingSphere = new Sphere(new Vector3(...part.centre), part.radius);
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setIndex(new BufferAttribute(index, 1));
+    g.computeVertexNormals();
+    g.setIndex(new BufferAttribute(index.slice(0, inner), 1));
+    g.computeBoundingSphere();
     const mesh = new Mesh(g, groundMat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     ground.add(mesh);
-  }
+    return mesh;
+  };
+  /** Work on a square until it is done or `until` has passed; true once it is done. */
+  const work = (q: Square, k: number, until: number): boolean => {
+    if (!q.mesh) {
+      q.mesh = shape(q);
+      if (performance.now() > until) return false;
+    }
+    if (shows[place(q)] === k) return true;
+    q.paint ??= paint(q.x * SQUARE, q.y * SQUARE);
+    // Half painted, the place shows neither square.
+    shows[place(q)] = -1;
+    for (;;) {
+      if (q.paint.next().done) {
+        q.paint = null;
+        shows[place(q)] = k;
+        return true;
+      }
+      if (performance.now() > until) return false;
+    }
+  };
+  let frame = 0;
+  let halfDone = -1;
+  const reaches = (q: Square, v: ViewBox) => inView(v, q.x * SQUARE - (q.x ? 0 : PAD), q.y * SQUARE - (q.y ? 0 : PAD), SQUARE + (q.x && q.y && q.x < cols - 1 && q.y < rows - 1 ? 0 : PAD), RISE);
+  const stream = (view: ViewBox) => {
+    frame++;
+    const near: number[] = [];
+    const taken = new Set<number>();
+    const wide: ViewBox = { left: view.left - 900, right: view.right + 900, top: view.top - 450, bottom: view.bottom + 450 };
+    for (let k = 0; k < squares.length; k++) {
+      const q = squares[k];
+      if (!reaches(q, wide)) continue;
+      if (!reaches(q, view)) {
+        near.push(k);
+        continue;
+      }
+      q.seen = frame;
+      taken.add(place(q));
+      if (!q.mesh || shows[place(q)] !== k) work(q, k, Infinity);
+    }
+    const until = performance.now() + AHEAD_MS;
+    // Finish what was begun before starting on another.
+    if (halfDone >= 0 && near.includes(halfDone)) near.unshift(halfDone);
+    else if (halfDone >= 0) squares[halfDone].paint = null;
+    halfDone = -1;
+    for (const k of near) {
+      const q = squares[k];
+      if (taken.has(place(q))) {
+        q.paint = null;
+        continue;
+      }
+      if (q.mesh && shows[place(q)] === k) continue;
+      q.seen = frame;
+      if (work(q, k, until)) {
+        if (performance.now() > until) break;
+        continue;
+      }
+      if (q.paint) halfDone = k;
+      break;
+    }
+    if (ground.children.length > KEEP) {
+      const made = squares.filter((q) => q.mesh && q.seen < frame).sort((a, b) => a.seen - b.seen);
+      for (const q of made.slice(0, ground.children.length - KEEP)) {
+        ground.remove(q.mesh!);
+        q.mesh!.geometry.dispose();
+        q.mesh = null;
+      }
+    }
+  };
 
   const sea = makeWater(w, h, PAD, shared);
-  return { ground, water: sea.mesh, tick: sea.tick };
+  const dispose = () => {
+    for (const q of squares) q.mesh?.geometry.dispose();
+    for (const t of maps) t.dispose();
+  };
+  return { ground, water: sea.mesh, tick: sea.tick, stream, dispose };
 }
 
 const GROUND_PARS = `varying vec3 vWP;
 varying vec3 vWN;
 uniform sampler2D uSplat, uSplat2, uSplat3, uSplat4, uNoise;
-uniform vec2 uMapSize;
+uniform vec2 uMapSize, uWindow;
 // All ground photos share one texture array (and normals another) to stay well under 16 texture units.
 uniform highp sampler2DArray uGround, uGroundN;
 // World position and its screen derivatives, taken once so photos can be read inside branches.
@@ -326,7 +459,7 @@ const GROUND_COLOR = `gP = vWP.xz;
 gX = dFdx(gP);
 gY = dFdy(gP);
 vec3 wdx = dFdx(vWP), wdy = dFdy(vWP);
-vec2 suv = gP / uMapSize;
+vec2 suv = clamp(gP, vec2(0.0625), uMapSize - 0.0625) / uWindow;
 vec4 sp = texture2D(uSplat, suv);
 vec4 sp2 = texture2D(uSplat2, suv);
 vec4 sp3 = texture2D(uSplat3, suv);
@@ -462,7 +595,7 @@ diffuseColor.rgb *= col;`;
 const GROUND_NORMAL = `{
   vec3 nG = normalize(vWN);
   vec2 tn = textureGrad(uGroundN, vec3(gP * 0.45, 0.0), gX * 0.45, gY * 0.45).xy * 2.0 - 1.0;
-  vec2 lean = gRelief.xy * 0.42 + vec2(tn.x, -tn.y) * mix(0.5, 0.16, max(texture2D(uSplat3, gP / uMapSize).r, gRelief.z));
+  vec2 lean = gRelief.xy * 0.42 + vec2(tn.x, -tn.y) * mix(0.5, 0.16, max(texture2D(uSplat3, clamp(gP, vec2(0.0625), uMapSize - 0.0625) / uWindow).r, gRelief.z));
   // Wind ripples on the dunes, gone before they are too small to draw.
   if (gRelief.z > 0.01) {
     vec2 dir = vec2(0.86, 0.5);

@@ -161,7 +161,7 @@ export function coastRange(size: number): number {
 
 /** The two homes, in opposite corners. Larger maps leave more country behind each. */
 export function startSpots(size: number): StartSpot[] {
-  const inset = 14 + Math.round(Math.max(0, size - BASE_TILES) * 0.1);
+  const inset = Math.min(40, 14 + Math.round(Math.max(0, size - BASE_TILES) * 0.1));
   return [
     { x: inset, y: inset },
     { x: size - 1 - inset, y: size - 1 - inset },
@@ -255,7 +255,8 @@ export function generateMap(width: number, height: number, seed: number, starts:
         const t = Math.abs(u) / umax;
         const taper = t < 0.48 ? 1 : t > 0.7 ? 0 : 1 - (t - 0.48) / 0.22;
         if (taper <= 0 || distToStart(x, y) < 13) continue;
-        const half = (reach + valueNoise(u / 7, 9.5, seed + 451) * 3) * Math.sqrt(taper);
+        // On the largest maps a strip of shore is kept along the edges, or the sea would cut off the land bridges.
+        const half = Math.min((reach + valueNoise(u / 7, 9.5, seed + 451) * 3) * Math.sqrt(taper), umax - Math.abs(u) - width * 0.07);
         const off = (valueNoise(u / 10, 1.5, seed + 450) - 0.5) * 6;
         if (Math.abs(d - off) < half) m.terrain[idx(m, x, y)] = Terrain.Water;
       }
@@ -439,6 +440,15 @@ export function generateMap(width: number, height: number, seed: number, starts:
   }
 
   placeFish(m, starts, seed);
+  if (T.sea && width > 200) {
+    // Far round the widest seas, both land bridges are kept open through the woods, not just one of them.
+    const e = Math.round(width * 0.06);
+    for (const at of [{ x: width - 1 - e, y: e }, { x: e, y: height - 1 - e }]) {
+      m.resource[idx(m, at.x, at.y)] = ResourceKind.None;
+      m.amount[idx(m, at.x, at.y)] = 0;
+      for (const st of starts) forestRoad(m, st, at);
+    }
+  }
   for (let i = 1; i < starts.length; i++) forestRoad(m, starts[0], starts[i]);
   return m;
 }
@@ -605,90 +615,126 @@ function reachable(m: TileMap, i: number, j: number): boolean {
 function connectRegions(m: TileMap, home: StartSpot, seed: number): void {
   const n = m.width * m.height;
   const walk = (i: number) => m.terrain[i] !== Terrain.Water && m.terrain[i] !== Terrain.Cliff;
+  const w = m.width;
+  // One flood fill, then the regions are merged as ramps open: a fill per ramp would take a large map many seconds.
+  const comp = new Int32Array(n).fill(-1);
+  const boss: number[] = [];
+  const sizes: number[] = [];
+  /** Lowest tile of each region: ties go to the first one met on the map. */
+  const firsts: number[] = [];
+  const root = (k: number): number => {
+    while (boss[k] !== k) k = boss[k] = boss[boss[k]];
+    return k;
+  };
+  const q = new Int32Array(n);
+  const startI = idx(m, home.x, home.y);
+  for (let k = -1; k < n; k++) {
+    const s0 = k < 0 ? startI : k;
+    if (comp[s0] >= 0 || !walk(s0)) continue;
+    const c = boss.length;
+    let head = 0;
+    let size = 1;
+    q[0] = s0;
+    comp[s0] = c;
+    while (head < size) {
+      const cur = q[head++];
+      const x = cur % w;
+      if (x > 0 && comp[cur - 1] < 0 && walk(cur - 1)) comp[(q[size++] = cur - 1)] = c;
+      if (x < w - 1 && comp[cur + 1] < 0 && walk(cur + 1)) comp[(q[size++] = cur + 1)] = c;
+      if (cur >= w && comp[cur - w] < 0 && walk(cur - w)) comp[(q[size++] = cur - w)] = c;
+      if (cur < n - w && comp[cur + w] < 0 && walk(cur + w)) comp[(q[size++] = cur + w)] = c;
+    }
+    boss.push(c);
+    sizes.push(size);
+    firsts.push(s0);
+  }
+  const around = (i: number): number[] => {
+    const x = i % w;
+    const out: number[] = [];
+    if (x < w - 1) out.push(i + 1);
+    if (x > 0) out.push(i - 1);
+    if (i < n - w) out.push(i + w);
+    if (i >= w) out.push(i - w);
+    return out;
+  };
+  /** The cliff tiles beside each region (some may have been opened since). */
+  const rims: number[][] = boss.map(() => []);
+  for (let i = 0; i < n; i++) {
+    if (m.terrain[i] !== Terrain.Cliff) continue;
+    const by = around(i);
+    by.forEach((j, k) => comp[j] >= 0 && !by.some((o, q) => q < k && comp[o] === comp[j]) && rims[comp[j]].push(i));
+  }
+  /** The regions still on their own. */
+  let apart = boss.map((_, k) => k).filter((k) => k > 0 && sizes[k] >= 6);
+  /** Take in a tile that has just become a ramp. The home region (0) keeps its number. */
+  const opened = (i: number) => {
+    const c = boss.length;
+    comp[i] = c;
+    boss.push(c);
+    sizes.push(1);
+    firsts.push(i);
+    rims.push(around(i).filter((j) => m.terrain[j] === Terrain.Cliff));
+    for (const j of around(i)) {
+      if (comp[j] < 0) continue;
+      const a = root(comp[i]);
+      const b = root(comp[j]);
+      if (a === b) continue;
+      const [keep, gone] = a < b ? [a, b] : [b, a];
+      boss[gone] = keep;
+      sizes[keep] += sizes[gone];
+      if (keep !== 0) firsts[keep] = Math.min(firsts[keep], firsts[gone]);
+      const [long, short] = rims[keep].length < rims[gone].length ? [rims[gone], rims[keep]] : [rims[keep], rims[gone]];
+      for (const e of short) long.push(e);
+      rims[keep] = long;
+      rims[gone] = [];
+    }
+    // A pocket that has just grown large enough counts from now on.
+    const now = root(c);
+    if (now > 0 && sizes[now] >= 6 && !apart.includes(now)) apart.push(now);
+  };
   /** Regions nothing can be done for (islands), by their first tile. */
   const cutOff = new Set<number>();
   const rounds = Math.ceil(60 * Math.max(1, n / (BASE_TILES * BASE_TILES)));
-  const comp = new Int32Array(n);
-  const q = new Int32Array(n);
-  const w = m.width;
   for (let guard = 0; guard < rounds; guard++) {
-    comp.fill(-1);
-    const sizes: number[] = [];
-    const firsts: number[] = [];
-    const startI = idx(m, home.x, home.y);
-    let c = 0;
-    for (let k = -1; k < n; k++) {
-      const s0 = k < 0 ? startI : k;
-      if (comp[s0] >= 0 || !walk(s0)) continue;
-      // Written out plainly: this runs over the whole map once for every cliff that needs a way up.
-      let head = 0;
-      let size = 1;
-      q[0] = s0;
-      comp[s0] = c;
-      while (head < size) {
-        const cur = q[head++];
-        const x = cur % w;
-        if (x > 0 && comp[cur - 1] < 0 && walk(cur - 1)) comp[(q[size++] = cur - 1)] = c;
-        if (x < w - 1 && comp[cur + 1] < 0 && walk(cur + 1)) comp[(q[size++] = cur + 1)] = c;
-        if (cur >= w && comp[cur - w] < 0 && walk(cur - w)) comp[(q[size++] = cur - w)] = c;
-        if (cur < n - w && comp[cur + w] < 0 && walk(cur + w)) comp[(q[size++] = cur + w)] = c;
-      }
-      sizes.push(size);
-      firsts.push(s0);
-      c++;
-    }
-    // Component 0 holds the home start. Link the largest unlinked one.
+    // Region 0 holds the home start. Link the largest unlinked one.
     let target = -1;
-    for (let k = 1; k < c; k++) if (sizes[k] >= 6 && !cutOff.has(firsts[k]) && (target < 0 || sizes[k] > sizes[target])) target = k;
+    apart = apart.filter((k) => boss[k] === k);
+    for (const k of apart) {
+      if (cutOff.has(firsts[k])) continue;
+      if (target < 0 || sizes[k] > sizes[target] || (sizes[k] === sizes[target] && firsts[k] < firsts[target])) target = k;
+    }
     if (target < 0) {
       // Leftover pockets too small to matter become rock.
-      for (let i = 0; i < n; i++) if (comp[i] > 0 && sizes[comp[i]] < 6 && m.terrain[i] !== Terrain.Ford && m.terrain[i] !== Terrain.Bridge) m.terrain[i] = Terrain.Cliff;
+      for (let i = 0; i < n; i++) {
+        const k = comp[i] < 0 ? 0 : root(comp[i]);
+        if (k > 0 && sizes[k] < 6 && m.terrain[i] !== Terrain.Ford && m.terrain[i] !== Terrain.Bridge) m.terrain[i] = Terrain.Cliff;
+      }
       return;
     }
     // Rim tiles touching both the home region and the target region.
     const cands: number[] = [];
-    for (let i = 0; i < n; i++) {
-      if (m.terrain[i] !== Terrain.Cliff) continue;
-      const x = i % m.width;
-      const y = (i / m.width) | 0;
-      let home0 = false;
-      let other = false;
-      for (const [dx, dy] of N4) {
-        if (!inBounds(m, x + dx, y + dy)) continue;
-        const k = comp[idx(m, x + dx, y + dy)];
-        if (k === 0) home0 = true;
-        if (k === target) other = true;
-      }
-      if (home0 && other) cands.push(i);
-    }
+    const touching = [...new Set(rims[target])].filter((i) => m.terrain[i] === Terrain.Cliff).sort((a, b) => a - b);
+    for (const i of touching) if (around(i).some((j) => comp[j] >= 0 && root(comp[j]) === 0)) cands.push(i);
     if (!cands.length) {
       // No single rim tile joins them (e.g. a two-tier step or an island): drop
       // the whole region's rim one level so the next pass can try again.
-      let changed = false;
-      for (let i = 0; i < n; i++)
-        if (m.terrain[i] === Terrain.Cliff) {
-          const x = i % m.width;
-          const y = (i / m.width) | 0;
-          let touches = false;
-          for (const [dx, dy] of N4) if (inBounds(m, x + dx, y + dy) && comp[idx(m, x + dx, y + dy)] === target) touches = true;
-          if (touches && hash2(x, y, seed + 77) < 0.25) {
-            makeRamp(m, i);
-            changed = true;
-          }
-        }
-      if (!changed) cutOff.add(firsts[target]);
+      const drop = touching.filter((i) => hash2(i % w, (i / w) | 0, seed + 77) < 0.25);
+      for (const i of drop) makeRamp(m, i);
+      for (const i of drop) opened(i);
+      if (!drop.length) cutOff.add(firsts[target]);
       continue;
     }
     const pick = (list: number[]) => list.reduce((b, i) => (hash2(i, 3, seed + 31) < hash2(b, 3, seed + 31) ? i : b), list[0]);
     const first = pick(cands);
-    rampAround(m, first);
+    const ramps = rampAround(m, first);
     if (sizes[target] > 90) {
       // Big plateaus get a second way up, far from the first.
-      const fx = first % m.width;
-      const fy = (first / m.width) | 0;
-      const far = cands.filter((i) => Math.hypot((i % m.width) - fx, ((i / m.width) | 0) - fy) > 10);
-      if (far.length) rampAround(m, pick(far));
+      const fx = first % w;
+      const fy = (first / w) | 0;
+      const far = cands.filter((i) => Math.hypot((i % w) - fx, ((i / w) | 0) - fy) > 10);
+      if (far.length) ramps.push(...rampAround(m, pick(far)));
     }
+    for (const i of ramps) opened(i);
   }
 }
 
@@ -697,14 +743,16 @@ function makeRamp(m: TileMap, i: number): void {
   m.elev[i] = Math.max(0, m.elev[i] - 1) | 1;
 }
 
-/** Turn a rim tile and its rim neighbours (up to 3 wide) into a ramp. */
-function rampAround(m: TileMap, i: number): void {
+/** Turn a rim tile and its rim neighbours (up to 3 wide) into a ramp; gives the tiles that changed. */
+function rampAround(m: TileMap, i: number): number[] {
+  const out = [i];
   const x = i % m.width;
   const y = (i / m.width) | 0;
   makeRamp(m, i);
   for (const [dx, dy] of N4) {
     const nx = x + dx;
     const ny = y + dy;
-    if (inBounds(m, nx, ny) && m.terrain[idx(m, nx, ny)] === Terrain.Cliff) makeRamp(m, idx(m, nx, ny));
+    if (inBounds(m, nx, ny) && m.terrain[idx(m, nx, ny)] === Terrain.Cliff) makeRamp(m, idx(m, nx, ny)), out.push(idx(m, nx, ny));
   }
+  return out;
 }

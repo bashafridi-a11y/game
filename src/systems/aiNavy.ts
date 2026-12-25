@@ -1,4 +1,4 @@
-import { coastRange, ResourceKind, SEA_MIN, idx, inBounds, isSailable } from '../engine/map';
+import { coastRange, ResourceKind, SEA_MIN, idx, isSailable } from '../engine/map';
 import { populationOf, populationWithQueued, type EntityId, type GameState, type Resources } from '../engine/state';
 import { SEA, canAfford, distToEntity, nearestResource, regionLabels, regionSizes } from '../engine/world';
 import { hiddenFrom } from '../engine/depth';
@@ -32,9 +32,10 @@ export function coastNear(s: GameState, x: number, y: number, range: number, reg
   const sizes = regionSizes(s, SEA);
   let best: [number, number] | null = null;
   let bestD = range;
-  for (let ty = Math.floor(y - range); ty <= Math.ceil(y + range); ty++)
-    for (let tx = Math.floor(x - range); tx <= Math.ceil(x + range); tx++) {
-      if (!inBounds(s.map, tx, ty) || !isSailable(s.map, tx, ty)) continue;
+  for (let ty = Math.max(0, Math.floor(y - range)); ty <= Math.min(s.map.height - 1, Math.ceil(y + range)); ty++)
+    for (let tx = Math.max(0, Math.floor(x - range)); tx <= Math.min(s.map.width - 1, Math.ceil(x + range)); tx++) {
+      if (Math.abs(ty + 0.5 - y) >= bestD) break;
+      if (Math.abs(tx + 0.5 - x) >= bestD || !isSailable(s.map, tx, ty)) continue;
       const r = lab[idx(s.map, tx, ty)];
       if (sizes[r] < SEA_MIN || (region >= 0 && r !== region)) continue;
       const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);

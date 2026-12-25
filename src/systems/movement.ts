@@ -3,6 +3,7 @@ import { idx, inBounds, isPassable, isSailable } from '../engine/map';
 import { findPath, lineClear, nearestFreeTiles, smoothPath, type Goal } from '../engine/pathfinding';
 import { SIM_DT, type EntityId, type GameState } from '../engine/state';
 import { KINDS } from '../entities/types';
+import { moveKey, regionLabels } from '../engine/world';
 import { berthTick } from './airport';
 import { fly, mendAircraft } from './flight';
 
@@ -93,6 +94,42 @@ function byRoad(s: GameState, sx: number, sy: number, goal: Goal, pass: (x: numb
   return { path, last: off.length ? off[off.length - 1] : r[leave] };
 }
 
+/** Maps wider than this look for a way round a closed goal before searching the land for one. */
+const WIDE = 200;
+/** How far from a goal nobody can walk to the nearest ground that one can is looked for, in tiles. */
+const NEAR_GOAL = 60;
+
+/**
+ * On the widest maps, a goal that can't be walked to (a tile built over, an island) is swapped for the
+ * nearest tile that can: finding that out by searching would walk the whole land, long enough to feel.
+ */
+function openGoal(s: GameState, id: EntityId, sx: number, sy: number, goal: Goal): Goal {
+  const m = s.map;
+  if (m.width <= WIDE) return goal;
+  const lab = regionLabels(s, moveKey(s, id));
+  const here = lab[idx(m, sx, sy)];
+  if (here < 0) return goal;
+  const out = goal.adjacent ? 1 : 0;
+  for (let r = 0; r <= NEAR_GOAL; r++) {
+    let best: [number, number] | null = null;
+    let bestD = Infinity;
+    const y1 = goal.y1 - 1 + out + r;
+    const x1 = goal.x1 - 1 + out + r;
+    for (let y = goal.y0 - out - r; y <= y1; y++)
+      for (let x = goal.x0 - out - r; x <= x1; x += r && y > goal.y0 - out - r && y < y1 ? Math.max(1, x1 - goal.x0 + out + r) : 1) {
+        if (!inBounds(m, x, y) || lab[idx(m, x, y)] !== here) continue;
+        if (!r) return goal;
+        const d = Math.hypot(x - sx, y - sy);
+        if (d < bestD) {
+          bestD = d;
+          best = [x, y];
+        }
+      }
+    if (best) return { x0: best[0], y0: best[1], x1: best[0] + 1, y1: best[1] + 1, adjacent: false };
+  }
+  return goal;
+}
+
 /**
  * Give an entity a path to a goal rectangle. Returns false if no progress
  * is possible. `finalX/finalY` is the exact end point (defaults to the
@@ -113,7 +150,7 @@ export function orderPath(s: GameState, id: EntityId, goal: Goal, finalX?: numbe
   const sx = Math.floor(p.x);
   const sy = Math.floor(p.y);
   const joined = road && byRoad(s, sx, sy, goal, pass, road, p);
-  const tiles = joined ? [joined.last] : findPath(s.map, sx, sy, goal, pass);
+  const tiles = joined ? [joined.last] : findPath(s.map, sx, sy, openGoal(s, id, sx, sy, goal), pass);
   if (road && !road.tiles.length) road.tiles = tiles;
   let path = joined ? joined.path : smoothPath(s.map, p.x, p.y, tiles, pass);
   if (finalX !== undefined && finalY !== undefined && tiles.length) {

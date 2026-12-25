@@ -60,6 +60,10 @@ interface Placement {
 const CHUNK = 8;
 /** The tallest thing planted here (jungle trees), in tiles. */
 const TALLEST = 3.2;
+/** Planted chunks kept in memory; beyond this, those out of sight are cleared and planted again when next seen. */
+const KEEP = 1000;
+/** Land out of sight is looked over for changes a part at a time: all of it every this many frames. */
+const ROUNDS = 16;
 
 /** A square of the map with everything planted on it, ready to copy into the instance buffers. */
 interface Chunk {
@@ -122,6 +126,8 @@ export class Scatter {
   private cols: number;
   private meadow: Meadow;
   private batches = new Map<string, Batch>();
+  private planted = 0;
+  private round = 0;
 
   constructor(private m: TileMap, private seed: number, private assets: Assets, private land: Land, private tracks: Tracks) {
     this.meadow = meadow(seed);
@@ -280,37 +286,52 @@ export class Scatter {
   /** Replant what changed (resources, or `blocked` tiles under buildings) and show the chunks in view. */
   update(blocked: Set<number>, view: ViewBox): void {
     const m = this.m;
-    const n = m.width * m.height;
-    for (let i = 0; i < n; i++) {
-      const lv = levelOf(m.resource[i], m.amount[i]);
-      if (this.snapshot[i] !== m.resource[i] || this.level[i] !== lv) {
-        this.snapshot[i] = m.resource[i];
-        this.level[i] = lv;
-        this.touch(i % m.width, Math.floor(i / m.width));
-      }
-    }
+    this.round = (this.round + 1) % ROUNDS;
+    let changed = false;
+    const shown: Chunk[] = [];
+    this.chunks.forEach((c, k) => {
+      const see = inView(view, c.x0, c.y0, CHUNK, c.top + TALLEST);
+      if (see !== c.shown) changed = true;
+      c.shown = see;
+      if (see) shown.push(c);
+      if (see || k % ROUNDS === this.round) this.look(c);
+    });
     for (const i of blocked) if (!this.blocked.has(i)) this.touch(i % m.width, Math.floor(i / m.width));
     for (const i of this.blocked) if (!blocked.has(i)) this.touch(i % m.width, Math.floor(i / m.width));
     this.blocked = new Set(blocked);
 
-    let changed = false;
-    for (const c of this.chunks) {
-      const shown = inView(view, c.x0, c.y0, CHUNK, c.top + TALLEST);
-      if (shown !== c.shown) changed = true;
-      c.shown = shown;
-      // Chunks out of sight are replanted when they come into view.
-      if (c.dirty && shown) {
-        this.plant(c);
-        changed = true;
-      }
+    // Chunks out of sight are replanted when they come into view.
+    for (const c of shown) {
+      if (!c.dirty) continue;
+      if (!c.models.size) this.planted++;
+      this.plant(c);
+      changed = true;
     }
-    if (changed) this.fill();
+    if (this.planted > KEEP) {
+      for (const c of this.chunks) if (!c.shown && c.models.size) c.models.clear(), (c.dirty = true);
+      this.planted = shown.length;
+    }
+    if (changed) this.fill(shown);
+  }
+
+  /** Note what has changed on a chunk's tiles since it was last looked at. */
+  private look(c: Chunk): void {
+    const m = this.m;
+    for (let y = c.y0; y < Math.min(m.height, c.y0 + CHUNK); y++)
+      for (let x = c.x0; x < Math.min(m.width, c.x0 + CHUNK); x++) {
+        const i = idx(m, x, y);
+        const lv = levelOf(m.resource[i], m.amount[i]);
+        if (this.snapshot[i] === m.resource[i] && this.level[i] === lv) continue;
+        this.snapshot[i] = m.resource[i];
+        this.level[i] = lv;
+        this.touch(x, y);
+      }
   }
 
   /** Copy the shown chunks into the instance buffers. */
-  private fill(): void {
+  private fill(shown: Chunk[]): void {
     const need = new Map<string, number>();
-    for (const c of this.chunks) if (c.shown) for (const [model, p] of c.models) need.set(model, (need.get(model) ?? 0) + p.n);
+    for (const c of shown) for (const [model, p] of c.models) need.set(model, (need.get(model) ?? 0) + p.n);
     for (const [model, b] of this.batches) if (!need.has(model)) for (const im of b.meshes) im.visible = false;
     for (const [model, n] of need) {
       let b = this.batches.get(model);
@@ -337,8 +358,8 @@ export class Scatter {
         this.batches.set(model, b);
       }
       let at = 0;
-      for (const c of this.chunks) {
-        const p = c.shown ? c.models.get(model) : undefined;
+      for (const c of shown) {
+        const p = c.models.get(model);
         if (!p) continue;
         b.mats.array.set(p.mats, at * 16);
         b.tints.array.set(p.tints, at * 3);

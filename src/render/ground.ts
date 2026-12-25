@@ -18,6 +18,8 @@ export interface Ground {
   offsetX: number;
   /** Water tiles, for the animated glints drawn each frame. */
   water: Array<[number, number]>;
+  /** Screen pixels to a canvas pixel. */
+  shrink: number;
 }
 
 const LAT = 128;
@@ -98,9 +100,11 @@ export function bakeGround(m: TileMap, seed: number, topDown = false): Ground {
   const w = m.width;
   const h = m.height;
   // The stand-in ground stays the same size in memory however large the map.
-  const res = Math.max(8, Math.floor((TOPDOWN_PX * BASE_TILES) / Math.max(BASE_TILES, w)));
-  const W = topDown ? w * res : (w + h) * HALF_W;
-  const H = topDown ? h * res : (w + h) * HALF_H;
+  const res = Math.max(4, Math.floor((TOPDOWN_PX * BASE_TILES) / Math.max(BASE_TILES, w)));
+  // Seen from the side, a large map is baked coarser: browsers refuse canvases past about 16,000 pixels.
+  const shrink = topDown ? 1 : Math.ceil(((w + h) * HALF_W) / 13000);
+  const W = topDown ? w * res : Math.ceil(((w + h) * HALF_W) / shrink);
+  const H = topDown ? h * res : Math.ceil(((w + h) * HALF_H) / shrink);
   const offsetX = topDown ? 0 : h * HALF_W;
   const waterV = new Float32Array(w * h);
   const forestV = new Float32Array(w * h);
@@ -149,9 +153,9 @@ export function bakeGround(m: TileMap, seed: number, topDown = false): Ground {
         x = (px + 0.5) / res;
         y = (py + 0.5) / res;
       } else {
-        const sx = px - offsetX;
-        x = py / TILE_H + sx / TILE_W;
-        y = py / TILE_H - sx / TILE_W;
+        const sx = px * shrink - offsetX;
+        x = (py * shrink) / TILE_H + sx / TILE_W;
+        y = (py * shrink) / TILE_H - sx / TILE_W;
       }
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
       // Screen-space coordinates keep texture grain upright in either mode.
@@ -218,8 +222,8 @@ export function bakeGround(m: TileMap, seed: number, topDown = false): Ground {
     }
   }
   ctx.putImageData(img, 0, 0);
-  decorate(ctx, m, seed, offsetX, topDown, res);
-  return { canvas: c, offsetX, water };
+  if (shrink === 1) decorate(ctx, m, seed, offsetX, topDown, res);
+  return { canvas: c, offsetX, water, shrink };
 }
 
 /** Grass tufts, flowers and pebbles, scattered deterministically per tile. */

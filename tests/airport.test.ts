@@ -53,7 +53,7 @@ describe('the airport', () => {
       const spots = new Set(s.entities.filter((id) => s.c.kind[id] === 'fighter').map((id) => `${s.c.position[id].x},${s.c.position[id].y}`));
       expect(spots.size).toBe([4, 6, 8][era - 5]);
     }
-  }, 30_000);
+  });
 
   it('counts aircraft still in the queue, and frees the bay of one that is lost', () => {
     const { s, field } = base(5);

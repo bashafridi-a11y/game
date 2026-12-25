@@ -49,11 +49,22 @@ interface Animal {
   moving: boolean;
 }
 
+/** Where a herd lives. Its animals exist only while the view is near. */
+interface Herd {
+  sp: Species;
+  x: number;
+  z: number;
+  size: number;
+  animals: Animal[] | null;
+}
+/** Tiles round a herd's home that its animals keep to, near enough. */
+const RANGE = 20;
+
 export class Wildlife {
   readonly root = new Group();
-  private animals: Animal[] = [];
+  private herds: Herd[] = [];
 
-  constructor(private m: TileMap, assets: Assets, starts: Array<{ x: number; y: number }>) {
+  constructor(private m: TileMap, private assets: Assets, starts: Array<{ x: number; y: number }>) {
     const herds = Math.round((m.width * m.height) / 380);
     let tries = 0;
     for (let h = 0; h < herds && tries < herds * 40; tries++) {
@@ -64,14 +75,33 @@ export class Wildlife {
       // Forest animals want trees nearby; open-country ones want meadow.
       if (this.treesNear(cx, cz) !== !sp.open) continue;
       h++;
-      const n = sp.herd[0] + Math.floor(Math.random() * (sp.herd[1] - sp.herd[0] + 1));
-      for (let i = 0; i < n; i++) {
-        const x = cx + (Math.random() - 0.5) * 3;
-        const z = cz + (Math.random() - 0.5) * 3;
-        if (!this.open(x, z)) continue;
-        const a = this.make(assets, sp, x, z);
-        if (a) this.animals.push(a);
+      this.herds.push({ sp, x: cx, z: cz, size: sp.herd[0] + Math.floor(Math.random() * (sp.herd[1] - sp.herd[0] + 1)), animals: null });
+    }
+  }
+
+  private gather(h: Herd): Animal[] {
+    const out: Animal[] = [];
+    for (let i = 0; i < h.size; i++) {
+      const x = h.x + (Math.random() - 0.5) * 3;
+      const z = h.z + (Math.random() - 0.5) * 3;
+      if (!this.open(x, z)) continue;
+      const a = this.make(this.assets, h.sp, x, z);
+      if (a) out.push(a);
+    }
+    return out;
+  }
+
+  /** The animals near the view: herds coming near are brought in one a frame, those left far behind are let go. */
+  private *near(view: ViewBox): Generator<Animal> {
+    let room = 1;
+    for (const h of this.herds) {
+      const close = inView(view, h.x - RANGE / 2, h.z - RANGE / 2, RANGE, 1.5);
+      if (!h.animals && close && room-- > 0) h.animals = this.gather(h);
+      else if (h.animals && !close && !inView(view, h.x - RANGE * 2, h.z - RANGE * 2, RANGE * 4, 1.5)) {
+        for (const a of h.animals) this.root.remove(a.obj), a.mixer.stopAllAction();
+        h.animals = null;
       }
+      if (h.animals) yield* h.animals;
     }
   }
 
@@ -121,7 +151,7 @@ export class Wildlife {
 
   /** Advance grazing and wandering; hide animals the player cannot see. */
   update(dt: number, fog: Uint8Array | null, threats: Array<{ x: number; y: number }>, view: ViewBox): void {
-    for (const a of this.animals) {
+    for (const a of this.near(view)) {
       let flee = false;
       if (a.sp.speed > 0) {
         for (const t of threats) {

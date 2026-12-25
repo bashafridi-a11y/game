@@ -52,7 +52,7 @@ describe('unit balance (equal cost, open field)', () => {
     expect(duel('tank', 'cavalry', 6)).toBeGreaterThan(0);
     expect(duel('aircraft', 'tank', 6)).toBeGreaterThan(0);
     expect(duel('ranged', 'aircraft', 6)).toBeGreaterThan(0);
-  }, 30_000);
+  });
 });
 
 describe('AI tactics', () => {
@@ -91,7 +91,7 @@ describe('AI tactics', () => {
     }
     expect({ scouted, tick: s.tick, intel: s.ai[1].intel }).toMatchObject({ scouted: true });
     expect(s.ai[1].intel.infantry).toBeGreaterThan(0);
-  }, 30_000);
+  });
 
   it('pulls a beaten wave back home instead of losing it', () => {
     const s = arena(2);
@@ -131,5 +131,5 @@ describe('AI tactics', () => {
     run(s, 20 * 60 * 3);
     const back = deserialize(serialize(s));
     expect(back.ai).toEqual(s.ai);
-  }, 30_000);
+  });
 });

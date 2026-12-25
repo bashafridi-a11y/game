@@ -41,39 +41,58 @@ function groups(m: TileMap, want: (i: number) => boolean): number[][] {
   return out;
 }
 
-/** Cheapest way over open tiles from any tile in `from` to one where `goal` holds, as tile indices. */
-function route(m: TileMap, cost: Float32Array, from: number[], goal: (i: number) => boolean): number[] | null {
+/** Scratch layers for `route`, kept from search to search: a large map has hundreds of short roads. */
+let dist = new Float32Array(0);
+let prev = new Int32Array(0);
+/** Which search a tile was last reached in, and last settled in. */
+let reached = new Int32Array(0);
+let settled = new Int32Array(0);
+let search = 0;
+
+/** Cheapest way over open tiles from any tile in `from` to one where `goal` holds, as tile indices. Gives up past a cost of `most`. */
+function route(m: TileMap, cost: (i: number) => number, from: number[], goal: (i: number) => boolean, most = Infinity): number[] | null {
   const n = m.width * m.height;
-  const dist = new Float32Array(n).fill(Infinity);
-  const prev = new Int32Array(n).fill(-1);
+  if (dist.length < n) {
+    dist = new Float32Array(n);
+    prev = new Int32Array(n);
+    reached = new Int32Array(n);
+    settled = new Int32Array(n);
+  }
+  search++;
   // Buckets of a tenth of a step: distances are small, and this needs no heap.
   const buckets: number[][] = [];
-  const push = (i: number, d: number) => (buckets[Math.floor(d * 10)] ??= []).push(i);
-  for (const i of from) dist[i] = 0, push(i, 0);
-  const done = new Uint8Array(n);
-  for (let b = 0; b < buckets.length; b++) {
+  const reach = (i: number, d: number, by: number) => {
+    reached[i] = search;
+    dist[i] = d;
+    prev[i] = by;
+    (buckets[Math.floor(d * 10)] ??= []).push(i);
+  };
+  for (const i of from) reach(i, 0, -1);
+  for (let b = 0; b < buckets.length && b < most * 10; b++) {
     const list = buckets[b];
     if (!list) continue;
     for (let k = 0; k < list.length; k++) {
       const c = list[k];
-      if (done[c]) continue;
-      done[c] = 1;
+      if (settled[c] === search) continue;
+      settled[c] = search;
       if (goal(c)) {
         const path = [c];
         while (prev[path[path.length - 1]] >= 0) path.push(prev[path[path.length - 1]]);
         return path.reverse();
       }
+      const here = cost(c);
       const x = c % m.width;
       const y = Math.floor(c / m.width);
       for (let dy = -1; dy <= 1; dy++)
         for (let dx = -1; dx <= 1; dx++) {
           if ((!dx && !dy) || !inBounds(m, x + dx, y + dy)) continue;
           const i = idx(m, x + dx, y + dy);
-          if (!isFinite(cost[i])) continue;
+          const there = cost(i);
+          if (!isFinite(there)) continue;
           // No squeezing diagonally past a cliff corner or into the water.
-          if (dx && dy && (!isFinite(cost[idx(m, x + dx, y)]) || !isFinite(cost[idx(m, x, y + dy)]))) continue;
-          const d = dist[c] + ((cost[i] + cost[c]) / 2) * (dx && dy ? 1.414 : 1);
-          if (d < dist[i] - 1e-4) dist[i] = d, (prev[i] = c), push(i, d);
+          if (dx && dy && (!isFinite(cost(idx(m, x + dx, y))) || !isFinite(cost(idx(m, x, y + dy))))) continue;
+          const d = dist[c] + ((there + here) / 2) * (dx && dy ? 1.414 : 1);
+          if (reached[i] !== search || d < dist[i] - 1e-4) reach(i, d, c);
         }
     }
   }
@@ -122,6 +141,7 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
       }
     cost[i] = c;
   }
+  const pay = (i: number) => cost[i];
   const lines: Tracks['lines'] = [];
   const onRoad = new Uint8Array(n);
   const lay = (path: number[] | null, half: number, fades = false) => {
@@ -140,20 +160,17 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
   const homes = towns.map((t) => near(t, 1.6)).filter((h) => h.length);
   for (let k = 1; k < homes.length; k++) {
     const goal = new Set(homes[k]);
-    lay(route(m, cost, homes[0], (i) => goal.has(i)), ROAD);
+    lay(route(m, pay, homes[0], (i) => goal.has(i)), ROAD);
   }
   for (const h of homes) for (const i of h) onRoad[i] = 1;
-  const roads = () => {
-    const out: number[] = [];
-    for (let i = 0; i < n; i++) if (onRoad[i] && isFinite(cost[i])) out.push(i);
-    return out;
-  };
-  if (!roads().length) return { lines, at: () => 0 };
+  /** The way from the nearest road to a group of tiles, searched from the group: most lie close to one. */
+  const fromRoad = (g: number[], most?: number) => route(m, pay, g, (i) => onRoad[i] === 1 && isFinite(cost[i]), most)?.reverse() ?? null;
+  if (!onRoad.some((v, i) => v === 1 && isFinite(cost[i]))) return { lines, at: () => 0 };
 
   // Up every ramp and a little way on over the high ground.
   for (const g of groups(m, (i) => (m.elev[i] & 1) === 1 && open(m, i))) {
     const mine = new Set(g);
-    const path = route(m, cost, roads(), (i) => mine.has(i));
+    const path = fromRoad(g);
     if (!path) continue;
     // Cross the ramp to the side the road did not come from, and never wander back round by it: on to
     // the next road there if one is near, else a few steps out into the open.
@@ -161,7 +178,7 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
     const base = m.elev[foot];
     const rising = path.length > 1 ? m.elev[path[path.length - 2]] < base : m.elev[foot] < 2;
     const beyond = (i: number) => (rising ? m.elev[i] > base : m.elev[i] < base);
-    const ahead = cost.map((c, i) => (mine.has(i) || beyond(i) ? c : Infinity));
+    const ahead = (i: number) => (mine.has(i) || beyond(i) ? cost[i] : Infinity);
     const join = route(m, ahead, [foot], (i) => beyond(i) && onRoad[i] === 1);
     const over = join && join.length < 16 ? join : (route(m, ahead, [foot], (i) => beyond(i) && steps(m, i, foot) >= 5) ?? route(m, ahead, [foot], beyond));
     lay(over ? [...path, ...over.slice(1)] : path, TRACK, over !== join);
@@ -170,13 +187,13 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
   for (const g of groups(m, (i) => m.terrain[i] === Terrain.Bridge)) {
     if (g.some((i) => onRoad[i])) continue;
     const span = new Set(g);
-    const path = route(m, cost, roads(), (i) => span.has(i));
+    const path = fromRoad(g);
     if (!path) continue;
     const foot = path[path.length - 1];
     const long = Math.max(...g.map((i) => steps(m, i, foot)));
     const seen = new Set(path);
     // Straight across the deck and off the far end, not back the way it came.
-    const deck = cost.map((c, i) => (span.has(i) || (!seen.has(i) && steps(m, i, foot) > long * 0.8) ? c : Infinity));
+    const deck = (i: number) => (span.has(i) || (!seen.has(i) && steps(m, i, foot) > long * 0.8) ? cost[i] : Infinity);
     const join = route(m, deck, [foot], (i) => !span.has(i) && onRoad[i] === 1);
     const over = join && join.length < long + 14 ? join : route(m, deck, [foot], (i) => !span.has(i) && steps(m, i, foot) >= long + 3);
     if (over) lay([...path, ...over.slice(1)], TRACK, over !== join);
@@ -190,8 +207,8 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
         const y = Math.floor(i / m.width) + dy;
         if (inBounds(m, x, y) && isFinite(cost[idx(m, x, y)])) edge.add(idx(m, x, y));
       }
-    const path = route(m, cost, roads(), (i) => edge.has(i));
     // A mine far out in the wilds has no road yet.
+    const path = fromRoad([...edge], 90);
     if (path && path.length < 22) lay(path, TRACK);
   }
 
@@ -199,7 +216,10 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
   const RES = 8;
   const W = m.width * RES;
   const H = m.height * RES;
-  const f = new Float32Array(W * H);
+  // Roads cover few tiles, so only those they touch keep a patch of the field (1-based; 0: no road here).
+  const patch = new Int32Array(n);
+  const patches: Float32Array[] = [];
+  const patchAt = (px: number, py: number) => patch[Math.floor(py / RES) * m.width + Math.floor(px / RES)];
   for (const l of lines) {
     const [ex, ey] = l.pts[l.pts.length - 1];
     for (let k = 0; k < l.pts.length - 1; k++) {
@@ -214,7 +234,11 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
           const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2));
           let v = 1 - Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t) / r;
           if (l.fades) v *= Math.min(1, Math.hypot(x - ex, y - ey) / 2.5);
-          if (v > f[py * W + px]) f[py * W + px] = v;
+          if (v <= 0) continue;
+          const tile = Math.floor(py / RES) * m.width + Math.floor(px / RES);
+          const f = patches[(patch[tile] ||= patches.push(new Float32Array(RES * RES))) - 1];
+          const at = (py % RES) * RES + (px % RES);
+          if (v > f[at]) f[at] = v;
         }
     }
   }
@@ -223,7 +247,9 @@ export function makeTracks(m: TileMap, seed: number, towns: Spot[]): Tracks {
     at(x, y) {
       const px = Math.floor(x * RES);
       const py = Math.floor(y * RES);
-      return px < 0 || py < 0 || px >= W || py >= H ? 0 : f[py * W + px];
+      if (px < 0 || py < 0 || px >= W || py >= H) return 0;
+      const k = patchAt(px, py);
+      return k ? patches[k - 1][(py % RES) * RES + (px % RES)] : 0;
     },
   };
 }

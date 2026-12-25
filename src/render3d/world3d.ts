@@ -558,6 +558,7 @@ export class Renderer3D {
     this.frontier = null;
     this.places = null;
     this.groundMesh = null;
+    this.terrain?.dispose();
     this.terrain = null;
     this.nature = null;
     this.scatter?.dispose();
@@ -674,6 +675,7 @@ export class Renderer3D {
     };
     if (this.scatter) this.scatter.update(this.blocked, view);
     this.terrain?.tick(t);
+    this.terrain?.stream(view);
     this.frontier?.update(s, t);
     this.places?.update(s);
     if (this.wildlife) {

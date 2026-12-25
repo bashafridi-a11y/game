@@ -39,15 +39,15 @@ export interface MapSizeDef {
   blurb: string;
 }
 
-/** How large a skirmish map is. Home to home on foot: roughly 1½, 2 and 2¾ minutes. */
+/** How large a skirmish map is. Home to home on foot: roughly 1½, 3 and 7 minutes. */
 export const MAP_SIZES: MapSizeDef[] = [
-  { id: 'medium', name: 'Medium', tiles: 120, blurb: 'About a minute and a half on foot from home to home.' },
-  { id: 'large', name: 'Large', tiles: 144, blurb: 'About two minutes on foot from home to home, with wide wilds and many mines to claim on the way.' },
-  { id: 'vast', name: 'Vast', tiles: 200, blurb: 'A whole country. Nearly three minutes on foot from home to home, so forward yards and barracks pay off.' },
+  { id: 'small', name: 'Small', tiles: 120, blurb: 'A quick war: about a minute and a half on foot from home to home.' },
+  { id: 'wide', name: 'Medium', tiles: 200, blurb: 'Nearly three minutes on foot from home to home.' },
+  { id: 'grand', name: 'Vast', tiles: 480, blurb: 'A whole continent, 480 tiles across. About seven minutes on foot from home to home, so scouts, forward camps and cavalry count for much.' },
 ];
-export const DEFAULT_MAP_SIZE = 'large';
+export const DEFAULT_MAP_SIZE = 'grand';
 /** Tiles along each side of a story chapter's map. */
-export const STORY_TILES = 120;
+export const STORY_TILES = 480;
 /** Side of the first maps: the training ground, and every game saved before maps grew. */
 export const BASE_TILES = 64;
 

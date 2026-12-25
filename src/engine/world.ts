@@ -1,6 +1,6 @@
 import { KINDS, type EntityKind } from '../entities/types';
 import { RESOURCE_NAME } from './resources';
-import { ResourceKind, SEA_MIN, buildableTerrain, idx, inBounds, isPassable, isSailable, startSpots } from './map';
+import { ResourceKind, SEA_MIN, buildableTerrain, idx, inBounds, isPassable, isSailable, startSpots, Terrain } from './map';
 import { onFrontier } from './frontier';
 import type { EntityId, GameState, ResourceName, Resources } from './state';
 
@@ -126,9 +126,18 @@ export function resourceNameAt(s: GameState, x: number, y: number) {
 /**
  * Walkable regions for one player (gates open for their owner), labelled by a
  * 4-way flood fill; with the key SEA, the sailable regions ships move in.
- * Derived data, cached per tick and never stored in the state.
+ * Derived data, never stored in the state: looked at afresh each tick, but only
+ * filled again when a tile has opened or closed since.
  */
-const regionCache = new WeakMap<GameState, { tick: number; labels: Map<number, Int32Array>; sizes: Map<number, number[]> }>();
+interface Regions {
+  tick: number;
+  open: Uint8Array;
+  labels: Int32Array;
+  sizes: number[];
+}
+const regionCache = new WeakMap<GameState, Map<number, Regions>>();
+let openNow = new Uint8Array(0);
+let queue = new Int32Array(0);
 
 /** Movement key for the open sea (regionLabels, canReach, nearestResource). */
 export const SEA = -2;
@@ -138,58 +147,111 @@ export function moveKey(s: GameState, id: EntityId): number {
   return KINDS[s.c.kind[id]]?.naval ? SEA : s.c.owner[id];
 }
 
-function cacheOf(s: GameState) {
-  let c = regionCache.get(s);
-  if (!c || c.tick !== s.tick) {
-    c = { tick: s.tick, labels: new Map(), sizes: new Map() };
-    regionCache.set(s, c);
+/** With this many tiles changed since the last look, all regions are filled anew. */
+const PATCH = 200;
+/** The eight tiles round a tile, in order, so that neighbours in the list share an edge. */
+const AROUND: Array<[number, number]> = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+
+/**
+ * Bring the regions up to date for a few tiles that opened or closed (a felled tree, a new building).
+ * False if that may have joined or split regions: then they are filled anew.
+ */
+function patch(c: Regions, tiles: Int32Array, now: Uint8Array, w: number): boolean {
+  const { open, labels, sizes } = c;
+  const h = open.length / w;
+  for (const i of tiles) {
+    const x = i % w;
+    const y = (i / w) | 0;
+    // Runs of open tiles in the ring, and the region met across the edges.
+    const ring = AROUND.map(([dx, dy]) => x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && open[i + dy * w + dx] === 1);
+    let label = -1;
+    for (let k = 0; k < 8; k += 2) {
+      if (!ring[k]) continue;
+      const l = labels[i + AROUND[k][1] * w + AROUND[k][0]];
+      if (label >= 0 && l !== label) return false;
+      label = l;
+    }
+    if (now[i]) {
+      open[i] = 1;
+      if (label < 0) label = sizes.push(0) - 1;
+      labels[i] = label;
+      sizes[label]++;
+      continue;
+    }
+    // Closed: the tiles beside it must still be joined round it.
+    let parts = 0;
+    for (let k = 0; k < 8; k += 2) if (ring[k] && !(ring[(k + 7) % 8] && ring[(k + 6) % 8])) parts++;
+    if (parts > 1) return false;
+    open[i] = 0;
+    sizes[labels[i]]--;
+    labels[i] = -1;
   }
+  return true;
+}
+
+function regionsOf(s: GameState, player: number): Regions {
+  let byKey = regionCache.get(s);
+  if (!byKey) regionCache.set(s, (byKey = new Map()));
+  const m = s.map;
+  const w = m.width;
+  const n = w * m.height;
+  let c = byKey.get(player);
+  if (c && c.tick === s.tick && c.open.length === n) return c;
+  if (openNow.length < n) {
+    openNow = new Uint8Array(n);
+    queue = new Int32Array(n);
+  }
+  // The same rules as isSailable and isPassable, read straight from the layers: a large map has 230,000 tiles.
+  const { terrain, resource, occupant, gate } = m;
+  const old = c && c.open.length === n ? c : null;
+  let changed = 0;
+  for (let i = 0; i < n; i++) {
+    const t = terrain[i];
+    let o: number;
+    if (player === SEA) o = t === Terrain.Water || t === Terrain.Ford || t === Terrain.Bridge ? 1 : 0;
+    else {
+      const r = resource[i];
+      o = t !== Terrain.Water && t !== Terrain.Cliff && (r === ResourceKind.None || r === ResourceKind.Crop) && (occupant[i] === 0 || (player >= 0 && gate[i] === player + 1)) ? 1 : 0;
+    }
+    openNow[i] = o;
+    if (old && old.open[i] !== o && changed < PATCH) queue[changed++] = i;
+  }
+  if (old && changed < PATCH && patch(old, queue.slice(0, changed), openNow, w)) {
+    old.tick = s.tick;
+    return old;
+  }
+  const open = openNow.slice(0, n);
+  const labels = new Int32Array(n).fill(-1);
+  const sizes: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!open[i] || labels[i] >= 0) continue;
+    const l = sizes.length;
+    let head = 0;
+    let size = 1;
+    queue[0] = i;
+    labels[i] = l;
+    while (head < size) {
+      const cur = queue[head++];
+      const x = cur % w;
+      if (x < w - 1 && open[cur + 1] && labels[cur + 1] < 0) labels[(queue[size++] = cur + 1)] = l;
+      if (x > 0 && open[cur - 1] && labels[cur - 1] < 0) labels[(queue[size++] = cur - 1)] = l;
+      if (cur + w < n && open[cur + w] && labels[cur + w] < 0) labels[(queue[size++] = cur + w)] = l;
+      if (cur >= w && open[cur - w] && labels[cur - w] < 0) labels[(queue[size++] = cur - w)] = l;
+    }
+    sizes.push(size);
+  }
+  c = { tick: s.tick, open, labels, sizes };
+  byKey.set(player, c);
   return c;
 }
 
 export function regionLabels(s: GameState, player: number): Int32Array {
-  const c = cacheOf(s);
-  const hit = c.labels.get(player);
-  if (hit) return hit;
-  const m = s.map;
-  const w = m.width;
-  const n = w * m.height;
-  const open = player === SEA ? (x: number, y: number) => isSailable(m, x, y) : (x: number, y: number) => isPassable(m, x, y, player);
-  const lab = new Int32Array(n).fill(-1);
-  const sizes: number[] = [];
-  const stack: number[] = [];
-  let next = 0;
-  for (let i = 0; i < n; i++) {
-    if (lab[i] >= 0 || !open(i % w, (i / w) | 0)) continue;
-    lab[i] = next;
-    stack.push(i);
-    let count = 0;
-    while (stack.length) {
-      const cur = stack.pop()!;
-      count++;
-      const x = cur % w;
-      const y = (cur / w) | 0;
-      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-        if (nx < 0 || ny < 0 || nx >= w || ny >= m.height) continue;
-        const j = ny * w + nx;
-        if (lab[j] < 0 && open(nx, ny)) {
-          lab[j] = next;
-          stack.push(j);
-        }
-      }
-    }
-    sizes.push(count);
-    next++;
-  }
-  c.labels.set(player, lab);
-  c.sizes.set(player, sizes);
-  return lab;
+  return regionsOf(s, player).labels;
 }
 
 /** Tile count of each region of `regionLabels(s, player)`. */
 export function regionSizes(s: GameState, player: number): number[] {
-  regionLabels(s, player);
-  return cacheOf(s).sizes.get(player)!;
+  return regionsOf(s, player).sizes;
 }
 
 /**

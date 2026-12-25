@@ -24,7 +24,7 @@ the `epochs.*` localStorage keys, the `epochs-saves` IndexedDB and `SAVE_MAGIC`.
 - `npm test` — Vitest unit tests (sim + math; no DOM)
 - `npm run build` — typecheck + production bundle in `dist/` (three.js core and add-ons are separate chunks)
 - CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on every PR; keep it green.
-- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?fx=low` no ambient occlusion, `?faction=rome|china|persia|saracen|ottoman|ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward, `?size=medium|large|vast` map size, `?map=riverlands` land type (see `entities/maptypes.ts`).
+- URL params: `?seed=123` map seed, `?renderer=2d` pixel renderer, `?fx=low` no ambient occlusion, `?faction=rome|china|persia|saracen|ottoman|ashen|tide|sun|iron` skip the start menu, `?spectate` AI vs AI with the map revealed, `?reveal` no fog, `?speed=8` fast-forward, `?size=small|wide|grand` map size, `?map=riverlands` land type (see `entities/maptypes.ts`).
 
 ## Folder structure
 ```
@@ -164,13 +164,13 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
   - `TileMap` layers: `terrain` (Grass, Water, Shore, Ford, Bridge, Cliff), `biome` (Temperate, Jungle, Desert, Snow; looks only), `elev` (half levels: even = flat level `elev/2`, odd = ramp), `gate` (owner+1 on gate tiles).
   - Water and Cliff block; fords slow ground units (`FORD_SPEED`); bridges are plain ground. Buildings need Grass/Shore on one flat level (`canPlace`). `connectRegions` in `engine/map.ts` cuts ramps so every open tile is reachable (tested for every map type).
   - High ground: a shooter on a higher level deals `HIGH_GROUND` (×1.25) damage.
-- **Map sizes** (`MAP_SIZES` in `entities/maptypes.ts`): Medium 120, Large 144 (default), Vast 200 tiles a side; the story plays on `STORY_TILES` (120). Training, older saves and `createGame`'s default stay at `BASE_TILES` (64), so never assume a size:
-  - Homes come from `startSpots(size)`, sea reach from `coastRange(size)`; waystones, caches, wild mines and river crossings grow with the map. Anything timed by a march (raids, last waves, countdowns) adds `longerRoad(s)`, which is 0 at 64.
-  - `groupMove` finds one long road for the whole group and the others join it (`byRoad` in `systems/movement.ts`); a search per soldier would stall the game on a large map.
-  - `connectRegions` runs a flood fill per cliff it opens, so keep that loop plain and fast.
+- **Map sizes** (`MAP_SIZES` in `entities/maptypes.ts`): Small 120, Medium 200, Vast 480 tiles a side (default; ids `small`, `wide`, `grand`); every chapter of the story plays on `STORY_TILES` (480). BASH's rule: around 480 x 480, opponents far apart. Training, older saves and `createGame`'s default stay at `BASE_TILES` (64), and saves of 120, 144 and 200 tiles are still played, so never assume a size:
+  - Homes come from `startSpots(size)` (far corners: about 565 tiles, 7 minutes on foot at 480), sea reach from `coastRange(size)`; waystones, caches, wild mines and river crossings grow with the map. Anything timed by a march (raids, last waves, countdowns) adds `longerRoad(s)`, which is 0 at 64.
+  - **Story sites lie on the real road** (`systems/mission.ts`): `roadTo` walks it, `along(road, share, side)` is a spot beside it, `closeBy` keeps what the player must guard within reach of home, `column` puts a wave on the road about two minutes out (never march one from the far corner). A share of the straight line drifts into woods and water. After changing a chapter's seed or layout, play it in a test (`tests/campaign*.test.ts`) and look at its opening in a screenshot. `clearView` fells trees that would hide the player's people.
+  - Nothing may cost a look at every tile per tick or frame (230,000 of them) beyond one plain loop. `regionLabels` is patched for single tiles and filled anew only when regions join or split (compare labels, never keep them for later ticks); `findPath` leans toward far goals; `openGoal` swaps a goal nobody can walk to for the nearest open tile (above 200 tiles a search would walk the whole land); `groupMove` finds one road and the others join it (`byRoad`); `connectRegions` uses one flood fill and a union-find.
+  - Drawing follows the view: ground and water squares of 24 tiles are made as they come near (`stream` in `terrain3d.ts`, `landMesh` with an `Area`), splat maps are a window that travels with the camera, `scatter.ts` scans only the chunks in view plus a few more a frame, wildlife appears near the view, fog is projected in blocks.
+  - `serialize` writes map layers as runs (`r`); `deserialize` also reads the plain lists (`d`) of older saves.
   - A loaded save may have another size than the running game: `Camera.setMap` and `Minimap.layOut` follow it.
-  - Drawing: the ground is cut into 24-tile squares (`cells` in `render3d/cliffs.ts`) and `SoftFog.update` works out only the fog in view.
-  - `clearView` in `systems/mission.ts` fells trees that would hide the player's people when a chapter opens. After changing a chapter's seed or the story size, look at its opening in a screenshot.
 - **Fortifications**: `wall`, `gate` (1 tile, built in lines with the `buildLine` command, two clicks in the HUD) and the towers and castle below. `KindDef.fortification` marks walls and gates: they don't keep a player alive and soldiers prefer them as targets. A gate lets its owner through (`isPassable(m, x, y, player)`; movement uses `passableFn(s, owner)`).
 - **Towers and castles** (`entities/defences.ts`): guard towers come in two types only (BASH's rule): `tower` (arrows, then bullets; hits aircraft) and `bombard` (stones, then shells: long-range blast, `minRange`, no anti-air), which becomes `rockettower` in the Modern Era. Air defence (`flak`) and the ground launchers are separate. `castle`: 4×4, era 3, 4 to 6 shots at once, garrison 15, housing 10, trains unique, cavalry, siege and hero.
   - `KindDef.becomes` (`kind`, `era`): with `retired`, the kind can no longer be built from that era (`unlocked`), and `renewTowers` (`engine/stats.ts`) turns standing ones into the new kind, keeping level, garrison and share of health. `normalizeState` turns the removed repeater and fire towers of older saves into `tower`.
@@ -353,4 +353,4 @@ screenY = (x + y) * TILE_H / 2        y = screenY / TILE_H - screenX / TILE_W
 27. ✅ Repair workshop for damaged siege engines and vehicles (`systems/mend.ts`, `render3d/works3d.ts`).
 28. ✅ Airport with bays: aircraft park, take off, fly home and land (`systems/airport.ts`, `render3d/airport3d.ts`).
 29. ✅ Finished buildings and towers can be moved (`systems/relocate.ts`).
-30. ✅ Lands of 120 to 200 tiles with homes two to four times as far apart (`MAP_SIZES`).
+30. ✅ Lands of 120 to 480 tiles, the whole story on 480, homes in far corners (`MAP_SIZES`).

@@ -680,14 +680,39 @@ const TYPED: Record<string, { from(a: number[]): ArrayBufferView }> = {
   Float32Array,
 };
 
-/** Round-trip safe serialization (typed arrays encoded as plain arrays). */
+/** A map layer as runs of equal values, "value*length" or just "value": mostly long runs, so a fraction of the size. */
+function runs(a: ArrayLike<number>): string {
+  const out: string[] = [`${a.length}`];
+  for (let i = 0; i < a.length; ) {
+    let j = i + 1;
+    while (j < a.length && a[j] === a[i]) j++;
+    out.push(j - i > 1 ? `${a[i]}*${j - i}` : `${a[i]}`);
+    i = j;
+  }
+  return out.join(' ');
+}
+
+function unruns(layer: (typeof TYPED)[string], text: string): ArrayBufferView {
+  const parts = text.split(' ');
+  const out = new Array<number>(Number(parts[0]));
+  let at = 0;
+  for (let k = 1; k < parts.length; k++) {
+    const [v, n] = parts[k].split('*');
+    if (n) out.fill(Number(v), at, at + Number(n));
+    else out[at] = Number(v);
+    at += n ? Number(n) : 1;
+  }
+  return layer.from(out);
+}
+
+/** Round-trip safe serialization (typed arrays as runs; `deserialize` also reads the plain lists of older saves). */
 export function serialize(s: GameState): string {
-  return JSON.stringify(s, (_k, v) => (ArrayBuffer.isView(v) ? { __ta: v.constructor.name, d: Array.from(v as Uint8Array) } : v));
+  return JSON.stringify(s, (_k, v) => (ArrayBuffer.isView(v) ? { __ta: v.constructor.name, r: runs(v as Uint8Array) } : v));
 }
 
 export function deserialize(json: string): GameState {
   return JSON.parse(json, (_k, v) => {
-    if (v && typeof v === 'object' && '__ta' in v) return TYPED[v.__ta].from(v.d);
+    if (v && typeof v === 'object' && '__ta' in v) return 'r' in v ? unruns(TYPED[v.__ta], v.r) : TYPED[v.__ta].from(v.d);
     return v;
   });
 }
