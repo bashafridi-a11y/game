@@ -1,5 +1,6 @@
 import {
   BackSide,
+  Box2,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -20,6 +21,7 @@ import {
   ShaderMaterial,
   SphereGeometry,
   type Texture,
+  Vector2,
   type WebGLRenderer,
 } from 'three';
 import { ResourceKind, Terrain, idx, type TileMap } from '../engine/map';
@@ -27,6 +29,7 @@ import { Biome } from '../entities/maptypes';
 import { landMesh, type Land } from './cliffs';
 import { meadow, noiseField, smooth, swell } from './groundFields';
 import { inView, type ViewBox } from './scatter';
+import type { SeenLand } from './seenLand';
 import type { Tracks } from './tracks';
 import { makeWater } from './water3d';
 
@@ -89,8 +92,8 @@ export interface TerrainMeshes {
   ground: Object3D;
   water: Mesh;
   tick: (seconds: number) => void;
-  /** Make the land in view, and a little of what lies round it. */
-  stream: (view: ViewBox) => void;
+  /** Make the seen land in view, and a little of what lies round it. */
+  stream: (view: ViewBox, seen: SeenLand) => void;
   dispose: () => void;
 }
 
@@ -132,7 +135,7 @@ function noiseTexture(): DataTexture {
 }
 let noise: DataTexture | null = null;
 
-export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land): TerrainMeshes {
+export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land, gl: Pick<WebGLRenderer, 'copyTextureToTexture'>): TerrainMeshes {
   const w = m.width;
   const h = m.height;
   // Tile fields, then blurred once so blends spread over neighbouring tiles.
@@ -281,10 +284,24 @@ export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land
         splat4[o + 1] = pack(((relief[i - rw] - relief[i + rw]) * RES) / 2);
         splat4[o + 2] = Math.min(1, Math.max(0, relief[i] / 1.4)) * 255;
       }
-      for (const t of maps) t.addUpdateRange((row + (px0 % W)) * 4, pw * 4);
     }
-    for (const t of maps) t.needsUpdate = true;
+    send(px0 % W, py0 % H, pw, ph);
   }
+  /** Hand one painted square to the graphics card as a whole: row by row it is hundreds of calls, each with its own check of the whole map. */
+  const parcel = new DataTexture(new Uint8Array((SQUARE * RES) ** 2 * 4), SQUARE * RES, SQUARE * RES, RGBAFormat);
+  const send = (x: number, y: number, pw: number, ph: number) => {
+    const to = new Vector2(x, y);
+    const area = new Box2(new Vector2(0, 0), new Vector2(pw, ph));
+    const side = SQUARE * RES;
+    const data = parcel.image.data as Uint8Array;
+    splats.forEach((from, k) => {
+      for (let row = 0; row < ph; row++) {
+        const at = ((y + row) * W + x) * 4;
+        data.set(from.subarray(at, at + pw * 4), row * side * 4);
+      }
+      gl.copyTextureToTexture(parcel, maps[k], area, to);
+    });
+  };
   const maps = splats.map((data) => {
     const t = new DataTexture(data, W, H, RGBAFormat);
     t.magFilter = LinearFilter;
@@ -373,7 +390,7 @@ export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land
   let frame = 0;
   let halfDone = -1;
   const reaches = (q: Square, v: ViewBox) => inView(v, q.x * SQUARE - (q.x ? 0 : PAD), q.y * SQUARE - (q.y ? 0 : PAD), SQUARE + (q.x && q.y && q.x < cols - 1 && q.y < rows - 1 ? 0 : PAD), RISE);
-  const stream = (view: ViewBox) => {
+  const stream = (view: ViewBox, seen: SeenLand) => {
     frame++;
     const near: number[] = [];
     const taken = new Set<number>();
@@ -381,7 +398,11 @@ export function makeTerrain(m: TileMap, seed: number, tracks: Tracks, land: Land
     for (let k = 0; k < squares.length; k++) {
       const q = squares[k];
       if (!reaches(q, wide)) continue;
-      if (!reaches(q, view)) {
+      const open = seen.near(q.x * SQUARE, q.y * SQUARE, SQUARE);
+      if (q.mesh) q.mesh.visible = open;
+      // Land about to be explored is made ready; land deep in the fog can wait.
+      if (!open && !seen.near(q.x * SQUARE, q.y * SQUARE, SQUARE, 2)) continue;
+      if (!open || !reaches(q, view)) {
         near.push(k);
         continue;
       }
