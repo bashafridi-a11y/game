@@ -297,7 +297,7 @@ export function aiSystem(s: GameState): void {
 
 /** What the AI likes to have of everything, what it keeps when selling, and the least it takes for a lot. */
 const SHORT = 150;
-const HEAP = 400;
+const HEAP = 300;
 const FAIR = 45;
 
 /** Sell a lot of whatever lies about in heaps for what is shortest, counting what the next era needs. */
@@ -584,8 +584,11 @@ function think(s: GameState, p: number): void {
     const put: Partial<Resources> = saving ? (ahead?.advanceCost ?? {}) : {};
     const spare = (c: Partial<Resources>, keep: number) =>
       (['wood', 'food', 'gold', 'stone'] as const).every((r) => !c[r] || res[r] - c[r]! - (put[r] ?? 0) >= (r === 'wood' ? keep : keep / 2));
+    // A market soon pays for itself where something lies in heaps, so then it does not wait for the savings.
+    const heaps = (['wood', 'food', 'gold', 'stone'] as const).some((r) => res[r] >= HEAP + (ahead?.advanceCost[r] ?? 0));
+    const ready = (k: EntityKind) => (k === 'market' && heaps) || spare(costOf(k, pl.faction), 60);
     const add = ([['market', 1], ['mint', pl.era >= 4 ? 2 : 1]] as const).find(([k, n]) => available(s, p, k) && mine(s, p, k).length < n);
-    if (add && pl.era >= 2 && workers.length >= 14 && army.length >= 6 && sites.length < 2 && spare(costOf(add[0], pl.faction), 200)) build(add[0], home, 5, 16);
+    if (add && pl.era >= 2 && workers.length >= 14 && army.length >= 6 && sites.length < 2 && ready(add[0])) build(add[0], home, 5, 16);
     const rise = mine(s, p, 'mint').find((id) => !blockReason(s, id, 'fortify') && spare(itemCost(s, id, 'fortify')!, 150));
     if (rise !== undefined) issue(s, { type: 'train', player: p, ids: [rise], item: 'fortify' });
     marketThink(s, p, ahead?.advanceCost ?? {}); // the next era's price is not for sale
