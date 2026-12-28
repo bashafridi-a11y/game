@@ -1,3 +1,4 @@
+import { rowsOf, type Shape } from '../entities/formations';
 import type { StudyId } from '../entities/studies';
 import { ASH, BRASS, GRAIN, IRON, LEAF, LINEN, STEEL, ball, drawResource, drawTool, glyphCanvas, shape, stroke, type G, type Ramp, type ResourceGlyph } from './glyphs';
 
@@ -226,6 +227,28 @@ export function goodsIcon(kind: ResourceGlyph, into: boolean, size = 60): HTMLCa
     const d = into ? 'M1.6 20.6L8.4 20.6M5.6 17.8L8.6 20.6L5.6 23.2' : 'M15.4 20.6L22.2 20.6M19.4 17.8L22.4 20.6L19.4 23.2';
     stroke(g, d, 2.6, 'rgba(30, 22, 16, 0.85)');
     stroke(g, d, 1.5, into ? '#a6dc78' : '#f0d48a');
+  }, size);
+  cache.set(key, c);
+  return c;
+}
+
+/** Formation buttons: the shape as men seen from above, marching up the button; `loose` is no formation at all. */
+export function formationIcon(shape: Shape | 'loose', size = 60): HTMLCanvasElement {
+  const key = `formation|${shape}|${size}`;
+  const c = cache.get(key) ?? glyphCanvas((g) => {
+    const rows = shape === 'loose' ? [] : rowsOf(shape, [{ ranks: 12, line: 6, arrow: 10, diamond: 9, column: 8 }[shape]]);
+    const [dx, dy] = shape === 'line' ? [3.7, 0] : [4.3, 4.3];
+    const men: Array<[number, number]> = shape === 'loose' ? [[5, 8], [11.5, 4.5], [18.5, 9], [8, 15.5], [14.5, 13], [19.5, 18.5], [4.5, 20]]
+      : rows.flatMap((n, r) => Array.from({ length: n }, (_, i): [number, number] => [12 + (i - (n - 1) / 2) * dx, 12 + (r - (rows.length - 1) / 2) * dy]));
+    for (const [x, y] of men) {
+      g.beginPath();
+      g.arc(x, y, 1.55, 0, Math.PI * 2);
+      g.fillStyle = '#f0d48a';
+      g.fill();
+      g.lineWidth = 0.5;
+      g.strokeStyle = 'rgba(30, 22, 16, 0.85)';
+      g.stroke();
+    }
   }, size);
   cache.set(key, c);
   return c;

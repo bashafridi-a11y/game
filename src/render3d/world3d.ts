@@ -124,6 +124,8 @@ type OverlayState = {
   rally?: RallyFlag[];
   scans?: ScanMark[];
   guards?: GuardMark[];
+  /** Where each soldier of a group just sent off in formation will stand; `fade` 1 to 0. */
+  places?: { spots: Array<[number, number]>; fade: number } | null;
   attacks?: { lines: AttackLines[]; age: number };
   ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number; level?: number; line?: Array<[number, number, boolean]> } | null;
 };
@@ -1641,6 +1643,20 @@ export class Renderer3D {
         b.lineWidth = 1.6;
         b.beginPath();
         b.ellipse(x, y, r, r / 2, 0, 0, Math.PI * 2);
+        b.stroke();
+      }
+      b.globalAlpha = 1;
+    }
+    if (overlay.places) {
+      b.globalAlpha = Math.min(1, overlay.places.fade * 1.6) * 0.85;
+      b.strokeStyle = 'rgba(20, 30, 12, 0.7)';
+      b.fillStyle = ORDER_COL.move!;
+      b.lineWidth = 0.7;
+      for (const [px, py] of overlay.places.spots) {
+        const p = worldToScreen(px, py);
+        b.beginPath();
+        b.ellipse(p.x - left, p.y - top - groundY(m, px, py) * HEIGHT_PX, 4.4, 2.2, 0, 0, Math.PI * 2);
+        b.fill();
         b.stroke();
       }
       b.globalAlpha = 1;

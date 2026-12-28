@@ -7,6 +7,7 @@ import { grounded } from '../systems/airport';
 import { canFell, treeUnder } from '../systems/fell';
 import type { Camera } from '../render/camera';
 import { HEIGHT_PX } from '../render3d/camera3d';
+import { sendMarch } from './drill';
 import { settings } from './settings';
 import { idleWorkers } from './workers';
 
@@ -320,7 +321,7 @@ export class SelectionController {
       this.marker = { x: w.x, y: w.y, age: 0 };
       return;
     }
-    this.cmds.push({ type: 'move', player: this.player, ids: units, x: w.x, y: w.y, formation: settings().formation });
+    sendMarch(this.s, this.cmds, 'move', this.player, units, w.x, w.y);
     this.marker = { x: w.x, y: w.y, age: 0 };
   }
 }

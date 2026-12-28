@@ -11,6 +11,7 @@ import { alarmSystem } from './alarm';
 import { garrisonSystem } from './garrison';
 import { mendSystem } from './mend';
 import { moraleSystem } from './morale';
+import { marchSystem } from './march';
 import { movementSystem } from './movement';
 import { productionSystem } from './production';
 import { victorySystem } from './victory';
@@ -47,6 +48,7 @@ export const SYSTEMS: System[] = [
   (s) => garrisonSystem(s),
   (s) => digInSystem(s),
   (s) => mendSystem(s),
+  (s) => marchSystem(s),
   (s) => movementSystem(s),
   (s) => frontierSystem(s),
   (s) => reconSystem(s),

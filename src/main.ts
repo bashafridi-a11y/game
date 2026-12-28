@@ -42,7 +42,8 @@ import { Tutorial } from './ui/tutorial';
 import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
 import { StoryIntro } from './ui/storyIntro';
 import { hasScript, startMission } from './systems/mission';
-import { isKey, settings } from './ui/settings';
+import { forgetMarches, marchPlaces, sendMarch } from './ui/drill';
+import { isKey } from './ui/settings';
 import { isTyping } from './ui/input';
 import { installBackKeyGuard } from './ui/backKey';
 import { SaveManager, pickSaveFromMenu, applyMenuExtras, type Loaded } from './save/manager';
@@ -137,7 +138,7 @@ hud.onAttackMove = () => {
   selection.override = {
     click: (wx, wy) => {
       const army = selection.ownSelected().filter((id) => state.c.combat[id] && !state.c.worker[id]);
-      if (army.length) commands.push({ type: 'attackMove', player: LOCAL_PLAYER, ids: army, x: wx, y: wy, formation: settings().formation });
+      if (army.length) sendMarch(state, commands, 'attackMove', LOCAL_PLAYER, army, wx, wy);
       selection.marker = { x: wx, y: wy, age: 0 };
       selection.override = null;
       canvas.style.cursor = '';
@@ -236,6 +237,7 @@ saves.onLoaded = () => {
   cam.setMap(state.map.width, state.map.height);
   prev.clear();
   selected.clear();
+  forgetMarches();
   selection.override?.cancel();
   vis.reset();
   renderer.reset?.();
@@ -421,7 +423,7 @@ startLoop({
       }
     }
     tutorial?.update(performance.now());
-    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), scans: scanMarks(state, spectate ? -1 : LOCAL_PLAYER, scanAim && input.mouse.inside ? cam.viewToWorld(input.mouse.x, input.mouse.y) : null), guards: guardMarks(state, selected, LOCAL_PLAYER, { prev, alpha: lastAlpha }), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
+    renderer.render(state, cam, dt, hover, selected, { prev, alpha: lastAlpha }, { box: selection.box, marker: selection.marker, rally: rallyFlags(state, selected, LOCAL_PLAYER), scans: scanMarks(state, spectate ? -1 : LOCAL_PLAYER, scanAim && input.mouse.inside ? cam.viewToWorld(input.mouse.x, input.mouse.y) : null), places: marchPlaces(state, selection.ownSelected(), performance.now()), guards: guardMarks(state, selected, LOCAL_PLAYER, { prev, alpha: lastAlpha }), attacks: { lines: attackLines(state, selected, LOCAL_PLAYER, vis.canSee, { prev, alpha: lastAlpha }), age: attackAge }, ghost: input.mouse.inside ? placement.ghost(input.mouse.x, input.mouse.y) : null }, vis);
     saves.afterRender();
     minimapTimer += dt;
     if (minimapTimer > 100) {

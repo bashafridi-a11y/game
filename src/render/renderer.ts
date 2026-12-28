@@ -142,6 +142,7 @@ export class Renderer {
       rally?: RallyFlag[];
       scans?: ScanMark[];
       guards?: GuardMark[];
+      places?: { spots: Array<[number, number]>; fade: number } | null;
       attacks?: { lines: AttackLines[]; age: number };
       ghost?: { kind: EntityKind; x: number; y: number; valid: boolean; player: number } | null;
     },

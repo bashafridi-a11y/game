@@ -33,7 +33,7 @@ function ahead(s: GameState, target: EntityId, ticks: number): [number, number] 
   let [x, y] = centre(s, target);
   const mv = s.c.mover[target];
   if (!mv) return [x, y];
-  let left = Math.min(speedFor(s, target), mv.cap ?? Infinity) * ticks * SIM_DT;
+  let left = Math.min(speedFor(s, target), mv.pace ?? mv.cap ?? Infinity) * ticks * SIM_DT;
   for (let i = 0; i + 1 < mv.path.length && left > 0; i += 2) {
     const d = Math.hypot(mv.path[i] - x, mv.path[i + 1] - y);
     const k = d <= left ? 1 : left / d;
