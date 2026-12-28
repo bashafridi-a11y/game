@@ -953,7 +953,10 @@ export function makePoser(inst: Object3D, spec: FolkSpec, team: string): Poser {
   });
   const [right, left] = arms;
   const held = (k: Weapon | Tool | Offhand) => piece(`prop|${k}|${team}`, () => makeProp(k, team));
-  for (const a of arms) a.hand.add(a.item);
+  for (const a of arms) {
+    a.item.userData.loose = true; // turns in the hand (see stitch.ts)
+    a.hand.add(a.item);
+  }
   if (spec.right) right.item.add(held(spec.right));
   if (spec.left) left.item.add(held(spec.left));
   // The gatherer's tools; the last one used stays in hand between jobs.
