@@ -86,23 +86,24 @@ describe('ground squares', () => {
 
 describe('the widest land', () => {
   it('puts the homes in far corners, minutes of marching apart', () => {
-    expect(STORY_TILES).toBe(480);
-    expect(mapSizeOf(undefined).tiles).toBe(480);
-    const [a, b] = startSpots(480);
-    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(550);
-    for (const v of [a.x, a.y, 480 - b.x, 480 - b.y]) expect(v).toBeGreaterThanOrEqual(30);
+    expect(STORY_TILES).toBe(336);
+    expect(mapSizeOf(undefined).tiles).toBe(336);
+    const [a, b] = startSpots(336);
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(355);
+    for (const v of [a.x, a.y, 336 - b.x, 336 - b.y]) expect(v).toBeGreaterThanOrEqual(30);
   });
 
   it.each(TYPES)('%s: can be walked from home to home', (mapType) => {
-    const s = createGame(1, 480, { mapType, frontier: true });
-    const [a, b] = startSpots(480);
+    const s = createGame(1, 336, { mapType, frontier: true });
+    const [a, b] = startSpots(336);
     expect(canReach(s, 0, a.x + 4, a.y + 4, b.x - 5, b.y - 5, b.x + 5, b.y + 5)).toBe(true);
     expect(s.frontier!.stones.length).toBeGreaterThanOrEqual(2);
     expect(s.frontier!.caches.length).toBeGreaterThanOrEqual(10);
   });
 
-  it('saves small and loads the same, and still reads the plain lists of older saves', () => {
-    const s = createGame(2, 480);
+  // Games begun when the widest land was 480 tiles a side are still played.
+  it.each([336, 480])('saves small and loads the same at %i tiles, and still reads the plain lists of older saves', (size) => {
+    const s = createGame(2, size);
     const text = serialize(s);
     expect(text.length).toBeLessThan(1_000_000);
     expect(deserialize(text)).toEqual(s);
@@ -111,8 +112,8 @@ describe('the widest land', () => {
   });
 
   it('an order onto rock or a building leads to the nearest open ground, without searching the whole land', () => {
-    const s = createGame(1, 480, { ai: [false, false], frontier: true });
-    const [, b] = startSpots(480);
+    const s = createGame(1, 336, { ai: [false, false], frontier: true });
+    const [, b] = startSpots(336);
     const id = armyOf(s, 0)[0];
     const lab = regionLabels(s, 0);
     // The enemy's own town hall stands there.
@@ -120,7 +121,7 @@ describe('the widest land', () => {
     const mv = s.c.mover[id];
     expect(Math.hypot(mv.goalX - b.x, mv.goalY - b.y)).toBeLessThan(6);
     const p = s.c.position[id];
-    expect(lab[Math.floor(mv.goalY) * 480 + Math.floor(mv.goalX)]).toBe(lab[Math.floor(p.y) * 480 + Math.floor(p.x)]);
+    expect(lab[Math.floor(mv.goalY) * 336 + Math.floor(mv.goalX)]).toBe(lab[Math.floor(p.y) * 336 + Math.floor(p.x)]);
   });
 
   it('notices at once when the way is walled off or opened', () => {

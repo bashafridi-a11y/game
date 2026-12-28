@@ -129,6 +129,10 @@ function clothMat(kind: 'heraldic' | 'trim' | 'woven' | 'cloak', team: string): 
 }
 
 const plumeMats = new Map<string, MeshStandardMaterial>();
+let pale: MeshStandardMaterial | null = null;
+/** Undyed feathers. */
+const paleMat = (): MeshStandardMaterial => (pale ??= new MeshStandardMaterial({ color: '#f2efe6', roughness: 1 }));
+
 function plumeMat(team: string): MeshStandardMaterial {
   let m = plumeMats.get(team);
   if (!m) plumeMats.set(team, (m = new MeshStandardMaterial({ color: new Color(team).lerp(new Color('#ffffff'), 0.15), roughness: 1 })));
@@ -405,10 +409,10 @@ export function adornRider(inst: Object3D, team: string, crested = true): void {
   crest.position.set(-0.01, 2.545, -0.08);
   head.push(crest);
   // Plume: a sweep of feathers in the team colour, tipped pale, falling back over the shoulders.
-  const pale = new MeshStandardMaterial({ color: '#f2efe6', roughness: 1 });
+  const tip = paleMat();
   for (let i = 0; i < 9; i++) {
     const t = i / 8;
-    const f = mesh(new SphereGeometry(0.045, 8, 6), i % 3 === 2 ? pale : plumeMat(team));
+    const f = mesh(new SphereGeometry(0.045, 8, 6), i % 3 === 2 ? tip : plumeMat(team));
     f.scale.set(0.45, 0.5, 2.2);
     f.position.set(-0.01 + (i % 2 ? 0.02 : -0.02), 2.6 + Math.sin(t * 2.4) * 0.05 - t * t * 0.15, -0.03 - t * 0.4);
     f.rotation.x = -0.2 - t * 0.8;
@@ -497,7 +501,7 @@ export function adornRank(inst: Object3D, rank: number, team: string, plumed: bo
     } else {
       for (let i = 0; i < 5; i++) {
         const t = i / 4;
-        const f = mesh(new SphereGeometry(0.035, 8, 6), i === 4 ? new MeshStandardMaterial({ color: '#f2efe6', roughness: 1 }) : plumeMat(team));
+        const f = mesh(new SphereGeometry(0.035, 8, 6), i === 4 ? paleMat() : plumeMat(team));
         f.scale.set(0.45, 2.1, 0.5);
         f.position.set(head.x + (i % 2 ? 0.012 : -0.012), head.y + 0.27 + t * 0.03, head.z - 0.02 - t * 0.06);
         f.rotation.x = -0.25 - t * 0.5;

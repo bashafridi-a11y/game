@@ -44,6 +44,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { treeMaterials } from './trees';
 import { masonryRubble } from './rubble';
+import { castAlone } from './stitch';
 import { Xray, behindCover } from './xray';
 import { HALF_W, worldToScreen } from '../engine/iso';
 import { Terrain, ResourceKind, idx, inBounds } from '../engine/map';
@@ -416,6 +417,7 @@ export class Renderer3D {
     this.gl.toneMapping = ACESFilmicToneMapping;
     this.gl.toneMappingExposure = 1.15;
     this.gl.shadowMap.enabled = true;
+    castAlone(this.gl.shadowMap);
     this.gl.shadowMap.type = PCFShadowMap;
     this.gl.setClearColor('#0d0b08');
     this.ctx = overlay.getContext('2d')!;
