@@ -11,8 +11,8 @@ vi.mock('../src/engine/pathfinding', async (load) => {
 });
 
 it('an army scattered over the land finds a road or two between them, not one each', () => {
-  const s = createGame(1, 336, { ai: [false, false], frontier: true });
-  const [a, b] = startSpots(336);
+  const s = createGame(1, 268, { ai: [false, false], frontier: true });
+  const [a, b] = startSpots(268);
   // Ten soldiers ahead (they come first in line) and ten more far behind them.
   const mine = [90, 10].flatMap((on) => nearestFreeTiles(s.map, a.x + on, a.y + on, 10, passableFn(s, 0), 20).map(([x, y]) => spawn(s, 'melee', 0, x + 0.5, y + 0.5)));
   expect(mine).toHaveLength(20);
