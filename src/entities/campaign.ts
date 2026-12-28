@@ -184,7 +184,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'wildwood',
     lands: [{ side: 'enemy', biome: Biome.Snow, reach: 0.85 }],
     landNote: 'Deep green woods round Hollowmere; the Ashen hunting grounds lie in the frosted hills beyond.',
-    seed: 4207,
+    seed: 4208,
     enemy: 'ashen',
     hero: 'kell',
     briefing: [
@@ -250,7 +250,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'greenvale',
     lands: [],
     landNote: 'Open green country all the way to the sea market at Saltmouth.',
-    seed: 96,
+    seed: 6250,
     enemy: 'ashen',
     hero: 'bryn',
     briefing: [

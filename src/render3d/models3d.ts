@@ -16,6 +16,7 @@ import { makeTown } from './town3d';
 import { craftPaint, repaint } from './craftKit';
 import { LOOKS } from './nations3d';
 import { type Waterline, waterline } from './wake';
+import { stitch } from './stitch';
 import { lightFigure } from './figureShade';
 import { pbrTex, realSurface, surfaceSet } from './pbr';
 import type { Anim3, Tool3 } from './units3d';
@@ -326,6 +327,7 @@ export function makeModelUnit(assets: Assets, kind: EntityKind, era: number, fac
       if (spec.rigH) v.scale.set(STOUT, 1, STOUT);
       lightFigure(v);
       gun = v.getObjectByName('prop') ?? null;
+      stitch(v, `${kind}|${era}|${faction}|${color}|${rank}|${gear}|${variant}`);
     }
     body.add(v);
     const b = assets.box(spec.ride)!;

@@ -1,4 +1,5 @@
 import { GreaterDepth, type Mesh, type Object3D, ShaderMaterial, SkinnedMesh, Color, Mesh as MeshImpl } from 'three';
+import { SHAPE, castOnly } from './stitch';
 import { ResourceKind, idx, inBounds, type TileMap } from '../engine/map';
 
 /**
@@ -7,7 +8,8 @@ import { ResourceKind, idx, inBounds, type TileMap } from '../engine/map';
  *
  * Each mesh of the unit gets a twin drawn after the scenery and before the units themselves, only
  * where the scenery is nearer to the camera. The units then draw over their own twins, so a unit in
- * the open looks as it always did. The twin exists and draws only while something could hide the unit.
+ * the open looks as it always did. A figure sewn together (stitch.ts) already has one mesh of its whole
+ * shape, which casts its shadow; that serves as the twin. The twin exists and draws only while something could hide the unit.
  */
 
 /** Draw order among opaque things: scenery 0, twins, then units. */
@@ -76,11 +78,14 @@ export function behindCover(m: TileMap, x: number, y: number): boolean {
 /** The see-through twins of one unit. */
 export class Xray {
   private twins: Mesh[] | null = null;
+  private shape: Mesh | null = null;
   private on = false;
 
   constructor(private unit: Object3D, private color: string) {
     unit.traverse((o) => {
-      if ((o as Mesh).isMesh) o.renderOrder = UNIT_ORDER;
+      if (!(o as Mesh).isMesh) return;
+      o.renderOrder = o.name === SHAPE ? TWIN_ORDER : UNIT_ORDER;
+      if (o.name === SHAPE) this.shape = o as Mesh;
     });
   }
 
@@ -89,12 +94,13 @@ export class Xray {
     this.on = on;
     if (on && !this.twins) this.twins = this.build();
     for (const t of this.twins ?? []) t.visible = on;
+    if (this.shape) this.shape.material = on ? twinMaterial(this.color) : castOnly;
   }
 
   private build(): Mesh[] {
     const src: Mesh[] = [];
     this.unit.traverse((o) => {
-      if ((o as Mesh).isMesh && o.name !== 'ink') src.push(o as Mesh);
+      if ((o as Mesh).isMesh && o.name !== 'ink' && o.name !== SHAPE && !o.userData.shaped) src.push(o as Mesh);
     });
     const mat = twinMaterial(this.color);
     return src.map((o) => {
