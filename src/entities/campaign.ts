@@ -150,7 +150,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'riverlands',
     lands: [{ side: 'enemy', biome: Biome.Snow, reach: 0.75 }],
     landNote: 'Green river meadows; the raiders come down from the cold eastern hills.',
-    seed: 4101,
+    seed: 4105,
     enemy: 'ashen',
     hero: 'ama',
     briefing: [
@@ -250,7 +250,7 @@ export const CHAPTERS: ChapterDef[] = [
     map: 'greenvale',
     lands: [],
     landNote: 'Open green country all the way to the sea market at Saltmouth.',
-    seed: 6250,
+    seed: 141,
     enemy: 'ashen',
     hero: 'bryn',
     briefing: [
