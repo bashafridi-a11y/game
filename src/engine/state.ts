@@ -125,6 +125,15 @@ export interface Mover {
   stuckTicks: number;
   /** March speed cap (tiles/s) while moving in formation: the group's slowest unit. */
   cap?: number;
+  /** The formation it marches in (systems/march.ts): units with the same number keep level with each other. */
+  march?: number;
+  /**
+   * For each waypoint of `path`: tiles of the group's common road left there, and how many of them each tile
+   * walked towards it counts for (the outside of a bend is longer than the inside).
+   */
+  togo?: number[];
+  /** Speed for now (tiles/s), to keep its place in that formation. */
+  pace?: number;
 }
 
 export type ResourceName = 'wood' | 'food' | 'gold' | 'stone';

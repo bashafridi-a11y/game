@@ -1,3 +1,5 @@
+import type { Drill } from '../entities/formations';
+import { marchTo } from './march';
 import type { Command } from '../engine/commands';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { idx, inBounds } from '../engine/map';
@@ -71,6 +73,11 @@ function clearInPlace(s: GameState, id: EntityId): void {
 /** Slack (tiles) in which a dug-in soldier told to attack waits for the target rather than leave its cover. */
 const HOLD_SLACK = 0.6;
 
+function sendGroup(s: GameState, ids: EntityId[], x: number, y: number, formation?: boolean | Drill): void {
+  if (typeof formation === 'object' && ids.length > 1) marchTo(s, ids, x, y, formation);
+  else groupMove(s, ids, x, y, !!formation);
+}
+
 /** Apply one player command. Ignores orders for entities the player doesn't own. */
 export function applyCommand(s: GameState, cmd: Command): void {
   // Routing units ignore orders until they rally; sheltering units until let out.
@@ -82,7 +89,7 @@ export function applyCommand(s: GameState, cmd: Command): void {
         clearOrders(s, id);
         if (!airportOf(s, id)) delete s.c.base[id]; // away from its carrier for good (an airport keeps its bay)
       }
-      groupMove(s, owned, cmd.x, cmd.y, !!cmd.formation);
+      sendGroup(s, owned, cmd.x, cmd.y, cmd.formation);
       // Moving units ignore enemies until they arrive.
       for (const id of owned) setPassive(s, id);
       break;
@@ -141,8 +148,13 @@ export function applyCommand(s: GameState, cmd: Command): void {
     case 'attackMove': {
       const army = owned.filter((id) => s.c.combat[id] && KINDS[s.c.kind[id]].speed > 0);
       for (const id of army) clearOrders(s, id);
-      groupMove(s, army, cmd.x, cmd.y, !!cmd.formation);
-      for (const id of army) orderAttackMove(s, id, cmd.x, cmd.y);
+      sendGroup(s, army, cmd.x, cmd.y, cmd.formation);
+      for (const id of army) {
+        // After a fight on the way, those in a formation go on to their own places in it.
+        const mv = s.c.mover[id];
+        if (mv?.march !== undefined) orderAttackMove(s, id, mv.goalX, mv.goalY);
+        else orderAttackMove(s, id, cmd.x, cmd.y);
+      }
       break;
     }
     case 'guard': {

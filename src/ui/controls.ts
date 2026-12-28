@@ -46,7 +46,7 @@ export function openControls(): void {
       slider('Zoom speed', st.zoomSpeed, 0.25, 3, 0.05, (v) => `${v.toFixed(2)}×`, (v) => set({ zoomSpeed: v })),
       toggle('Invert zoom', 'Scroll up to zoom out instead of in', st.invertZoom, (v) => set({ invertZoom: v })),
       slider('Double-click speed', st.dblClickMs, 150, 900, 10, (v) => `${Math.round(v)} ms`, (v) => set({ dblClickMs: v })),
-      toggle('Formation march', 'Groups move in ranks at the pace of their slowest unit', st.formation, (v) => set({ formation: v })),
+      toggle('Formation march', 'Groups keep a formation and the pace of their slowest unit (pick its shape from the command buttons)', st.formation, (v) => set({ formation: v })),
     );
     body.append(grid);
 

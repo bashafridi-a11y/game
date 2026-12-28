@@ -295,7 +295,7 @@ export function movementSystem(s: GameState): void {
     if (!mv) continue;
     const pass = passFor(s, id);
     const p = s.c.position[id];
-    let budget = Math.min(speedFor(s, id), mv.cap ?? Infinity) * SIM_DT;
+    let budget = Math.min(speedFor(s, id), mv.pace ?? mv.cap ?? Infinity) * SIM_DT;
     const flies = !!KINDS[s.c.kind[id]].flying;
     while (budget > 0 && mv.path.length) {
       const tx = mv.path[0];
@@ -308,6 +308,7 @@ export function movementSystem(s: GameState): void {
         p.y = ty;
         budget -= d;
         mv.path.splice(0, 2);
+        mv.togo?.splice(0, 2);
       } else {
         const nx = p.x + (dx / d) * budget;
         const ny = p.y + (dy / d) * budget;
@@ -325,6 +326,12 @@ export function movementSystem(s: GameState): void {
       const gx = Math.floor(mv.goalX);
       const gy = Math.floor(mv.goalY);
       orderPath(s, id, { x0: gx, y0: gy, x1: gx + 1, y1: gy + 1, adjacent: false }, mv.goalX, mv.goalY);
+      const now = s.c.mover[id];
+      if (now && mv.march !== undefined) {
+        now.cap = mv.cap;
+        now.march = mv.march;
+        now.pace = mv.pace;
+      }
     } else if (!mv.path.length) {
       delete s.c.mover[id];
     }

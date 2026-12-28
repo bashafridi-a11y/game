@@ -21,7 +21,7 @@ import { STUDY_LEVELS, isStudy, studiesAt, studyAdd, studyLevel, studyMul, study
 import { YARD_BONUS } from '../engine/resources';
 import { ABILITIES, ABILITY_BY_ROLE, ABILITY_RANK, MORALE, fearless, moraleState, MAX_RANK, RANKS, type RankDef, STATS, TECH_LEVELS, isResearch, linesAt, parseTech, type ResearchItem } from '../entities/upgrades';
 import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf, maxHpFor, rangeFor, speedFor, techLevel, unitEra } from '../engine/stats';
-import { diveIcon, goodsIcon, moveIcon, studyIcon } from '../render/studyIcons';
+import { diveIcon, formationIcon, goodsIcon, moveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
 import { itemLock, kindLock, lockText } from '../systems/unlocks';
@@ -40,7 +40,10 @@ import { storyName, storyPlaces } from '../systems/mission';
 import { MEND, canMend, isRepairShop, mendState, mendingAt } from '../systems/mend';
 import { modalOpen } from './modal';
 import { isTyping } from './input';
-import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey } from './settings';
+import { keyLabel, isKey, keyOf, saveSettings, settings, slotKey, type Settings } from './settings';
+import { formable, reform } from './drill';
+import { ARMS, SHAPES, toFront } from '../entities/formations';
+import { armOfUnit } from '../systems/march';
 import type { Minimap } from './minimap';
 import type { Placement } from './placement';
 
@@ -198,7 +201,7 @@ export class Hud {
   private armoryFor = 0;
   private readonly bells = [bellIcon(false), bellIcon(true)];
   /** Page of the worker's build menu. */
-  private page: 'main' | 'trade' | 'military' | 'defences' = 'main';
+  private page: 'main' | 'trade' | 'military' | 'defences' | 'formation' = 'main';
   /** Market: what the player is selling, and how much at a time. */
   private give: ResourceName = 'wood';
   private amount = MARKET.lot;
@@ -498,6 +501,10 @@ export class Hud {
         out.push({ key: keyOf('cancel'), tag: 'cancel', label: 'Cancel last', hint: 'Cancel the last queued item (full refund)', enabled: true, run: () => this.cmds.push({ type: 'cancel', player: this.player, ids: [first] }) });
     }
     if (kind === 'capital' && this.alarm) out.push(this.alarm);
+    if (this.page === 'formation') {
+      if (formable(s, own).length > 1) return this.formationActions(s, own);
+      this.page = 'main';
+    }
     if (own.some((id) => s.c.kind[id] === 'worker')) {
       const add = ([k, slot, what]: [EntityKind, number, string], hidden = false) => {
         if (!unlocked(k, pl.era)) return;
@@ -621,14 +628,12 @@ export class Hud {
       });
     }
     if (own.filter((id) => KINDS[s.c.kind[id]].speed > 0 && !s.c.worker[id]).length > 1) {
-      const on = settings().formation;
+      const st = settings();
+      const shape = SHAPES.find((x) => x.id === st.shape)!;
       out.push({
-        key: keyOf('formation'), tag: 'formation', label: on ? 'Formation ✓' : 'Formation', enabled: true,
-        hint: on ? 'Formation march is on: groups move in ranks (melee in front) at the pace of their slowest unit. Click to turn off.' : 'Formation march is off: units move at their own speed. Click to march in ranks at the slowest unit\'s pace.',
-        run: () => {
-          saveSettings({ ...settings(), formation: !on });
-          this.lastActionKey = '';
-        },
+        key: keyOf('formation'), tag: 'formation', label: st.formation ? `${shape.name} ▸` : 'Formation ▸', enabled: true, icon: formationIcon(st.formation ? st.shape : 'loose'),
+        hint: `Pick a formation: ${SHAPES.map((x) => x.name.toLowerCase()).join(', ')}; and for a mixed army, who marches in front. ${st.formation ? `Now: ${shape.name.toLowerCase()}, at the pace of the slowest` : 'Now: none, everyone at their own pace'}`,
+        run: () => this.openPage('formation'),
       });
     }
     const drones = own.filter((id) => s.c.kind[id] === 'drone');
@@ -655,6 +660,45 @@ export class Hud {
   private openPage(page: Hud['page']): void {
     this.page = page;
     this.lastActionKey = '';
+  }
+
+  /** Formations: the shapes, and each arm in the selection to send to the front. */
+  private formationActions(s: GameState, own: EntityId[]): Action[] {
+    this.actionsTitle.textContent = 'Formation';
+    const pl = s.players[this.player];
+    const st = settings();
+    const pick = (next: Partial<Settings>) => () => {
+      saveSettings({ ...settings(), ...next });
+      reform(s, this.cmds, this.player, own);
+      this.lastActionKey = '';
+    };
+    const out: Action[] = SHAPES.map((x) => ({
+      key: '', tag: `shape-${x.id}`, label: x.name, enabled: true, lit: st.formation && st.shape === x.id, icon: formationIcon(x.id),
+      hint: `${x.name}: ${x.text}. The group keeps it on the way, at the pace of its slowest unit`,
+      run: pick({ formation: true, shape: x.id }),
+    }));
+    out.push({
+      key: '', tag: 'shape-loose', label: 'None', enabled: true, lit: !st.formation, icon: formationIcon('loose'),
+      hint: 'No formation: everyone hurries there at their own pace', run: pick({ formation: false }),
+    });
+    out.push({ key: keyOf('formation'), tag: 'back', label: '◂ Back', hint: 'Back to the other orders', enabled: true, run: () => this.openPage('main') });
+    // Who goes first only matters with more than one arm.
+    const arms = st.order.filter((a) => own.some((id) => armOfUnit(s, id) === a));
+    if (arms.length > 1) {
+      const now = arms.map((a) => ARMS[a].name.toLowerCase()).join(', then ');
+      if (arms.length < 5) out.push({ key: '', label: '', hint: '', enabled: false, run: () => {} }); // the arms get a row of their own
+      arms.forEach((a, i) => {
+        const kind = s.c.kind[own.find((id) => armOfUnit(s, id) === a)!];
+        out.push({
+          key: '', tag: `arm-${a}`, label: `${i + 1}. ${ARMS[a].name}`, enabled: true, icon: portrait(kind, unitEra(pl, kind), pl.faction, pl.color, 30),
+          hint: i ? `Send the ${ARMS[a].name.toLowerCase()} to the front. Marching order now: ${now}` : `In front. Marching order now: ${now}. Click another to send it ahead`,
+          run: pick({ formation: true, order: toFront(st.order, a) }),
+        });
+      });
+    }
+    // Keys go by position, like everywhere else; Back keeps its own.
+    out.forEach((a, i) => (a.key ||= a.label && slotKey(i)));
+    return out;
   }
 
   /** The market's counter: a row of goods to give, a row of what they bring, and how much changes hands. */
@@ -766,7 +810,7 @@ export class Hud {
     for (let i = 0; i < 12; i++) {
       const a = list[i];
       const b = el('button', 'cmd');
-      if (a) {
+      if (a?.label) {
         if (a.icon) {
           const img = el('img', 'cmd-icon');
           if (a.unit) showUnit(img, a.unit.kind, a.unit.era, a.unit.faction, a.unit.color, 30);

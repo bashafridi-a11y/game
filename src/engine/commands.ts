@@ -1,3 +1,4 @@
+import type { Drill } from '../entities/formations';
 import type { EntityKind, ProductionItem } from '../entities/types';
 import type { EntityId, ResourceName } from './state';
 
@@ -7,7 +8,8 @@ import type { EntityId, ResourceName } from './state';
  * sim deterministic (and later, replayable / lockstep-networkable).
  */
 export type Command =
-  | { type: 'move'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean }
+  /** `formation`: true for plain ranks, or a drill (shape and marching order). */
+  | { type: 'move'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean | Drill }
   | { type: 'stop'; player: number; ids: EntityId[] }
   | { type: 'gather'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'build'; player: number; ids: EntityId[]; kind: EntityKind; x: number; y: number }
@@ -16,7 +18,7 @@ export type Command =
   | { type: 'cancel'; player: number; ids: EntityId[] }
   | { type: 'rally'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'attack'; player: number; ids: EntityId[]; target: EntityId }
-  | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean }
+  | { type: 'attackMove'; player: number; ids: EntityId[]; x: number; y: number; formation?: boolean | Drill }
   /** Siege engines throw at the trees round (x, y) until they are gone. */
   | { type: 'fell'; player: number; ids: EntityId[]; x: number; y: number }
   | { type: 'strike'; player: number; ids: EntityId[]; x: number; y: number }

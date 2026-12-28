@@ -3,6 +3,8 @@
  * only (never read by the sim), saved in localStorage, which also persists
  * inside the Tauri app's web view.
  */
+import { DEFAULT_DRILL, SHAPES, fullOrder, type Arm, type Shape } from '../entities/formations';
+
 export type Scheme = 'classic' | 'alternate' | 'trackpad';
 
 export type KeyAction =
@@ -26,6 +28,9 @@ export interface Settings {
   dblClickMs: number;
   /** Groups move in formation at the slowest unit's speed. */
   formation: boolean;
+  /** The shape they march in, and which arm goes ahead of which. */
+  shape: Shape;
+  order: Arm[];
   keys: Record<KeyAction, string>;
 }
 
@@ -64,7 +69,7 @@ export const KEY_LABELS: Array<[KeyAction, string]> = [
   ['zoomOut', 'Zoom out'],
   ['idleWorker', 'Select idle worker (repeat to cycle)'],
   ['allArmy', 'Select all military'],
-  ['formation', 'Toggle formation march'],
+  ['formation', 'Formations: shape and marching order'],
   ['help', 'Help manual'],
   ['techTree', 'Tech tree'],
   ['menu', 'Game menu (pause)'],
@@ -86,7 +91,7 @@ export const SCHEMES: Array<{ id: Scheme; name: string; text: string }> = [
 ];
 
 export function defaultSettings(): Settings {
-  return { scheme: 'classic', edgeScroll: true, edgeSpeed: 1, panSpeed: 1, zoomSpeed: 1, invertZoom: false, dblClickMs: 400, formation: true, keys: { ...DEFAULT_KEYS } };
+  return { scheme: 'classic', edgeScroll: true, edgeSpeed: 1, panSpeed: 1, zoomSpeed: 1, invertZoom: false, dblClickMs: 400, formation: true, shape: DEFAULT_DRILL.shape, order: [...DEFAULT_DRILL.order], keys: { ...DEFAULT_KEYS } };
 }
 
 const STORE = 'epochs.settings.v1';
@@ -121,6 +126,8 @@ export function sanitize(s: Settings): Settings {
     invertZoom: !!s.invertZoom,
     dblClickMs: clamp(s.dblClickMs, 150, 900, d.dblClickMs),
     formation: typeof s.formation === 'boolean' ? s.formation : d.formation,
+    shape: SHAPES.some((x) => x.id === s.shape) ? s.shape : d.shape,
+    order: fullOrder(s.order),
     keys: Object.fromEntries(Object.keys(d.keys).map((k) => [k, typeof s.keys?.[k as KeyAction] === 'string' && s.keys[k as KeyAction] ? s.keys[k as KeyAction].toLowerCase() : d.keys[k as KeyAction]])) as Record<KeyAction, string>,
   };
 }

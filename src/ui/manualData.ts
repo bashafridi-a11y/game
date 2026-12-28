@@ -1,4 +1,5 @@
 import { MARKET, mintRate } from '../entities/trade';
+import { SHAPES } from '../entities/formations';
 import { LEAD } from '../entities/ballistics';
 import { STUDIES, STUDY_LEVELS, studiesAt, studyCost } from '../entities/studies';
 import { CARRY_CAP, YARD_BONUS, GATHER_RATE } from '../engine/resources';
@@ -334,7 +335,7 @@ export function manualPages(): Page[] {
             [k('idleWorker'), 'Select the next idle worker and jump to it (press again for the next one). The gold button in the top bar counts them and does the same.'],
             [k('allArmy'), 'Select all your military units.'],
             ['Unit panel', 'With several kinds selected, click a kind in the panel to keep only those; Shift-click drops them.'],
-            [k('formation'), 'Formation march on or off. In formation a group lines up in ranks (melee in front, archers and siege behind) and marches at the speed of its slowest unit.'],
+            [k('formation'), `Formations, for two or more units: ${SHAPES.map((x) => x.name.toLowerCase()).join(', ')}, or none. With several arms selected you also choose the marching order: click an arm to send it to the front (one click on the cavalry gives cavalry, infantry, archers, artillery, healers). The group keeps its shape and order on the way, at the speed of its slowest unit.`],
           ],
         },
         { h: 'Keyboard' },
