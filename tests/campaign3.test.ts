@@ -24,7 +24,7 @@ const NATIONS = { kingsroad: 'persia', eagle: 'rome', beacons: 'china', lanterns
 describe('story campaign, the nations of the road', () => {
   it('gives every nation in the game a part in the story', () => {
     const cast = new Set(CHAPTERS.flatMap((c) => [c.people ?? CAMPAIGN.faction, c.enemy]));
-    for (const f of FACTIONS) expect(cast.has(f.id), f.id).toBe(true);
+    for (const f of FACTIONS) if (f.part !== 2) expect(cast.has(f.id), f.id).toBe(true);
     for (const id of cast) expect(FACTIONS.some((f) => f.id === id), id).toBe(true);
   });
 
@@ -47,7 +47,8 @@ describe('story campaign, the nations of the road', () => {
     const at = (id: string) => CHAPTERS.findIndex((c) => c.id === id);
     const sands = { done: ['flood', 'hunt', 'salt', 'caravan', 'ford', 'sands'], difficulty: 1 };
     expect(unlockedChapter(sands, at('kingsroad'))).toBe(true);
-    const all = { done: ['lastfire'], difficulty: 1 };
+    // Someone who finished the old campaign had done the last chapter of each part (they open separately now).
+    const all = { done: ['locks', 'lastfire'], difficulty: 1 };
     expect(CHAPTERS.every((_, i) => unlockedChapter(all, i))).toBe(true);
     // The chapter after the last one finished used to be open, and still is.
     for (const [done, next] of [['sands', 'banner'], ['crown', 'guns'], ['guns', 'engine']]) {

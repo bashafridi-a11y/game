@@ -4,7 +4,7 @@ import { createGame, spawn, type GameState } from '../../src/engine/state';
 import { step } from '../../src/systems';
 import { KINDS, unlocked, type EntityKind } from '../../src/entities/types';
 import { ERAS } from "../../src/entities/eras";
-import { FACTIONS } from '../../src/entities/factions';
+import { FACTIONS, peoplesOf } from '../../src/entities/factions';
 import { costOf } from '../../src/systems/production';
 
 /**
@@ -99,11 +99,14 @@ export function clash(a: string, b: string, era: number): number {
   return left(0) / l0 - left(1) / l1;
 }
 
+/** PART=2 compares the powers of Part Two (from the Industrial Era), otherwise the peoples of Part One. */
 it('mixed armies, nation against nation', () => {
-  for (const era of (process.env.ERAS ?? '3,4,6').split(',').map(Number)) {
-    const rows = [`clash ${era}`.padEnd(10) + FACTIONS.map((f) => f.id.slice(0, 7).padStart(8)).join('') + '     mean'];
-    for (const f of FACTIONS) {
-      const cells = FACTIONS.map((g) => (f === g ? 0 : ((clash(f.id, g.id, era) - clash(g.id, f.id, era)) / 2) * 100));
+  const PART = Number(process.env.PART ?? 1);
+  const PEOPLES = peoplesOf(PART);
+  for (const era of (process.env.ERAS ?? (PART === 2 ? '5,6,7' : '3,4,5')).split(',').map(Number)) {
+    const rows = [`clash ${era}`.padEnd(10) + PEOPLES.map((f) => f.id.slice(0, 7).padStart(8)).join('') + '     mean'];
+    for (const f of PEOPLES) {
+      const cells = PEOPLES.map((g) => (f === g ? 0 : ((clash(f.id, g.id, era) - clash(g.id, f.id, era)) / 2) * 100));
       rows.push(f.id.padEnd(10) + cells.map((c) => c.toFixed(0).padStart(8)).join('') + (cells.reduce((x, y) => x + y, 0) / (cells.length - 1)).toFixed(0).padStart(9));
     }
     console.log(rows.join('\n'));

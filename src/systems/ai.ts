@@ -557,7 +557,8 @@ function think(s: GameState, p: number): void {
   // Save up for the next era once a small guard exists (unless under attack).
   // At a story chapter's ceiling the same sum is still put by, once, and the army stays
   // near the size it has while saving, so the enemy does not turn the price of an era into soldiers.
-  const beyond = nextEra(s, p) ? null : ERAS[pl.era + 1];
+  // (The last era of a part is no such ceiling: there the army grows to its full size.)
+  const beyond = nextEra(s, p) || !s.mission ? null : ERAS[pl.era + 1];
   const ahead = nextEra(s, p) ?? (beyond && !canAfford(res, beyond.advanceCost) ? beyond : null);
   // A big enough army saves even while a few workers are missing, so several barracks cannot eat the next era.
   const guard = Math.round((6 + 2 * pl.era) * Math.min(1, lv.waveSize));

@@ -3,7 +3,7 @@ import { shotSound } from '../src/audio/sfx';
 import { createGame, deserialize, serialize, spawn, type EntityId, type GameState } from '../src/engine/state';
 import { damageFor } from '../src/engine/stats';
 import { ARSENAL } from '../src/entities/arsenal';
-import { FACTIONS, ORIGINALS, displayName } from '../src/entities/factions';
+import { FACTIONS, ORIGINALS, displayName, peoplesOf } from '../src/entities/factions';
 import { ERAS, eraName } from '../src/entities/eras';
 import { damageOf, kindDef, type EntityKind } from '../src/entities/types';
 import { flightTicks, shotStyle } from '../src/entities/ballistics';
@@ -12,6 +12,7 @@ import { step } from '../src/systems';
 import { opponentFaction } from '../src/ui/menu';
 
 const HISTORY = ['rome', 'china', 'persia', 'saracen', 'ottoman'];
+const MIGHTY = ['usa', 'russia', 'prc', 'britain', 'germany', 'france', 'japan', 'italy', 'portugal'];
 const PIERCING = /[A-Za-z]/;
 
 /** An open field at the Medieval Era with player 0 of `faction` and nothing else about. */
@@ -31,9 +32,11 @@ const run = (s: GameState, ticks: number): void => {
 };
 
 describe('nations', () => {
-  it('has the five nations of history after the four original peoples', () => {
-    expect(FACTIONS.map((f) => f.id)).toEqual([...ORIGINALS.map((f) => f.id), ...HISTORY]);
-    expect(FACTIONS.filter((f) => f.history).map((f) => f.id)).toEqual(HISTORY);
+  it('has the four original peoples, the five dynasties and the nine powers of Part Two', () => {
+    expect(FACTIONS.map((f) => f.id)).toEqual([...ORIGINALS.map((f) => f.id), ...HISTORY, ...MIGHTY]);
+    expect(FACTIONS.filter((f) => f.history).map((f) => f.id)).toEqual([...HISTORY, ...MIGHTY]);
+    expect(peoplesOf(1).map((f) => f.id)).toEqual([...HISTORY, ...ORIGINALS.map((f) => f.id)]);
+    expect(peoplesOf(2).map((f) => f.id)).toEqual(MIGHTY);
   });
 
   it('gives every nation everything a nation needs', () => {
@@ -50,7 +53,7 @@ describe('nations', () => {
   });
 
   it('names soldiers after their nation from the Bronze Age, and alike in the Stone Age', () => {
-    for (const f of FACTIONS) {
+    for (const f of [...ORIGINALS, ...FACTIONS.filter((x) => HISTORY.includes(x.id))]) {
       for (const k of ['melee', 'ranged'] as const) expect(displayName(k, 0, f.id)).toBe(eraName(k, 0, ''));
       const kinds: EntityKind[] = f.history ? ['melee', 'ranged', 'cavalry'] : ['melee', 'ranged'];
       for (const k of kinds) for (let e = 1; e < (f.history ? ERAS.length : 4); e++) expect(displayName(k, e, f.id), `${f.id} ${k} ${e}`).not.toBe(eraName(k, e, ''));
@@ -63,6 +66,14 @@ describe('nations', () => {
         const names = HISTORY.map((f) => displayName(k, e, f));
         expect(new Set(names).size, `${k} ${e}: ${names.join()}`).toBe(names.length);
       }
+    }
+  });
+
+  it('names the soldiers and machines of the powers, each in its own way', () => {
+    for (const k of ['melee', 'ranged', 'cavalry', 'signature', 'tank'] as const) for (let e = 5; e < ERAS.length; e++) {
+      const names = MIGHTY.map((f) => displayName(k, e, f));
+      expect(new Set(names).size, `${k} ${e}: ${names.join()}`).toBe(9);
+      expect(names).not.toContain(eraName(k, e, ''));
     }
   });
 
@@ -112,10 +123,12 @@ describe('nations', () => {
     }
   });
 
-  it('can be drawn as a random opponent', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < 40; i++) seen.add(opponentFaction({ faction: 'rome', opponent: 'random' }, i));
-    expect(seen.size).toBe(FACTIONS.length - 1);
+  it('can be drawn as a random opponent, from the peoples of the same part', () => {
+    for (const [me, part] of [['rome', 1], ['japan', 2]] as const) {
+      const seen = new Set<string>();
+      for (let i = 0; i < 40; i++) seen.add(opponentFaction({ faction: me, opponent: 'random' }, i));
+      expect([...seen].sort()).toEqual(peoplesOf(part).map((f) => f.id).filter((f) => f !== me).sort());
+    }
   });
 });
 

@@ -1,6 +1,7 @@
 import { CAMPAIGN, CHAPTERS, chapterById, type ChapterDef } from '../entities/campaign';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
 import { chapterIndex, unlocksOf } from '../entities/campaignTech';
+import { PARTS, partOf, partOfEra, type PartId } from '../entities/parts';
 import { ERAS } from '../entities/eras';
 import { displayName, factionOf } from '../entities/factions';
 import { KINDS } from '../entities/types';
@@ -23,6 +24,8 @@ export interface CampaignProgress {
   /** Chapters open regardless of what is finished (see `carriedOver`). */
   open?: string[];
   difficulty: number;
+  /** The part of the story last played. */
+  part?: PartId;
 }
 
 function store(): Storage | null {
@@ -51,6 +54,7 @@ export function loadProgress(): CampaignProgress {
       done,
       open: Array.isArray(raw?.open) ? known(raw!.open) : carriedOver(done),
       difficulty: typeof raw?.difficulty === 'number' && DIFFICULTIES[raw.difficulty] ? raw.difficulty : DEFAULT_DIFFICULTY,
+      part: partOf(raw?.part)?.id,
     };
   } catch {
     return { done: [], open: [], difficulty: DEFAULT_DIFFICULTY };
@@ -72,11 +76,22 @@ export function markDone(id: string): void {
 }
 
 /**
- * A chapter is open once the one before it is finished, or once any later
- * chapter is (so progress from before new chapters were added still counts).
+ * Each part of the story opens with its first chapter, whatever was done in the
+ * other one. After that a chapter is open once the one before it is finished, or
+ * once any later chapter of its part is (so progress from before new chapters
+ * were added still counts).
  */
 export function unlockedChapter(p: CampaignProgress, i: number): boolean {
-  return i === 0 || !!p.open?.includes(CHAPTERS[i].id) || CHAPTERS.slice(i - 1).some((c) => p.done.includes(c.id));
+  const part = partOfEra(CHAPTERS[i].era);
+  if (i === 0 || partOfEra(CHAPTERS[i - 1].era) !== part) return true;
+  return !!p.open?.includes(CHAPTERS[i].id) || CHAPTERS.slice(i - 1).some((c) => partOfEra(c.era) === part && p.done.includes(c.id));
+}
+
+/** The chapter to offer first in a part: the next one to play, or its opening once all are finished. */
+export function nextChapter(p: CampaignProgress, part: PartId): number {
+  const inPart = (c: ChapterDef) => partOfEra(c.era).id === part;
+  const next = CHAPTERS.findIndex((c, i) => inPart(c) && unlockedChapter(p, i) && !p.done.includes(c.id));
+  return next >= 0 ? next : CHAPTERS.findIndex(inPart);
 }
 
 /** Reload the page into a mission or back to the campaign screen, keeping display options. */
@@ -95,19 +110,36 @@ export function navigate(to: { mission: string; difficulty: number } | 'campaign
 }
 
 /**
- * The campaign screen: chapters on the left (locked until the one before is
- * won), the selected chapter's briefing on the right. Resolves with the
+ * The campaign screen: the two parts of the story, and the chapters of the one
+ * picked on the left (locked until the one before is won), the selected chapter's briefing on the right. Resolves with the
  * chapter to play, or null for Back.
  */
-export function showCampaignMenu(root: HTMLElement): Promise<{ id: string; difficulty: number } | null> {
+export function showCampaignMenu(root: HTMLElement, startPart?: PartId): Promise<{ id: string; difficulty: number } | null> {
   const prog = loadProgress();
-  let pick = CHAPTERS.findIndex((c, i) => unlockedChapter(prog, i) && !prog.done.includes(c.id));
-  if (pick < 0) pick = 0;
+  let part: PartId = startPart ?? prog.part ?? 1;
+  let pick = nextChapter(prog, part);
   let level = prog.difficulty;
   return new Promise((resolve) => {
     const wrap = h('div', 'menu campaign');
     const head = h('div', 'camp-head');
     head.append(h('div', 'camp-title', CAMPAIGN.title), h('div', 'menu-sub', CAMPAIGN.subtitle));
+    const tabs = h('div', 'camp-parts');
+    const tabEls = PARTS.map((p) => {
+      const own = CHAPTERS.filter((c) => partOfEra(c.era) === p);
+      const b = h('button', 'chip', `${p.name} · ${own.length} chapters`);
+      b.title = `${own[0].number} to ${own[own.length - 1].number}: ${ERAS[own[0].era].name} to ${ERAS[own[own.length - 1].era].name}`;
+      b.dataset.part = String(p.id);
+      b.addEventListener('click', () => {
+        if (part === p.id) return;
+        part = p.id;
+        pick = nextChapter(prog, part);
+        refresh();
+        list.scrollTop = 0;
+      });
+      tabs.append(b);
+      return b;
+    });
+    head.append(tabs);
     const body = h('div', 'camp-body');
     const list = h('div', 'camp-list');
     const brief = h('div', 'camp-brief');
@@ -145,7 +177,9 @@ export function showCampaignMenu(root: HTMLElement): Promise<{ id: string; diffi
     });
 
     const refresh = () => {
+      tabEls.forEach((b, i) => b.classList.toggle('active', PARTS[i].id === part));
       items.forEach((b, i) => {
+        b.style.display = partOfEra(CHAPTERS[i].era).id === part ? '' : 'none';
         b.classList.toggle('active', i === pick);
         b.classList.toggle('locked', !unlockedChapter(prog, i));
         b.classList.toggle('done', prog.done.includes(CHAPTERS[i].id));
@@ -155,7 +189,7 @@ export function showCampaignMenu(root: HTMLElement): Promise<{ id: string; diffi
     };
     const close = (v: { id: string; difficulty: number } | null) => {
       window.removeEventListener('keydown', onKey);
-      saveProgress({ ...loadProgress(), difficulty: level });
+      saveProgress({ ...loadProgress(), difficulty: level, part });
       wrap.remove();
       resolve(v);
     };
@@ -166,7 +200,7 @@ export function showCampaignMenu(root: HTMLElement): Promise<{ id: string; diffi
       else if (e.key === 'Enter') close({ id: CHAPTERS[pick].id, difficulty: level });
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         const j = pick + (e.key === 'ArrowDown' ? 1 : -1);
-        if (j >= 0 && j < CHAPTERS.length && unlockedChapter(prog, j)) {
+        if (j >= 0 && j < CHAPTERS.length && partOfEra(CHAPTERS[j].era).id === part && unlockedChapter(prog, j)) {
           pick = j;
           refresh();
         }
@@ -288,6 +322,7 @@ export function showDebrief(s: GameState): void {
     h('div', 'debrief-title', won ? 'Chapter complete' : 'The chronicle falters'),
     h('p', 'debrief-text', won ? ch.debrief : ch.defeat),
   );
+  if (won && next && partOfEra(next.era) !== partOfEra(ch.era)) win.append(h('p', 'debrief-text debrief-part', `${partOfEra(ch.era).name} of ${CAMPAIGN.title} is complete. ${partOfEra(next.era).name} begins with ${next.number}.`));
   if (won && next) win.append(unlockList(next, `Unlocked for ${next.number}`));
   if (last) win.append(h('p', 'debrief-text epilogue', CAMPAIGN.epilogue));
   win.append(h('div', 'camp-b-by', `${CAMPAIGN.narrator}`));

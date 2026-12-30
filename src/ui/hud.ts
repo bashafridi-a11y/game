@@ -24,6 +24,7 @@ import { abilityOf, armourFor, cooldownTicks, damageFor, dugGun, dugIn, levelOf,
 import { diveIcon, formationIcon, goodsIcon, moveIcon, studyIcon } from '../render/studyIcons';
 import { bellIcon, techIcon } from '../render/rank';
 import { displayName, factionOf } from '../entities/factions';
+import { lastEra } from '../entities/parts';
 import { itemLock, kindLock, lockText } from '../systems/unlocks';
 import type { ChapterDef } from '../entities/campaign';
 import { lockBadge } from './lockBadge';
@@ -399,8 +400,8 @@ export class Hud {
     const train = (b: EntityId, item: ProductionItem, key: string): Action => {
       if (isResearch(item)) return this.research(s, b, item, key);
       if (item === 'fortify') return this.fortify(s, own.filter((id) => KINDS[s.c.kind[id]].trains?.includes('fortify')));
-      const next = ERAS[pl.era + 1];
-      const cost = itemCost(s, b, item) ?? {};
+      const next = pl.era < lastEra(s) ? ERAS[pl.era + 1] : undefined;
+      const cost = item === 'advance' && !next ? {} : itemCost(s, b, item) ?? {};
       const reason = blockReason(s, b, item);
       const label =
         item === 'advance' ? (next ? next.name : 'Final era')
@@ -462,7 +463,7 @@ export class Hud {
     if (kind === 'market' && own.every((id) => isMarket(s, id, this.player))) out.push(...this.tradeActions(s, first));
     if (def.trains) {
       def.trains
-        .filter((item) => !isUnitItem(item) || unlocked(item, pl.era + 1))
+        .filter((item) => !isUnitItem(item) || unlocked(item, Math.min(lastEra(s), pl.era + 1)))
         .forEach((item, i) => out.push(train(first, item, slotKey(i))));
       // Studies of this building's trade follow what it trains.
       const base = out.length;
