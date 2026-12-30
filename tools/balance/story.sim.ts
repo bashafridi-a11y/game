@@ -79,8 +79,8 @@ function command(s: GameState, say: (t: string) => void): Command[] {
   const defends = wave.length > 0 && !storyPlaces(s).some((p) => p.goal === 'escape');
   const marks = storyPlaces(s).filter((p) => m.goals[p.goal] === GOAL.open && !p.wait && !BRING[`${m.id}.${p.goal}`] && !['miles', 'beacons', 'ride', 'wolves', 'east', 'west', 'north', 'find!'].includes(p.goal));
   const lead = army[0];
-  // The computer player would send the courier into the fight with the other riders.
-  if (raid.length && m.groups.courier) s.players[0].ai = false;
+  // The computer player would send the courier or the Contessa into the fight with the other riders.
+  if (raid.length && (m.groups.courier || m.groups.contessa)) s.players[0].ai = false;
   let to: { x: number; y: number; why: string } | null = null;
   const bring = open.map((g) => ({ g, b: BRING[`${m.id}.${g}`] })).find((b) => b.b && alive(b.b[0]).length);
   if (raid.length) to = { ...pos(raid[0]), why: 'home' };
@@ -139,7 +139,7 @@ for (const ch of CHAPTERS.filter((c) => !ONLY || ONLY.includes(c.id)))
     const s = startMission(ch.id, LEVEL);
     const m = s.mission!;
     s.players[0].ai = true;
-    s.ai[0] = { ...createGame(1, 64, { ai: [true, true], difficulty: Number(process.env.PLAYER ?? 2) }).ai[0], nextAttack: 1e9, nextRaid: -1, nextFleet: 1e9, nextParty: 1e9, nextScout: -1 };
+    s.ai[0] = { ...createGame(1, 64, { ai: [true, true], difficulty: Number(process.env.PLAYER ?? 2) }).ai[0], nextAttack: 1e9, nextRaid: -1, nextFleet: 1e9, nextParty: 1e9, ...(ch.id === 'kingsroad' ? { nextScout: -1 } : {}) };
     const log: string[] = [];
     rest = 0;
     let last = '';

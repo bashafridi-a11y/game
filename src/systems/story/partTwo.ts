@@ -388,7 +388,7 @@ export const PART_TWO_SCRIPTS: Record<string, Script> = {
           total: 5,
           force: (w) => {
             const more = pick(m) === 1 ? 1.4 : 1;
-            return [['melee', (2 + w) * more], ['ranged', (2 + w / 2) * more], ...(w >= 2 ? [['tank', (w / 2) * more] as [EntityKind, number]] : []), ...(w >= 4 ? [['aircraft', 1] as [EntityKind, number]] : [])];
+            return [['melee', (1 + w) * more], ['ranged', (1 + w / 2) * more], ...(w >= 3 ? [['tank', (w / 3) * more] as [EntityKind, number]] : []), ...(w >= 4 ? [['aircraft', 1] as [EntityKind, number]] : [])];
           },
           to: (w) => (w % 2 ? home(s, P) : at(m, 'north')),
           sent: (w) => { if (w === 1) line(s, 'auditor', 'Captain, I did say that I would not enjoy it. The harbour, please. I have people to answer to as well.'); },
@@ -535,13 +535,13 @@ export const PART_TWO_SCRIPTS: Record<string, Script> = {
     aiOffset: -1,
     setup(s, m) {
       m.vars.aiHoldStrikes = 1;
-      const h = town(s, m, P, { era: 7, res: [1700, 1300, 1700, 900], workers: 9, build: BASE, army: [['melee', 6], ['ranged', 6], ['tank', 3], ['unique', 3]] });
+      const h = town(s, m, P, { era: 7, res: [2000, 1600, 2000, 1000], workers: 12, build: [...BASE, 'tower', 'flak'], army: [['melee', 7], ['ranged', 7], ['tank', 4], ['unique', 4]] });
       m.groups.contessa = squad(s, P, h.x + 5, h.y + 5, [['hero', 1]]);
       const e = town(s, m, E, { era: 7, build: ['barracks', 'factory', 'house', 'house'], army: [['melee', 3], ['ranged', 3]] });
       const road = roadTo(s, h, e);
       m.groups.power = [];
       for (const [i, t, side] of [[1, 0.42, 14], [2, 0.56, -16]] as Array<[number, number, number]>) {
-        site(s, m, `power${i}`, along(road, t, side), ['workshop', 'tower'], [['melee', 3], ['ranged', 3]]);
+        site(s, m, `power${i}`, along(road, t, side), ['workshop', 'tower'], [['melee', 2], ['ranged', 2]]);
         m.groups.power.push(m.groups[`power${i}`][0]);
       }
       site(s, m, 'vault', along(road, 0.76, 8), ['mint', 'tower', 'tower', 'bombard', 'tower'], [['melee', 4], ['ranged', 4], ['tank', 1]]);
