@@ -277,7 +277,7 @@ export const PART_TWO: ChapterDef[] = [
       { id: 'east', text: 'Bring 4 workers to the lantern district' },
       { id: 'west', text: 'Bring 4 workers to the temple district' },
       { id: 'north', text: 'Bring 4 workers to the railway district' },
-      { id: 'homes', text: 'Build homes: own 12 houses' },
+      { id: 'homes', text: 'Build homes: own 18 houses' },
       { id: 'waves', text: 'Drive off the Combine’s "security contractors"', hidden: true },
       { id: 'camp', text: 'Destroy the contractors’ camp', hidden: true },
       { id: 'leaf', text: 'Find the surveyor’s plan', secondary: true },

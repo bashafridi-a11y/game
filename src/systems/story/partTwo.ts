@@ -354,7 +354,7 @@ export const PART_TWO_SCRIPTS: Record<string, Script> = {
       ...([['east', 'Lantern District'], ['west', 'Temple District'], ['north', 'Railway District']] as const).flatMap(([k, name]) => spot(m, k, name, m.vars[`${k}x`], m.vars[`${k}y`], 6)),
       ...strays(s, m, 'waves'), ...camps(s, m, 'camp', 'Contractors’ Camp', m.groups.camp), ...leafMark(s, m, 'Surveyor’s Tent'),
     ],
-    checks: { east: crews('east'), west: crews('west'), north: crews('north'), homes: have('house', 12), waves: broken(5), camp: razed('camp'), leaf: razed('leaf'), hearth },
+    checks: { east: crews('east'), west: crews('west'), north: crews('north'), homes: have('house', 18), waves: broken(5), camp: razed('camp'), leaf: razed('leaf'), hearth },
     events(s, m) {
       opening(s, m, [
         [2, 'sayo', 'Rifles down. Shovels up. Three districts. When you hear somebody, stop, and everybody be quiet, and listen.'],

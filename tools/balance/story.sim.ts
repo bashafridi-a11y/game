@@ -23,7 +23,7 @@ const MINUTES = Number(process.env.MINUTES ?? 45);
 const WANT: Record<string, Array<[EntityKind, number]>> = {
   'flood.huts': [['house', 2]], 'salt.towers': [['tower', 2]], 'kingsroad.riders': [['cavalry', 5]], 'beacons.carts': [['signature', 3]], 'guns.guns': [['siege', 4]], 'greatgun.gunners': [['unique', 6]],
   'smoke.works': [['factory', 1]], 'smoke.landships': [['tank', 4]], 'armistice.flak': [['flak', 1]], 'lamps.escorts': [['destroyer', 3]], 'skyfall.strip': [['airfield', 1]], 'skyfall.wing': [['aircraft', 4]],
-  'quake.homes': [['house', 12]], 'longnight.works': [['flak', 1]], 'watchers.station': [['satstation', 1]], 'hunt.claim': [], 'ford.wall': [], 'eagle.miles': [], 'beacons.beacons': [],
+  'quake.homes': [['house', 18]], 'longnight.works': [['flak', 1]], 'watchers.station': [['satstation', 1]], 'hunt.claim': [], 'ford.wall': [], 'eagle.miles': [], 'beacons.beacons': [],
 };
 const BRING: Record<string, [string, string]> = {
   'caravan.deliver': ['carts', 'm'], 'sands.village': ['village', 'home'], 'lanterns.books': ['scholars', 'h'], 'armistice.guns': ['guns', 'home'], 'lamps.lamps': ['freed', 'dark'],
@@ -79,6 +79,8 @@ function command(s: GameState, say: (t: string) => void): Command[] {
   const defends = wave.length > 0 && !storyPlaces(s).some((p) => p.goal === 'escape');
   const marks = storyPlaces(s).filter((p) => m.goals[p.goal] === GOAL.open && !p.wait && !BRING[`${m.id}.${p.goal}`] && !['miles', 'beacons', 'ride', 'wolves', 'east', 'west', 'north', 'find!'].includes(p.goal));
   const lead = army[0];
+  // The computer player would send the courier into the fight with the other riders.
+  if (raid.length && m.groups.courier) s.players[0].ai = false;
   let to: { x: number; y: number; why: string } | null = null;
   const bring = open.map((g) => ({ g, b: BRING[`${m.id}.${g}`] })).find((b) => b.b && alive(b.b[0]).length);
   if (raid.length) to = { ...pos(raid[0]), why: 'home' };
@@ -113,7 +115,7 @@ function command(s: GameState, say: (t: string) => void): Command[] {
       const mid = pos(them[0]);
       const safe = army.filter((id) => Math.hypot(pos(id).x - mid.x, pos(id).y - mid.y) < 9).length >= Math.min(5, army.length / 3) && !foes.some((id) => Math.hypot(pos(id).x - mid.x, pos(id).y - mid.y) < 28);
       out.push(safe ? { type: 'move', player: 0, ids: them, x, y } : { type: 'stop', player: 0, ids: them });
-      out.push({ type: 'attackMove', player: 0, ids: army.filter((id, i) => i % 2 && s.tick - (s.c.combat[id]?.lastShot ?? -1e9) > 60), x: mid.x, y: mid.y });
+      out.push({ type: 'attackMove', player: 0, ids: army.filter((id, i) => i % 2 && s.tick - (s.c.combat[id]?.lastShot ?? -1e9) > 60), ...((q) => ({ x: q.x, y: q.y }))(foes.map(pos).filter((q) => Math.hypot(q.x - mid.x, q.y - mid.y) < 28)[0] ?? mid) });
     }
   }
   if (open.includes('ride') && m.groups.courier) {
@@ -137,7 +139,7 @@ for (const ch of CHAPTERS.filter((c) => !ONLY || ONLY.includes(c.id)))
     const s = startMission(ch.id, LEVEL);
     const m = s.mission!;
     s.players[0].ai = true;
-    s.ai[0] = { ...createGame(1, 64, { ai: [true, true], difficulty: Number(process.env.PLAYER ?? 2) }).ai[0], nextAttack: 1e9, nextRaid: -1, nextFleet: 1e9, nextParty: 1e9 };
+    s.ai[0] = { ...createGame(1, 64, { ai: [true, true], difficulty: Number(process.env.PLAYER ?? 2) }).ai[0], nextAttack: 1e9, nextRaid: -1, nextFleet: 1e9, nextParty: 1e9, nextScout: -1 };
     const log: string[] = [];
     rest = 0;
     let last = '';
