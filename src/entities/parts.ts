@@ -31,10 +31,6 @@ export function partOf(id: number | undefined | null): PartDef | undefined {
   return PARTS.find((p) => p.id === id);
 }
 
-/** The part of the story a chapter belongs to: the Industrial Era closes Part One. */
-export function partOfEra(era: number): PartDef {
-  return era <= PARTS[0].last ? PARTS[0] : PARTS[1];
-}
 /** The era a game starts in, and the last one it can reach. */
 export function firstEra(s: { part?: number }): number {
   return partOf(s.part)?.first ?? 0;

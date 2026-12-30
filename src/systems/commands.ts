@@ -20,6 +20,7 @@ import { moveSpotBlock, relocate } from './relocate';
 import { startSurvey } from './recon';
 import { airportOf, assignBay } from './airport';
 import { canGuard, orderGuard } from './guard';
+import { choose } from './mission';
 import { putDown } from './putDown';
 import { canFell, orderFell } from './fell';
 import { isMarket, trade } from './trade';
@@ -299,6 +300,9 @@ export function applyCommand(s: GameState, cmd: Command): void {
       }
       break;
     }
+    case 'choose':
+      choose(s, cmd.player, cmd.option);
+      break;
     case 'decree':
       proclaim(s, cmd.player, cmd.decree);
       break;

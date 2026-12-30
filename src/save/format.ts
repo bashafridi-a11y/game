@@ -3,6 +3,7 @@ import { renewTowers } from '../engine/stats';
 import { buildableTerrain, inBounds } from '../engine/map';
 import { ERAS } from '../entities/eras';
 import { FACTIONS } from '../entities/factions';
+import { retold } from '../systems/mission';
 import { KINDS, eraScale } from '../entities/types';
 import { LINES, lineOf } from '../entities/upgrades';
 
@@ -143,7 +144,7 @@ export function parseSave(text: string): { file: SaveFile; state: GameState } {
   } catch {
     throw new SaveError('This save file is damaged and cannot be read.');
   }
-  return { file, state: normalizeState(state) };
+  return { file, state: retold(normalizeState(state)) };
 }
 
 /**

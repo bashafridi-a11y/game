@@ -40,7 +40,7 @@ import { openControls } from './ui/controls';
 import { confirmQuit } from './ui/quit';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
-import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
+import { MissionPanel, loadProgress, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
 import { StoryIntro } from './ui/storyIntro';
 import { hasScript, startMission } from './systems/mission';
 import { forgetMarches, marchPlaces, sendMarch } from './ui/drill';
@@ -86,7 +86,7 @@ const training = setup?.mode === 'training';
 const factions: [string, string] | undefined = setup && setup.mode !== 'load' && setup.mode !== 'campaign' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
 const campaign = setup?.mode === 'campaign' && setup.mission ? setup.mission : null;
 if (campaign && !params.has('mission')) history.replaceState(null, '', `?mission=${campaign}&difficulty=${DIFFICULTIES[setup!.difficulty]?.id ?? 'normal'}`);
-const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, training ? BASE_TILES : mapSizeOf(params.get('size') ?? setup?.size).tiles, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training, part: training ? undefined : partOf(Number(params.get('part')))?.id ?? setup?.part });
+const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty, loadProgress().picks) : createGame(seed, training ? BASE_TILES : mapSizeOf(params.get('size') ?? setup?.size).tiles, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training, part: training ? undefined : partOf(Number(params.get('part')))?.id ?? setup?.part });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 let missionPanel: MissionPanel | null = null;
@@ -246,7 +246,7 @@ saves.onLoaded = () => {
   minimap.bake();
   announced = false; // a won or lost save shows its banner again on the next frame
   missionPanel?.destroy();
-  missionPanel = state.mission ? new MissionPanel(state) : null;
+  missionPanel = state.mission ? new MissionPanel(state, commands) : null;
   document.querySelector('.debrief-back')?.remove();
   document.querySelector('#hud .banner')?.classList.remove('show');
 };
@@ -298,7 +298,7 @@ setTechTreeSource({
 hud.onMenu = gameMenu;
 hud.onIdle = () => groups.nextIdle();
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
-missionPanel = state.mission ? new MissionPanel(state) : null;
+missionPanel = state.mission ? new MissionPanel(state, commands) : null;
 // A fresh story chapter opens with its narrated intro (the sim waits).
 const playStory = () => {
   if (!state.mission) return;

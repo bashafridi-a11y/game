@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, deserialize, serialize, spawn, type GameState } from '../src/engine/state';
 import { MAP_TYPES } from '../src/entities/maptypes';
-import { CHAPTERS } from '../src/entities/campaign';
+import { CHAPTERS, partOfChapter } from '../src/entities/campaign';
 import { DECREES } from '../src/entities/decrees';
 import { ERAS } from '../src/entities/eras';
-import { PARTS, firstEra, lastEra, partOfEra } from '../src/entities/parts';
+import { PARTS, firstEra, lastEra } from '../src/entities/parts';
 import { normalizeState } from '../src/save/format';
 import { step } from '../src/systems';
 import { decreeOffer, proclaim } from '../src/systems/decrees';
@@ -77,13 +77,13 @@ describe('the two parts of the game', () => {
   });
 
   it('shares out the story, and each part can be begun on its own', () => {
-    const second = CHAPTERS.findIndex((c) => partOfEra(c.era).id === 2);
-    expect(CHAPTERS[second].id).toBe('skyfall');
-    expect(CHAPTERS.slice(second).every((c) => partOfEra(c.era).id === 2)).toBe(true);
+    const second = CHAPTERS.findIndex((c) => partOfChapter(c).id === 2);
+    expect(CHAPTERS[second].id).toBe('armistice');
+    expect(CHAPTERS.slice(second).every((c) => partOfChapter(c).id === 2)).toBe(true);
     const fresh = { done: [], open: [], difficulty: 1 };
     expect(CHAPTERS.map((_, i) => i).filter((i) => unlockedChapter(fresh, i))).toEqual([0, second]);
     // Playing Part Two first does not open Part One's later chapters.
-    const jumped = { done: ['skyfall'], open: [], difficulty: 1 };
+    const jumped = { done: ['armistice'], open: [], difficulty: 1 };
     expect(CHAPTERS.map((_, i) => i).filter((i) => unlockedChapter(jumped, i))).toEqual([0, second, second + 1]);
     expect(nextChapter(jumped, 1)).toBe(0);
     expect(nextChapter(jumped, 2)).toBe(second + 1);
