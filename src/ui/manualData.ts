@@ -5,7 +5,9 @@ import { STUDIES, STUDY_LEVELS, studiesAt, studyCost } from '../entities/studies
 import { CARRY_CAP, YARD_BONUS, GATHER_RATE } from '../engine/resources';
 import { SIM_HZ, type Resources } from '../engine/state';
 import { ERAS, eraName } from '../entities/eras';
+import { PARTS } from '../entities/parts';
 import { FACTIONS, displayName } from '../entities/factions';
+import { POWERS } from '../entities/powers';
 import { DECREES } from '../entities/decrees';
 import { CLAIM_TIME, WAYSTONES } from '../entities/frontier';
 import { DIFFICULTIES, type Difficulty } from '../entities/difficulty';
@@ -180,8 +182,9 @@ function erasTable(): Block {
 
 function factionBlocks(): Block[] {
   const out: Block[] = [];
-  for (const f of FACTIONS) {
-    out.push({ h: f.name }, { p: `“${f.motto}” ${f.style}` }, { list: [...f.bonusText.filter((b) => !/^(Unique|War engine)/.test(b)), `Unique unit: ${kindDef('unique', f.id).name}. ${f.uniqueBlurb}`, `War engine: ${displayName('signature', KINDS.signature.minEra!, f.id)}. ${f.engineBlurb}`, `Hero: ${f.heroBlurb}`] });
+  for (const f of [...FACTIONS].sort((a, b) => (a.part ?? 1) - (b.part ?? 1))) {
+    if (f === POWERS[0]) out.push({ h: 'The powers of Part Two' }, { p: 'These nine play only in Part Two, from the end of the First World War to today. The peoples above are those of Part One.' });
+    out.push({ h: f.name }, { p: `“${f.motto}” ${f.style}` }, { list: [...f.bonusText.filter((b) => !/^(Unique|War engine)/.test(b)), `Unique unit: ${kindDef('unique', f.id).name}. ${f.uniqueBlurb}`, `War engine: ${displayName('signature', f.part === 2 ? PARTS[1].first : KINDS.signature.minEra!, f.id)}. ${f.engineBlurb}`, `Hero: ${f.heroBlurb}`] });
   }
   return out;
 }
@@ -251,9 +254,10 @@ export function manualPages(): Page[] {
       id: 'start',
       title: 'Getting started',
       blocks: [
-        { p: 'Nations Through Fire is a real-time strategy game. Lead your people from the Stone Age to the Nuclear Era: gather resources, build a town, advance through the eras and raise an army. You win when the enemy has no buildings left.' },
-        { p: 'New to the game? Play Training from the start menu first. For a story, pick Campaign: The Long Road follows the river village of Hollowmere through twenty chapters, from the Stone Age to the Nuclear Era. On the way you also lead the Persians, the Chinese, the Saracens and the Ottomans, and meet the Romans on the river. Each chapter has its own objectives (top left during play); finish one to open the next. Your progress is kept between sessions.' },
-        { p: 'In the campaign, technology follows the story. Each chapter lets you go only so far: a padlock with a chapter number on a button or in the tech tree shows what is still ahead and which chapter brings it. Finish a chapter to unlock the next buildings, units, research and eras; the enemy lives under the same limit. Skirmishes have no such limit.' },
+        { p: 'Nations Through Fire is a real-time strategy game. Lead your people through the ages: gather resources, build a town, advance through the eras and raise an army. You win when the enemy has no buildings left.' },
+        { p: `The game comes in two parts, picked at the top of the start menu. ${PARTS.map((p) => `${p.name} (${p.title}) runs from the ${ERAS[p.first].name} to the ${ERAS[p.last].name}.`).join(' ')} Part Two starts you with a small town, a few soldiers and fuller stores. Games saved before there were parts still climb through every era.` },
+        { p: 'New to the game? Play Training from the start menu first. For a story, pick Campaign: The Long Road runs through 27 chapters in the same two parts; you can begin with either. Hollowmere and the old dynasties lead Part One, the nine powers lead Part Two. No chapter has a clock: take the time you need. Each one puts a decision before you, and later chapters remember some of them. Each chapter has its own objectives (top left during play); finish one to open the next. Your progress is kept between sessions.' },
+        { p: 'In the campaign, technology follows the story. Each chapter lets you go only so far: a padlock with a chapter number on a button or in the tech tree shows what is still ahead and which chapter brings it. Finish a chapter to unlock the next buildings, units, research and eras; the enemy lives under the same limit. Skirmishes stop only at the last era of their part.' },
         { h: 'Your first minutes' },
         {
           list: [

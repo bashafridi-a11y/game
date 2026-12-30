@@ -10,7 +10,8 @@ import { DEFENCE_LEVELS, MAX_DEFENCE_LEVEL, defenceCost, defenceEra, defenceTime
 import { STUDY_LEVELS, isStudy, studyCost, studyLevel, studyMul, studyOf } from '../entities/studies';
 import { keepHealthRatio, levelOf, techLevel } from '../engine/stats';
 import type { Player } from '../engine/state';
-import { itemLock, lockText } from './unlocks';
+import { lastEra } from '../entities/parts';
+import { itemLock, lockText, needsEra } from './unlocks';
 import { groupMove, passableFn, sailableFn } from './movement';
 import { canGather, orderGather } from './economy';
 import { startSurvey } from './recon';
@@ -63,13 +64,13 @@ export function researchBlock(s: GameState, player: number, item: ResearchItem):
     const n = researchLevel(pl, item);
     if (n > STUDY_LEVELS) return 'Fully upgraded';
     const need = studyOf(item).eras[n - 1];
-    return pl.era < need ? `Requires ${ERAS[need].name}` : null;
+    return pl.era < need ? needsEra(s, need) : null;
   }
   const r = parseTech(item);
   const lvl = researchLevel(pl, item);
   if (lvl > TECH_LEVELS) return 'Fully upgraded';
   const era = techEra(r.line, lvl);
-  if (pl.era < era) return `Requires ${ERAS[era].name}`;
+  if (pl.era < era) return needsEra(s, era);
   return null;
 }
 
@@ -114,16 +115,16 @@ export function blockReason(s: GameState, building: EntityId, item: ProductionIt
   }
   const mine = (pred: (id: EntityId) => boolean) => s.entities.some((id) => s.c.owner[id] === player.id && pred(id));
   if (item === 'advance') {
-    if (!ERAS[player.era + 1]) return 'Final era reached';
+    if (player.era >= lastEra(s)) return s.part === 1 ? 'Last era of Part One' : 'Final era reached';
     if (mine((id) => !!s.c.production[id]?.queue.includes('advance'))) return 'Already advancing';
   } else if (item === 'fortify') {
     const lvl = levelOf(s, building) + 1;
     if (lvl > MAX_DEFENCE_LEVEL) return 'Fully upgraded';
     if (pr.queue.includes('fortify')) return 'Already upgrading';
     const era = defenceEra(s.c.kind[building], lvl);
-    if (player.era < era) return `Requires ${ERAS[era].name}`;
+    if (player.era < era) return needsEra(s, era);
   } else if (isUnitItem(item)) {
-    if (!unlocked(item, player.era)) return `Requires ${ERAS[KINDS[item].minEra ?? 0].name}`;
+    if (!unlocked(item, player.era)) return needsEra(s, KINDS[item].minEra ?? 0);
     if (!hasNeeds(s, player.id, item)) return `Requires ${displayName(KINDS[item].needs!, player.era, player.faction)}`;
     if (s.c.kind[building] === 'airfield' && baysFree(s, building) <= 0) return 'Every bay is taken: build another airport';
     if (KINDS[item].maxOne && mine((id) => s.c.kind[id] === item || !!s.c.production[id]?.queue.includes(item))) return 'Only one at a time';

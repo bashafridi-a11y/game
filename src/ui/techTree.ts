@@ -1,10 +1,11 @@
 import type { GameState, Player, Resources } from '../engine/state';
 import type { ChapterDef } from '../entities/campaign';
 import { chapterIndex } from '../entities/campaignTech';
+import { firstEra, lastEra } from '../entities/parts';
 import { eraLock, kindLock, lockText, researchLock } from '../systems/unlocks';
 import { lockBadge } from './lockBadge';
 import { ERAS } from '../entities/eras';
-import { FACTIONS, displayName, factionOf } from '../entities/factions';
+import { FACTIONS, displayName, factionOf, partOfFaction, peoplesOf } from '../entities/factions';
 import { ADVANCE_TIME, KINDS, damageOf, kindDef, maxHpOf, reachOf, type EntityKind } from '../entities/types';
 import { techIcon } from '../render/rank';
 import { studyIcon } from '../render/studyIcons';
@@ -319,19 +320,23 @@ export function openTechTree(): void {
   // ---- The grid.
   const draw = () => {
     current = null;
+    // A game of Part One ends before the later eras: they and what they bring stay out of the picture.
+    const first = source ? firstEra(source.state) : 0;
+    const last = source ? lastEra(source.state) : ERAS.length - 1;
     const at = { x: scroll.scrollLeft, y: scroll.scrollTop };
-    const tree = techTree(faction);
+    const tree = techTree(faction).filter((r) => r.opens <= last);
     const grid = h('div', 'tt-grid');
+    grid.style.setProperty('--tt-eras', String(last + 1));
     const top = h('div', 'tt-row tt-eras');
     top.append(h('div', 'tt-side tt-corner', 'Building'));
-    ERAS.forEach((e, i) => {
+    ERAS.slice(0, last + 1).forEach((e, i) => {
       const cell = h('div', `tt-era${mine()?.era === i ? ' now' : ''}`);
       cell.append(h('div', 'tt-era-name', e.name));
-      if (i) {
+      if (i > first) {
         const cost = costLine(e.advanceCost);
         cost.title = `Advance from your capital: ${costText(e.advanceCost)}, about ${Math.round(ADVANCE_TIME * factionOf(faction).advanceTime)} seconds`;
         cell.append(cost);
-      } else cell.append(h('span', 'tt-cost', 'where you begin'));
+      } else cell.append(h('span', 'tt-cost', i === first ? 'where you begin' : 'already behind you'));
       const shut = mine() && source ? eraLock(source.state, i) : null;
       if (shut) {
         cell.append(lockBadge(shut));
@@ -364,17 +369,19 @@ export function openTechTree(): void {
         wait.append(h('span', undefined, `Opens in the ${ERAS[row.opens].name}`));
         line.append(wait);
       }
-      for (let e = row.opens; e < ERAS.length; e++) line.append(cellOf(row, e));
+      for (let e = row.opens; e <= last; e++) line.append(cellOf(row, e));
       grid.append(line);
     }
     scroll.replaceChildren(grid);
     scroll.scrollLeft = at.x;
     scroll.scrollTop = at.y;
-    const first = tree[0];
-    describe(first.cells[mine()?.era ?? 0].building ?? first.cells[0].building!, first, null);
+    const top1 = tree[0];
+    describe(top1.cells[mine()?.era ?? 0].building ?? top1.cells[0].building!, top1, null);
   };
 
-  const tabs = FACTIONS.map((f) => {
+  // Only the peoples one can meet in this game: the dynasties, or the powers of Part Two.
+  const shown = peoplesOf(partOfFaction(faction));
+  const tabs = shown.map((f) => {
     const b = h('button', 'tt-tab', f.name);
     b.addEventListener('click', () => {
       faction = f.id;
@@ -384,7 +391,7 @@ export function openTechTree(): void {
     return b;
   });
   const refresh = () => {
-    tabs.forEach((b, i) => b.classList.toggle('active', FACTIONS[i].id === faction));
+    tabs.forEach((b, i) => b.classList.toggle('active', shown[i].id === faction));
     draw();
   };
   const toggle = (label: string, key: keyof typeof show) => {

@@ -48,6 +48,8 @@ export type Command =
   | { type: 'putDown'; player: number; ids: EntityId[] }
   /** Swap `amount` of one resource for another at an own market (see systems/trade.ts). */
   | { type: 'trade'; player: number; ids: EntityId[]; give: ResourceName; get: ResourceName; amount: number }
+  /** Answer the story chapter's decision: 1 for the first option, 2 for the second. */
+  | { type: 'choose'; player: number; ids: EntityId[]; option: number }
   /** Proclaim one of the decrees on offer (see entities/decrees.ts). */
   | { type: 'decree'; player: number; ids: EntityId[]; decree: string }
   /** Town alarm, rung at the capital (`ids`): on sends workers to the nearest shelter, off (all clear) back to work. */

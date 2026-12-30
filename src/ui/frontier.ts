@@ -3,6 +3,7 @@ import type { GameState } from '../engine/state';
 import { ERAS } from '../entities/eras';
 import { WAYSTONES } from '../entities/frontier';
 import type { Camera } from '../render/camera';
+import { firstEra } from '../entities/parts';
 import { decreeOffer } from '../systems/decrees';
 
 /** How long (ticks) the decree cards stay open by themselves: 25 seconds. */
@@ -66,7 +67,7 @@ export class FrontierPanel {
     if (s.tick < this.since) this.since = s.tick; // an earlier save was loaded
     // Cards left alone fold away, so they never sit on the battle.
     if (id && this.putOff !== id && s.tick - this.since > CARDS_FOR) this.putOff = id;
-    const waiting = s.players[this.player].era - s.players[this.player].decrees.length;
+    const waiting = s.players[this.player].era - firstEra(s) - s.players[this.player].decrees.length;
     const dKey = `${id}|${this.putOff === id}|${waiting}`;
     if (dKey === this.decreeKey) return;
     this.decreeKey = dKey;
@@ -88,7 +89,7 @@ export class FrontierPanel {
       this.putOff = id;
       this.update(s);
     });
-    head.append(el('span', '', `${ERAS[s.players[this.player].decrees.length + 1].name}: choose one decree${waiting > 1 ? ` (${waiting} waiting)` : ''}`), later);
+    head.append(el('span', '', `${ERAS[firstEra(s) + s.players[this.player].decrees.length + 1].name}: choose one decree${waiting > 1 ? ` (${waiting} waiting)` : ''}`), later);
     const row = el('div', 'decree-row');
     for (const d of offer) {
       const card = el('button', `decree decree-${d.path.toLowerCase()}`);

@@ -27,14 +27,18 @@ const DEBUT: Record<string, EntityKind[]> = {
   crown: ['hero'],
   beacons: ['castle', 'signature'],
   smoke: ['factory', 'tank'],
-  locks: ['flak', 'flaktrack', 'submarine', 'destroyer'],
-  skyfall: ['airfield', 'fighter', 'bomber'],
-  longnight: ['salvotruck', 'missiletruck', 'rocketpost', 'missilesite', 'satstation', 'drone'],
+  armistice: ['flak', 'flaktrack'],
+  lamps: ['submarine', 'destroyer'],
+  falseflag: ['airfield', 'fighter', 'bomber'],
+  skyfall: ['aircraft'],
+  quake: ['satstation', 'drone'],
+  longnight: ['salvotruck', 'missiletruck', 'rocketpost'],
+  watchers: ['missilesite'],
   lastfire: ['carrier', 'missileship'],
 };
 
 /** The chapter that opens each era's research (studies, unit upgrades and tower levels), by era. */
-const RESEARCH_DEBUT = ['hunt', 'caravan', 'kingsroad', 'lanterns', 'greatgun', 'locks', 'longnight', 'lastfire'];
+const RESEARCH_DEBUT = ['hunt', 'caravan', 'kingsroad', 'lanterns', 'greatgun', 'locks', 'quake', 'vault'];
 
 const INDEX = new Map(CHAPTERS.map((c, i) => [c.id, i]));
 const at = (id: string): number => INDEX.get(id)!;

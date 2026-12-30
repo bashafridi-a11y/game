@@ -2,16 +2,17 @@ import { isPassable } from '../engine/map';
 import { nearestFreeTiles } from '../engine/pathfinding';
 import { say, spawn, type GameState } from '../engine/state';
 import { keepHealthRatio } from '../engine/stats';
+import { firstEra } from '../entities/parts';
 import { DECREES, decreeById, type DecreeDef } from '../entities/decrees';
 
 /**
- * The decrees a player may choose from now, or null. One per era reached, in
+ * The decrees a player may choose from now, or null. One per era reached since the start, in
  * order: whoever puts a choice off gets the older era's offer first.
  */
 export function decreeOffer(s: GameState, player: number): DecreeDef[] | null {
   const pl = s.players[player];
   if (!s.frontier || !pl || pl.defeated) return null;
-  const next = pl.decrees.length + 1;
+  const next = firstEra(s) + pl.decrees.length + 1;
   return next <= pl.era ? DECREES[next] ?? null : null;
 }
 

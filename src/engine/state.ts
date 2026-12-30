@@ -6,11 +6,14 @@ import { earnsXp } from '../entities/upgrades';
 import { maxHpFor } from './stats';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficulty } from '../entities/difficulty';
 import { ORIGINALS } from '../entities/factions';
+import { POWERS } from '../entities/powers';
 import { createRng, type RngState } from './rng';
 import { generateMap, idx, inBounds, isPassable, type Homeland, type TileMap, startSpots } from './map';
 import { nearestFreeTiles } from './pathfinding';
 import { canPlace } from './world';
 import { layFrontier, type Frontier } from './frontier';
+import { firstEra, type PartId } from '../entities/parts';
+import { layTown } from './opening';
 
 /**
  * Centralised, serializable game state. Plain data only: no classes, no
@@ -459,6 +462,8 @@ export interface GameState {
   messages: Message[];
   /** Waystones and caches (skirmishes only). */
   frontier?: Frontier;
+  /** Which part of the game a skirmish belongs to (entities/parts.ts); absent = every era. */
+  part?: PartId;
   /** Present while playing a story mission. */
   mission?: MissionState;
 }
@@ -611,16 +616,19 @@ export interface GameOptions {
   mapType?: string;
   /** Waystones, caches, decrees and a stronger start (skirmishes). */
   frontier?: boolean;
+  /** Which part of the game is played: sets the era it starts in and the last one it reaches (default: all eras). */
+  part?: PartId;
   /** Climates painted round the starts (story maps). */
   homelands?: Homeland[];
 }
 
 export function createGame(seed: number, size = 64, opts: GameOptions = {}): GameState {
   const ai = opts.ai ?? [false, true];
-  // A game that names no factions (tests, tools) draws from the first four.
-  const f0 = ORIGINALS[seed % ORIGINALS.length].id;
-  const f1 = ORIGINALS[(seed + 1 + (seed >> 3)) % ORIGINALS.length].id;
-  const factions = opts.factions ?? [f0, f1 === f0 ? ORIGINALS[(ORIGINALS.findIndex((f) => f.id === f0) + 1) % ORIGINALS.length].id : f1];
+  // A game that names no factions (tests, tools) draws from the first four, or from the powers in Part Two.
+  const pool = opts.part === 2 ? POWERS : ORIGINALS;
+  const i0 = seed % pool.length;
+  const i1 = (seed + 1 + (seed >> 3)) % pool.length;
+  const factions = opts.factions ?? [pool[i0].id, pool[i1 === i0 ? (i0 + 1) % pool.length : i1].id];
   const starts = startSpots(size);
   const s: GameState = {
     tick: 0,
@@ -644,6 +652,10 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
     missiles: [],
     messages: [],
   };
+  if (opts.part) {
+    s.part = opts.part;
+    for (const p of s.players) p.era = firstEra(s);
+  }
   s.players.forEach((p) => {
     const level = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? DEFAULT_DIFFICULTY));
     if (p.ai) s.ai[p.id] = { waves: 0, nextAttack: difficulty(level).firstAttack, thinkCount: 0, lastGrumble: -1e9, greeted: false, level, waveX: -1, waveY: -1, walled: false, bell: false, bellAt: -1e9,
@@ -678,6 +690,7 @@ export function createGame(seed: number, size = 64, opts: GameOptions = {}): Gam
       spawn(s, 'worker', p, st.x + 2.5, st.y + 1.5);
       spawn(s, 'melee', p, st.x + 3.5, st.y + 3.5);
     }
+    if (firstEra(s) > 0) layTown(s, p, st);
   });
   if (opts.frontier) layFrontier(s, starts);
   revealAll(s);

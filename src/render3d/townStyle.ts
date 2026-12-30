@@ -30,4 +30,14 @@ export const TOWN_STYLES: Record<string, TownStyle> = {
   persia: { paint: { ...roofs('turquoise'), ashlar: 'mudBrick', rubble: 'mudBrick', lime: 'sandWash', ochre: 'sandWash', brick: 'mudBrick', brickDark: 'mudBrick', concrete: 'concreteSand', render: 'sandWash' }, own: 'desert', dome: 'turquoise', shape: 'onion' },
   saracen: { paint: { ...roofs('oliveTile'), ashlar: 'sandstone', rubble: 'sandstone', lime: 'whitewash', ochre: 'cream', brick: 'sandstone', brickDark: 'sandstone', concrete: 'concreteSand', render: 'cream' }, own: 'desert', dome: 'oliveTile', shape: 'pointed' },
   ottoman: { paint: { ...roofs('romanTile'), ashlar: 'travertine', rubble: 'ashlarPale', lime: 'cream', ochre: 'roseWash', brick: 'brickPale', brickDark: 'brickRoman', render: 'roseWash' }, own: 'desert', dome: 'lead', shape: 'round' },
+  // The powers of Part Two build in the common shapes, each with its own roofs, walls and stone.
+  usa: { paint: { ...roofs('forgeSlate'), lime: 'cream', render: 'cream', brick: 'brickPale', concrete: 'concreteSand' }, dome: 'copper' },
+  russia: { paint: { ...roofs('copper'), ochre: 'cream', lime: 'cream', render: 'ochre', brick: 'brickPale', brickDark: 'brickPale', ashlar: 'ashlarPale', concrete: 'concreteCool' }, dome: 'goldTile' },
+  prc: { paint: { ...roofs('jadeTile'), ochre: 'whitewash', lime: 'whitewash', ashlar: 'greyBrick', brick: 'greyBrick', brickDark: 'greyBrick', render: 'whitewash' }, swept: true, dome: 'jadeTile' },
+  britain: { paint: { ...roofs('slates'), ashlar: 'ashlarWarm', lime: 'brick', render: 'brick', concrete: 'concreteDark' }, dome: 'lead' },
+  germany: { paint: { ...roofs('tiles'), ashlar: 'ashlarDark', ochre: 'whitewash', lime: 'whitewash', brick: 'brickDark', render: 'concreteCool' }, dome: 'copper' },
+  france: { paint: { ...roofs('lead'), ashlar: 'honey', lime: 'cream', ochre: 'cream', brick: 'honey', brickDark: 'ashlarWarm', render: 'cream' }, dome: 'lead' },
+  japan: { paint: { ...roofs('forgeSlate'), ochre: 'whitewash', lime: 'whitewash', ashlar: 'ashlarDark', brick: 'plankGrey', brickDark: 'plankGrey', render: 'whitewash' }, swept: true, dome: 'forgeSlate' },
+  italy: { paint: { ...roofs('romanTile'), ashlar: 'travertine', ochre: 'roseWash', lime: 'sandWash', brick: 'roseWash', brickDark: 'brickRoman', render: 'sandWash' }, dome: 'romanTile' },
+  portugal: { paint: { ...roofs('amberTile'), ashlar: 'ashlarPale', ochre: 'whitewash', lime: 'whitewash', brick: 'whitewash', brickDark: 'honey', render: 'whitewash' }, dome: 'amberTile' },
 };

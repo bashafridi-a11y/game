@@ -1,7 +1,7 @@
 import { flightAlt, type EntityKind } from '../entities/types';
 import { eraStyle } from '../entities/eras';
 import type { Dress, FolkSpec, Hat } from './folk';
-import { CHAMPIONS, LOOKS, WAR_ENGINES } from './nations3d';
+import { CHAMPIONS, LOOKS, MODERN_WEAPONS, WAR_ENGINES } from './nations3d';
 import type { Offhand, Weapon } from './props';
 import type { Tack } from './gear';
 
@@ -295,8 +295,9 @@ function engine(model: string, len: number): UnitSpec {
 /** The shape a nation's war engine takes in each age (engines3d.ts): horse-drawn cart, iron-tyred carriage, crawler, hover-age crawler. */
 function warEngine(faction: string, era: number): UnitSpec {
   const weapon = WAR_ENGINES[faction] ?? 'bolt';
-  const age = era <= 3 ? 'cart' : era === 4 ? 'carriage' : era <= 6 ? 'crawler' : 'nova';
-  return engine(`proc/${weapon}-${age}`, (weapon === 'bombard' ? 1.25 : 1) * [1.35, 1.4, 1.58, 1.62][['cart', 'carriage', 'crawler', 'nova'].indexOf(age)]);
+  const motor = (MODERN_WEAPONS as string[]).includes(weapon);
+  const age = era <= 3 && !motor ? 'cart' : era === 4 && !motor ? 'carriage' : era <= 6 ? 'crawler' : 'nova';
+  return engine(`proc/${weapon}-${age}`, (weapon === 'bombard' || weapon === 'longgun' ? 1.25 : 1) * [1.35, 1.4, 1.58, 1.62][['cart', 'carriage', 'crawler', 'nova'].indexOf(age)]);
 }
 
 /** Which of the three steel navies an era sails. */

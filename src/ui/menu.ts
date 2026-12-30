@@ -1,6 +1,8 @@
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../entities/difficulty';
-import { FACTIONS, ORIGINALS, displayName, factionOf, type FactionDef } from '../entities/factions';
+import { FACTIONS, ORIGINALS, displayName, factionOf, partOfFaction, peoplesOf, type FactionDef } from '../entities/factions';
+import { PARTS, partOf, type PartId } from '../entities/parts';
 import { NATIONS } from '../entities/nations';
+import { POWERS } from '../entities/powers';
 import { KINDS, kindDef } from '../entities/types';
 import { openControls } from './controls';
 import { openManual } from './manual';
@@ -22,10 +24,9 @@ export interface GameSetup {
   map: string;
   /** Map size id (entities/maptypes.ts). */
   size?: string;
+  /** Which part of the game a skirmish plays (entities/parts.ts); absent = every era. */
+  part?: PartId;
 }
-
-/** The order of the tiles and of the number keys. */
-const MENU_ORDER: FactionDef[] = [...NATIONS, ...ORIGINALS];
 
 const STORE = 'epochs.setup.v1';
 export const TRAINED_KEY = 'epochs.trainingSeen';
@@ -39,7 +40,7 @@ function store(): Storage | null {
 }
 
 /**
- * New-game setup screen: your people, the opponent's people (or random), the
+ * New-game setup screen: the part of the game, your people, the opponent's people (or random), the
  * difficulty, plus Training, Help and Controls. Resolves when a game starts.
  * Pure DOM; the game is created only after a choice is made.
  */
@@ -54,28 +55,45 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
   const firstTime = !store()?.getItem(TRAINED_KEY);
   const pick: GameSetup = {
     mode: 'skirmish',
-    faction: FACTIONS.some((f) => f.id === saved?.faction) ? saved!.faction! : MENU_ORDER[0].id,
+    faction: FACTIONS.some((f) => f.id === saved?.faction) ? saved!.faction! : NATIONS[0].id,
     opponent: saved?.opponent && (saved.opponent === 'random' || FACTIONS.some((f) => f.id === saved.opponent)) ? saved.opponent : 'random',
     difficulty: typeof saved?.difficulty === 'number' && DIFFICULTIES[saved.difficulty] ? saved.difficulty : DEFAULT_DIFFICULTY,
     map: [options.initialMap, saved?.map].find((m) => MAP_TYPES.some((t) => t.id === m)) ?? MAP_TYPES[0].id,
     size: mapSizeOf(saved?.size).id,
+    part: partOf(saved?.part)?.id ?? 1,
   };
 
   return new Promise((resolve) => {
     const wrap = div('menu setup');
     const title = div('menu-title', 'NATIONS THROUGH FIRE');
-    const sub = div('menu-sub', 'From the Stone Age to the Nuclear Era.');
+    const sub = div('menu-sub', 'From the first fire to today, in two parts.');
+
+    // --- The part of the game.
+    const parts = div('parts');
+    const partEls = PARTS.map((p) => {
+      const b = button('', 'menu-card part-card');
+      b.dataset.part = String(p.id);
+      b.append(div('part-kicker', p.name), div('part-title', p.title), div('menu-card-style', p.blurb));
+      b.addEventListener('click', () => {
+        pick.part = p.id;
+        refresh();
+      });
+      parts.append(b);
+      return b;
+    });
 
     // --- Your people: a tile each, and a panel that tells about the one picked.
     const people = div('people');
     const list = div('people-list');
     const cardEls = new Map<string, HTMLElement>();
-    for (const [heading, group] of [['Nations of history', NATIONS], ['Original peoples', ORIGINALS]] as const) {
+    for (const [heading, group] of [['The dynasties', NATIONS], ['Original peoples', ORIGINALS], ['The powers', POWERS]] as const) {
+      const block = div('people-block');
+      block.dataset.part = group === POWERS ? '2' : '1';
       const tiles = div(group.length === 4 ? 'people-tiles four' : 'people-tiles');
       for (const f of group) {
         const card = button('', 'menu-card');
         card.dataset.faction = f.id;
-        card.append(div('menu-card-key', String(MENU_ORDER.indexOf(f) + 1)), div('menu-card-name', f.name), div('menu-card-style', f.style));
+        card.append(div('menu-card-key', String(peoplesOf(f.part).indexOf(f) + 1)), div('menu-card-name', f.name), div('menu-card-style', f.style));
         card.addEventListener('click', () => {
           pick.faction = f.id;
           refresh();
@@ -83,7 +101,8 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
         cardEls.set(f.id, card);
         tiles.append(card);
       }
-      list.append(div('people-group', heading), tiles);
+      block.append(div('people-group', heading), tiles);
+      list.append(block);
     }
     const about = div('people-about');
     const tell = (f: FactionDef) => {
@@ -100,7 +119,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
         p.append(b, ` ${text}`);
         return p;
       };
-      const engine = displayName('signature', KINDS.signature.minEra ?? 0, f.id);
+      const engine = displayName('signature', f.part === 2 ? PARTS[1].first : KINDS.signature.minEra ?? 0, f.id);
       about.replaceChildren(
         div('menu-card-name', f.name), div('menu-card-motto', `“${f.motto}”`), ul,
         fact('Leader:', f.heroBlurb), fact(`${kindDef('unique', f.id).name}:`, f.uniqueBlurb), fact(`${engine}:`, f.engineBlurb),
@@ -114,7 +133,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     oppRow.append(div('setup-label', 'Opponent'));
     const oppChips = div('chips');
     const oppEls = new Map<string, HTMLButtonElement>();
-    for (const id of ['random', ...MENU_ORDER.map((f) => f.id)]) {
+    for (const id of ['random', ...peoplesOf(1).map((f) => f.id), ...peoplesOf(2).map((f) => f.id)]) {
       const b = chip(id === 'random' ? 'Random' : FACTIONS.find((f) => f.id === id)!.name);
       b.dataset.opponent = id;
       b.addEventListener('click', () => {
@@ -183,7 +202,7 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     const actions = div('setup-actions');
     const campaign = button('Campaign', 'menu-btn campaign');
     campaign.dataset.tag = 'campaign';
-    campaign.title = 'The Long Road: the story of Hollowmere in twenty chapters, from the Stone Age to the Nuclear Era';
+    campaign.title = 'The Long Road: the story of Hollowmere in twenty chapters and two parts';
     const training = button('Training', 'menu-btn training');
     training.title = 'A guided first mission that teaches you to play';
     const help = button('How to play', 'menu-btn');
@@ -208,13 +227,20 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     const hint = div('setup-hint', firstTime ? 'New to Nations Through Fire? Start with Training: a short guided mission that teaches the basics.' : 'Keys 1 to 9 pick your people · Enter starts');
     if (firstTime) training.classList.add('glow');
 
+    // Each part has its own peoples: coming back to one finds the choice made there before.
+    const chosen = new Map<PartId | undefined, { faction: string; opponent: string }>();
     const refresh = () => {
+      if (partOfFaction(pick.faction) !== pick.part) Object.assign(pick, chosen.get(pick.part) ?? { faction: peoplesOf(pick.part)[0].id, opponent: 'random' });
+      if (pick.opponent === pick.faction || (pick.opponent !== 'random' && partOfFaction(pick.opponent) !== pick.part)) pick.opponent = 'random';
+      chosen.set(pick.part, { faction: pick.faction, opponent: pick.opponent });
+      partEls.forEach((el, i) => el.classList.toggle('active', PARTS[i].id === pick.part));
       for (const [id, el] of cardEls) el.classList.toggle('active', id === pick.faction);
       tell(factionOf(pick.faction));
-      if (pick.opponent === pick.faction) pick.opponent = 'random';
+      for (const block of list.children as HTMLCollectionOf<HTMLElement>) block.hidden = block.dataset.part !== String(pick.part);
       for (const [id, el] of oppEls) {
         el.classList.toggle('active', id === pick.opponent);
         el.disabled = id === pick.faction;
+        el.hidden = id !== 'random' && partOfFaction(id) !== pick.part;
       }
       diffEls.forEach((el, i) => el.classList.toggle('active', i === pick.difficulty));
       diffBlurb.textContent = DIFFICULTIES[pick.difficulty].blurb;
@@ -224,14 +250,14 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     };
     const go = (mode: GameSetup['mode']) => {
       window.removeEventListener('keydown', onKey);
-      store()?.setItem(STORE, JSON.stringify({ faction: pick.faction, opponent: pick.opponent, difficulty: pick.difficulty, map: pick.map, size: pick.size }));
+      store()?.setItem(STORE, JSON.stringify({ faction: pick.faction, opponent: pick.opponent, difficulty: pick.difficulty, map: pick.map, size: pick.size, part: pick.part }));
       wrap.remove();
       resolve({ ...pick, mode });
     };
     training.addEventListener('click', () => go('training'));
     campaign.addEventListener('click', async () => {
       wrap.style.display = 'none';
-      const got = await showCampaignMenu(root);
+      const got = await showCampaignMenu(root, pick.part);
       if (!got) {
         wrap.style.display = '';
         return;
@@ -246,8 +272,9 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen() || document.querySelector('.save-screen') || document.querySelector('.menu.campaign')) return;
       const n = Number(e.key);
-      if (n >= 1 && n <= MENU_ORDER.length) {
-        pick.faction = MENU_ORDER[n - 1].id;
+      const order = peoplesOf(pick.part);
+      if (n >= 1 && n <= order.length) {
+        pick.faction = order[n - 1].id;
         refresh();
       } else if (e.key === 'Enter') go('skirmish');
       else if (e.key === 'F1') {
@@ -257,15 +284,15 @@ export function showSetupMenu(root: HTMLElement, options: { onLoad?: () => Promi
     };
     window.addEventListener('keydown', onKey);
     refresh();
-    wrap.append(title, sub, div('setup-label big', 'Choose your people'), people, opts, actions, hint);
+    wrap.append(title, sub, parts, div('setup-label big', 'Choose your people'), people, opts, actions, hint);
     root.append(wrap);
   });
 }
 
-/** The opponent's faction for a setup: the chosen one, or a seeded pick among the others. */
+/** The opponent's faction for a setup: the chosen one, or a seeded pick among the others of the same part. */
 export function opponentFaction(setup: Pick<GameSetup, 'faction' | 'opponent'>, seed: number): string {
   if (setup.opponent !== 'random' && setup.opponent !== setup.faction) return setup.opponent;
-  const others = FACTIONS.filter((f) => f.id !== setup.faction);
+  const others = peoplesOf(partOfFaction(setup.faction)).filter((f) => f.id !== setup.faction);
   return others[seed % others.length].id;
 }
 

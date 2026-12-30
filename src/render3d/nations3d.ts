@@ -1,6 +1,7 @@
 import type { EntityKind } from '../entities/types';
 import type { Dress, FolkSpec, Hat, Stance } from './folk';
 import type { Tack } from './gear';
+import { POWER_CHAMPIONS, POWER_ENGINES, POWER_LOOKS } from './powers3d';
 import type { Offhand, Weapon } from './props';
 
 /**
@@ -28,8 +29,10 @@ export interface Livery {
   mark: string;
   pattern: Pattern;
 }
-export type Pattern = 'eagle' | 'cloud' | 'scale' | 'star' | 'wave' | 'ember' | 'tide' | 'ray' | 'rivet';
-export const PATTERNS: Pattern[] = ['eagle', 'cloud', 'scale', 'star', 'wave', 'ember', 'tide', 'ray', 'rivet'];
+export type Pattern = 'eagle' | 'cloud' | 'scale' | 'star' | 'wave' | 'ember' | 'tide' | 'ray' | 'rivet'
+  // Camouflage of the powers of Part Two.
+  | 'blotch' | 'band' | 'digital' | 'brush' | 'splinter' | 'lizard' | 'reed' | 'speckle' | 'streak';
+export const PATTERNS: Pattern[] = ['eagle', 'cloud', 'scale', 'star', 'wave', 'ember', 'tide', 'ray', 'rivet', 'blotch', 'band', 'digital', 'brush', 'splinter', 'lizard', 'reed', 'speckle', 'streak'];
 
 const folk = (dress: Dress, stance: Stance, right?: Weapon, left?: Offhand): FolkSpec => ({ dress, stance, right, left });
 const bow = (dress: Dress, left: Offhand = 'bow'): FolkSpec => ({ dress: { back: 'quiver', ...dress }, stance: 'bow', left });
@@ -154,6 +157,7 @@ export const LOOKS: Record<string, NationLook> = {
     dye: '#8f6f5c',
     livery: { coat: '#bf9d7c', mark: '#8a3f3a', pattern: 'wave' },
   },
+  ...POWER_LOOKS,
 };
 
 /** Special units and leaders of the nations: a dressed figure, or a sculpted one in the nation's headgear. */
@@ -183,10 +187,15 @@ export const CHAMPIONS: Record<string, Partial<Record<EntityKind, Champion>>> = 
     unique: { rig: 'inf-musketman', hat: 'bork', size: 1.04, dye: '#a05f4c' },
     hero: { folk: folk({ ...OTTOMAN, coat: '#7a4636', finish: 'plate', hat: 'turban', fur: '#b79a6c', cape: true }, 'heavy', 'gurz'), size: 1.22 },
   },
+  ...POWER_CHAMPIONS,
 };
 
 /** The weapon each people's war engine carries (engines3d.ts). */
-export type EngineWeapon = 'bolt' | 'harpoon' | 'rockets' | 'siphon' | 'mirror' | 'sundisc' | 'bombard' | 'firepot' | 'organ';
+export type EngineWeapon = 'bolt' | 'harpoon' | 'rockets' | 'siphon' | 'mirror' | 'sundisc' | 'bombard' | 'firepot' | 'organ' | ModernWeapon;
+/** Built for motor carriers only: the powers of Part Two have no carts. */
+export type ModernWeapon = 'rails' | 'howitzer' | 'longgun' | 'quadgun' | 'lance' | 'flamer';
+export const MODERN_WEAPONS: ModernWeapon[] = ['rails', 'howitzer', 'longgun', 'quadgun', 'lance', 'flamer'];
 export const WAR_ENGINES: Record<string, EngineWeapon> = {
   ashen: 'firepot', tide: 'harpoon', sun: 'sundisc', iron: 'organ', rome: 'bolt', china: 'rockets', persia: 'siphon', saracen: 'mirror', ottoman: 'bombard',
+  ...POWER_ENGINES,
 };

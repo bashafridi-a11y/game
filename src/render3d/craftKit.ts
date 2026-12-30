@@ -149,6 +149,17 @@ float mark(vec2 p) {
   if (uPattern == 6) return step(fract(p.y * 0.5), 0.2 + 0.36 * abs(fract(p.x * 1.1 + 0.2 * sin(p.y * 3.0)) - 0.5) * 2.0);
   if (uPattern == 7) return step(fract(p.y * 0.55), 0.3 + 0.12 * sin(p.x * 3.6));
   if (uPattern == 8) { f = fract(p * 0.7) - 0.5; float r = length(f); return step(r, 0.14) + step(0.2, r) * step(r, 0.44) * step(0.35, sin(atan(f.y, f.x) * 8.0)); }
+  // Camouflage of the powers: cloud shapes, broad bands, squares, brush strokes, splinters, lizard stripes, reeds, spots, streaks.
+  vec3 q = vec3(p, 3.7);
+  if (uPattern == 10) return step(0.55, cn(q * 1.3) * 0.75 + cn(q * 3.4) * 0.25);
+  if (uPattern == 11) return step(0.52, fract((p.x + p.y * 1.4) * 0.34 + cn(q * 0.9) * 0.22));
+  if (uPattern == 12) return step(0.54, cn(floor(q * vec3(5.0, 5.0, 1.0)) * vec3(0.32, 0.32, 1.0)) * 0.7 + ch(floor(q * vec3(5.0, 5.0, 1.0))) * 0.3);
+  if (uPattern == 13) return step(0.55, cn(vec3(p.x * 0.6 + p.y * 0.25, p.y * 2.6, 1.0)));
+  if (uPattern == 14) { vec2 a = p * 1.1; float t = fract(a.x * 0.6 + floor(a.y) * 0.37) - fract(a.y); return step(0.0, t) * step(0.3, ch(vec3(floor(a.x * 0.6 + floor(a.y) * 0.37), floor(a.y), 2.0))); }
+  if (uPattern == 15) return step(0.6, cn(vec3(p.x * 1.1, p.y * 5.0, 6.0)) * 0.7 + cn(vec3(p.x * 2.6, p.y * 9.0, 2.0)) * 0.3);
+  if (uPattern == 16) return step(0.6, cn(vec3(p.x * 6.0, p.y * 1.0 + floor(p.x * 3.0) * 0.4, 9.0)));
+  if (uPattern == 17) return step(0.62, cn(q * 4.2));
+  if (uPattern == 18) return step(0.58, cn(vec3(p.x * 3.2 + p.y * 0.8, p.y * 0.9, 4.0)) * 0.75 + cn(vec3(p.x * 7.0, p.y * 2.0, 1.0)) * 0.25);
   return step(0.6, fract(p.y * 0.38)) * step(0.06, abs(fract(p.y * 0.38) - 0.8));
 }`;
 

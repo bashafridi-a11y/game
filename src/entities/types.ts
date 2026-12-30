@@ -258,7 +258,7 @@ export function motorised(kind: EntityKind, era: number): boolean {
   return isVehicle(kind) || (kind === 'cavalry' && era >= KINDS.cavalry.becomes!.era);
 }
 
-export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'siege', 'signature', 'tank', 'aircraft', 'flaktrack', 'salvotruck', 'missiletruck'];
+export const ARMY_KINDS: EntityKind[] = ['melee', 'ranged', 'cavalry', 'siege', 'signature', 'tank', 'aircraft', 'flaktrack', 'salvotruck', 'missiletruck'];
 /** Aeroplanes (the AI runs them as a separate wing, see systems/aiAir.ts). */
 export const WING_KINDS: EntityKind[] = ['fighter', 'bomber'];
 /** Fighting ships (the AI runs them as a separate fleet). */

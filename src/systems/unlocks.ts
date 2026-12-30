@@ -4,13 +4,15 @@ import { CHAPTERS, type ChapterDef } from '../entities/campaign';
 import { chapterIndex, eraChapter, kindChapter, researchChapter } from '../entities/campaignTech';
 import { defenceEra } from '../entities/defences';
 import { ERAS, type EraDef } from '../entities/eras';
+import { lastEra } from '../entities/parts';
 import { isStudy, studyLevel, studyOf } from '../entities/studies';
 import { KINDS, isUnitItem, unlocked, type EntityKind, type ProductionItem } from '../entities/types';
 import { isResearch, parseTech, techEra } from '../entities/upgrades';
 
 /**
  * The campaign's ceiling on technology (entities/campaignTech.ts) applied to a
- * running game. Outside a story mission nothing is ever held back.
+ * running game. Outside a story mission only the part of the game being played
+ * (entities/parts.ts) sets a last era; nothing else is held back.
  */
 
 /** The chapter a first appearance must wait for, if it is later than the one being played. */
@@ -36,10 +38,10 @@ export function eraLock(s: GameState, era: number): ChapterDef | null {
   return wait(s, () => eraChapter(era));
 }
 
-/** The era a player can advance to next: null at the last one, or at the chapter's ceiling. */
+/** The era a player can advance to next: null at the last one of this part of the game, or at the chapter's ceiling. */
 export function nextEra(s: GameState, player: number): EraDef | null {
   const era = s.players[player].era + 1;
-  return ERAS[era] && !eraLock(s, era) ? ERAS[era] : null;
+  return era <= lastEra(s) && !eraLock(s, era) ? ERAS[era] : null;
 }
 
 /** Can this player build or train a kind, going by era and by story? */
@@ -62,6 +64,11 @@ export function itemLock(s: GameState, building: EntityId, item: ProductionItem)
   const { line, stat } = parseTech(item);
   const level = techLevel(pl, line.id, stat) + 1;
   return level > 3 ? null : researchLock(s, techEra(line, level));
+}
+
+/** Why something that waits for a later era can't be had yet. */
+export function needsEra(s: GameState, era: number): string {
+  return era > lastEra(s) ? 'Comes in Part Two' : `Requires ${ERAS[era].name}`;
 }
 
 /** How a lock is worded on buttons and in the tech tree. */

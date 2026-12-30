@@ -5,7 +5,7 @@ import { KINDS } from '../../src/entities/types';
 
 /**
  * How much happens, minute by minute, in an AI vs AI game (a stand-in for a
- * player who keeps up). Env: LEVEL=1 (both sides), PLAIN=1 (no waystones, caches or decrees), MINUTES=25, SIZE=144 (tiles), SEEDS="1,2", MAP=greenvale.
+ * player who keeps up). Env: LEVEL=1 (both sides), PLAIN=1 (no waystones, caches or decrees), MINUTES=25, PART=2 (default: all eras), SIZE=144 (tiles), SEEDS="1,2", MAP=greenvale.
  * Prints when eras arrive, the minutes with fighting, and the longest quiet stretch.
  */
 const LEVEL = Number(process.env.LEVEL ?? 1);
@@ -14,7 +14,7 @@ const SEEDS = (process.env.SEEDS ?? '1,2,3').split(',').map(Number);
 
 it('pace', () => {
   for (const seed of SEEDS) {
-    const s = createGame(seed, Number(process.env.SIZE ?? 144), { ai: [true, true], difficulty: LEVEL, mapType: process.env.MAP as never, frontier: !process.env.PLAIN });
+    const s = createGame(seed, Number(process.env.SIZE ?? 144), { ai: [true, true], difficulty: LEVEL, mapType: process.env.MAP as never, frontier: !process.env.PLAIN, part: process.env.PART ? (Number(process.env.PART) as 1 | 2) : undefined });
     const eras: string[] = [];
     const deaths: number[] = [];
     const fightTicks: number[] = [];
@@ -22,7 +22,7 @@ it('pace', () => {
     let lastFight = 0;
     let quiet = 0;
     let quietAt = 0;
-    let era = [0, 0];
+    let era = s.players.map((p) => p.era);
     let kinds = new Map<number, string>();
     const said: string[] = [];
     let seenMsg = '';

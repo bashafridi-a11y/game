@@ -1,3 +1,4 @@
+import { MODERN_WEAPONS } from './nations3d';
 import type { Group, Object3D } from 'three';
 import { Craft, repaint, type Paint, type V } from './craftKit';
 import type { Livery } from './nations3d';
@@ -176,7 +177,7 @@ const ENGINE_TRIMS: Record<string, Trim> = {
     stores: [[0.5, 1.72, 2.2], [-0.5, 1.72, 2.2]],
   },
 };
-for (const w of ['bolt', 'harpoon', 'rockets', 'siphon', 'mirror', 'sundisc', 'bombard', 'firepot', 'organ']) {
+for (const w of ['bolt', 'harpoon', 'rockets', 'siphon', 'mirror', 'sundisc', 'bombard', 'firepot', 'organ', ...MODERN_WEAPONS]) {
   for (const age of Object.keys(ENGINE_TRIMS)) TRIMS[`proc/${w}-${age}`] = ENGINE_TRIMS[age];
 }
 

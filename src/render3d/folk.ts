@@ -22,7 +22,9 @@ export type Hat = 'none' | 'straw' | 'hardhat' | 'band' | 'cap' | 'cowl' | 'coni
   // Headgear of the nations (nations3d.ts).
   | 'galea' | 'officer' | 'turban' | 'turbanhelm' | 'feltcap' | 'veilhelm' | 'lamellar' | 'bork' | 'kettle' | 'sunhelm' | 'fez' | 'keffiyeh'
   // Worn on top of a modern helmet.
-  | 'crestfin' | 'tassel' | 'aigrette' | 'foldcap' | 'neckveil';
+  | 'crestfin' | 'tassel' | 'aigrette' | 'foldcap' | 'neckveil'
+  // Headgear of the powers of Part Two (powers3d.ts).
+  | 'pot' | 'nethelm' | 'ushanka' | 'fieldcap' | 'leafhelm' | 'brodie' | 'beret' | 'flared' | 'ridge' | 'kepi' | 'neckcap' | 'lacquerhelm' | 'plumed' | 'ribhelm' | 'sidecap' | 'peaked' | 'broadhat';
 export type Back = 'none' | 'basket' | 'toolpack' | 'quiver' | 'satchel' | 'medic' | 'boiler';
 
 export interface Dress {
@@ -202,6 +204,25 @@ const add = (g: Group, geo: BufferGeometry, m: Material, x = 0, y = 0, z = 0): M
 const lathe = (pts: Array<[number, number]>, seg = 22): LatheGeometry => new LatheGeometry(pts.map(([r, y]) => new Vector2(r, y)), seg);
 
 // --- Headgear (built round the centre of the skull) ---
+
+const DRAB = '#5d5a42', FIELD = '#5c635a', KHAKI = '#8b7a4e', FUR = '#6a625a';
+
+/** Steel shell of a modern helmet (`rim`: how far the edge flares out and drops), with a band in the owner's colour. */
+function shell(g: Group, color: string, cloth: Material, rim: Array<[number, number]>, high = 1.12): void {
+  const steel = mat(color, 'leather');
+  add(g, new SphereGeometry(0.134, 22, 11, 0, Math.PI * 2, 0, Math.PI * 0.52), steel, 0, 0.035, 0).scale.set(1, high, 1.17);
+  if (rim.length) add(g, lathe([[0.13, 0.045], ...rim, [0.126, 0.03]], 26), steel).scale.z = 1.16;
+  add(g, lathe([[0.137, 0.052], [0.1365, 0.088]], 24), cloth).scale.z = 1.165;
+}
+
+/** Soft cap: a flat round crown over a band, and a peak in front. */
+function softCap(g: Group, crown: string, band: Material, r: number, h: number, peak: string | null): void {
+  add(g, lathe([[0, 0.05 + h], [r * 0.93, 0.05 + h], [r, 0.035 + h], [0.128, 0.05]], 24), mat(crown, 'leather')).scale.z = 1.13;
+  add(g, lathe([[0.128, 0.018], [0.133, 0.026], [0.131, 0.066]], 24), band).scale.z = 1.16;
+  if (!peak) return;
+  const p = add(g, new CylinderGeometry(0.105, 0.115, 0.012, 18, 1, false, -Math.PI / 2, Math.PI), mat(peak, 'leather'), 0, 0.022, 0.098);
+  p.rotation.x = 0.3;
+}
 
 function buildHat(hat: Hat, team: string): Object3D {
   const g = new Group();
@@ -422,6 +443,107 @@ function buildHat(hat: Hat, team: string): Object3D {
       add(g, new CylinderGeometry(0.14, 0.2, 0.22, 18, 1, true, Math.PI * 0.5, Math.PI), mat('#efe9da'), 0, -0.07, -0.02).scale.z = 1.12;
       for (const y of [0.05, 0.075]) add(g, new TorusGeometry(0.146, 0.011, 5, 20).rotateX(Math.PI / 2), cloth, 0, y, -0.004).scale.z = 1.14;
       break;
+    // The powers of Part Two. Plain colours, one clear outline each, never an emblem.
+    case 'pot':
+      shell(g, DRAB, cloth, [[0.146, 0.03], [0.142, 0.018]], 1.2);
+      break;
+    case 'nethelm': {
+      shell(g, '#6f6a4c', cloth, [[0.148, 0.01], [0.14, -0.005]], 1.18);
+      for (const s of [-1, 1]) add(g, new BoxGeometry(0.02, 0.09, 0.1), mat('#5f5a40', 'leather'), s * 0.132, -0.02, -0.01);
+      add(g, new BoxGeometry(0.15, 0.05, 0.03), visorGlass(), 0, 0.135, 0.135).rotation.x = -0.5;
+      break;
+    }
+    case 'ushanka': {
+      const fur = mat(FUR, 'leather');
+      add(g, new SphereGeometry(0.135, 18, 9, 0, Math.PI * 2, 0, Math.PI * 0.5), mat('#7d7566', 'leather'), 0, 0.05, -0.004).scale.set(1, 1.15, 1.14);
+      add(g, new TorusGeometry(0.125, 0.044, 8, 20).rotateX(Math.PI / 2), fur, 0, 0.055, -0.004).scale.set(1, 1.35, 1.16);
+      add(g, new BoxGeometry(0.15, 0.095, 0.03), fur, 0, 0.1, 0.165).rotation.x = -0.12;
+      for (const s of [-1, 1]) add(g, new SphereGeometry(0.05, 9, 7), fur, s * 0.145, -0.03, -0.01).scale.set(0.5, 1.6, 1.05);
+      add(g, new SphereGeometry(0.024, 8, 6), cloth, 0, 0.105, 0.183).scale.z = 0.45;
+      break;
+    }
+    case 'fieldcap':
+      softCap(g, '#6f7352', cloth, 0.142, 0.075, '#5c6044');
+      break;
+    case 'leafhelm': {
+      shell(g, '#666b48', cloth, [[0.15, 0.012], [0.142, 0.0]], 1.14);
+      for (let i = 0; i < 11; i++) {
+        const a = i * 2.4, y = 0.07 + (i % 4) * 0.032, r = 0.15 - (i % 4) * 0.022;
+        const l = add(g, new BoxGeometry(0.055, 0.012, 0.03), mat(i % 3 ? '#7b8448' : '#4f5a34', 'leather'), Math.cos(a) * r, y, Math.sin(a) * r * 1.15);
+        l.rotation.set(0.5 * Math.sin(a * 3), -a, 0.7);
+      }
+      break;
+    }
+    case 'brodie':
+      shell(g, '#6d6446', cloth, [[0.17, 0.03], [0.228, 0.014], [0.226, 0.004], [0.17, 0.018]], 0.88);
+      break;
+    case 'beret': {
+      const b = add(g, new SphereGeometry(0.165, 20, 9, 0, Math.PI * 2, 0, Math.PI * 0.5), mat('#3f4a3c', 'leather'), -0.028, 0.06, -0.012);
+      b.scale.set(1.08, 0.56, 1.12);
+      b.rotation.z = 0.26;
+      add(g, lathe([[0.126, 0.018], [0.131, 0.024], [0.129, 0.066]], 22), cloth).scale.z = 1.15;
+      add(g, new SphereGeometry(0.02, 8, 6), mat(BRASS, 'metal'), 0.055, 0.095, 0.142).scale.z = 0.5;
+      break;
+    }
+    case 'flared':
+      shell(g, FIELD, cloth, [[0.142, -0.01], [0.176, -0.052], [0.17, -0.058], [0.136, -0.02]], 1.1);
+      add(g, new BoxGeometry(0.17, 0.014, 0.05), mat(FIELD, 'leather'), 0, 0.03, 0.17).rotation.x = 0.34;
+      break;
+    case 'ridge':
+      shell(g, '#6a7a88', cloth, [[0.168, 0.022], [0.17, 0.012], [0.14, 0.02]], 1.08);
+      add(g, new TorusGeometry(0.15, 0.017, 6, 20, Math.PI * 0.86).rotateY(Math.PI / 2).rotateX(0.2), mat('#5a6a78', 'metal'), 0, 0.04, -0.005).scale.set(0.8, 1.08, 1.06);
+      break;
+    case 'kepi':
+      softCap(g, '#5f7386', cloth, 0.118, 0.115, '#20201e');
+      add(g, lathe([[0.124, 0.085], [0.121, 0.097]], 22), mat(BRASS, 'metal')).scale.z = 1.14;
+      break;
+    case 'neckcap': {
+      softCap(g, KHAKI, cloth, 0.124, 0.085, '#6d5f3c');
+      for (const [x, z, a] of [[0, -0.15, 0], [0.09, -0.115, 0.7], [-0.09, -0.115, -0.7]] as const) {
+        const f = add(g, new BoxGeometry(0.075, 0.17, 0.01), mat('#9a895a', 'leather'), x, -0.055, z);
+        f.rotation.set(0.16, -a, 0);
+      }
+      break;
+    }
+    case 'lacquerhelm':
+      shell(g, '#4a4638', cloth, [[0.15, 0.0], [0.196, -0.036], [0.19, -0.042], [0.142, -0.01]], 1.04);
+      for (const s of [-1, 1]) add(g, new CylinderGeometry(0.006, 0.013, 0.12, 6), mat(BRASS, 'metal'), s * 0.05, 0.16, 0.135).rotation.set(0.3, 0, -s * 0.5);
+      break;
+    case 'plumed': {
+      shell(g, '#747a62', cloth, [[0.152, 0.02], [0.15, 0.01], [0.138, 0.016]], 1.12);
+      for (let i = 0; i < 7; i++) {
+        const f = add(g, new SphereGeometry(0.036, 7, 6), mat(i % 2 ? '#1d3026' : '#2c4636', 'leather'), 0.15 + (i % 2) * 0.012, 0.15 - i * 0.03, 0.03 - i * 0.034);
+        f.scale.set(0.45, 1.5, 0.9);
+        f.rotation.x = 0.8;
+      }
+      break;
+    }
+    case 'ribhelm':
+      shell(g, '#77766a', cloth, [[0.172, 0.022], [0.205, 0.006], [0.2, -0.002], [0.16, 0.012]], 0.96);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const rib = add(g, new BoxGeometry(0.012, 0.012, 0.1), mat('#8d8b7c', 'metal'), Math.cos(a) * 0.088, 0.135, Math.sin(a) * 0.103);
+        rib.rotation.set(0.72, Math.PI / 2 - a, 0, 'YXZ');
+      }
+      break;
+    case 'sidecap': {
+      const c = add(g, new CylinderGeometry(0.05, 0.118, 0.13, 16), mat('#6c7058', 'leather'), 0.012, 0.105, -0.004);
+      c.scale.set(0.8, 1, 1.4);
+      c.rotation.z = -0.14;
+      add(g, lathe([[0.118, 0.03], [0.123, 0.04], [0.118, 0.085]], 20), cloth).scale.set(0.95, 1, 1.24);
+      break;
+    }
+    case 'peaked':
+      softCap(g, '#8d8460', cloth, 0.178, 0.085, '#1c1b1a');
+      add(g, new TorusGeometry(0.13, 0.008, 5, 18, Math.PI).rotateX(Math.PI / 2), mat(BRASS, 'metal'), 0, 0.032, 0.012).scale.z = 1.18;
+      add(g, new SphereGeometry(0.026, 8, 6), mat(BRASS, 'metal'), 0, 0.09, 0.16).scale.z = 0.5;
+      break;
+    case 'broadhat': {
+      const felt = mat('#9a8358', 'leather');
+      add(g, lathe([[0, 0.215], [0.03, 0.225], [0.075, 0.2], [0.115, 0.12], [0.126, 0.04], [0.245, 0.03], [0.243, 0.02], [0.12, 0.024]], 26), felt).scale.z = 1.12;
+      add(g, lathe([[0.131, 0.05], [0.127, 0.085]], 24), cloth).scale.z = 1.13;
+      break;
+    }
     case 'none': break;
   }
   return g;

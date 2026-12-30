@@ -2,12 +2,13 @@ import type { ResourceName } from '../engine/state';
 import { ERAS, eraName } from './eras';
 import { ARSENAL } from './arsenal';
 import { NATIONS } from './nations';
+import { POWERS } from './powers';
 import { FACTION_PATCHES, kindDef, type EntityKind, type KindPatch } from './types';
 
 /**
  * Playable cultures. Each has economic bonuses, a unique unit (trained at the
  * barracks, or the stables for riders, from the Medieval Era) and a hero (one at a time, from the Iron Age).
- * The first four are our own inventions; the nations of history (nations.ts) follow them. Every
+ * The first four are our own inventions; the nations of history (nations.ts) and the powers of Part Two (powers.ts) follow them. Every
  * people also has its own war engine (`signature`) and its own names for its soldiers (arsenal.ts).
  * Leaders, special units and bonuses are original to Nations Through Fire throughout.
  */
@@ -17,6 +18,8 @@ export interface FactionDef {
   motto: string;
   /** A nation of real history (the menu groups them). */
   history?: boolean;
+  /** A power of Part Two only (powers.ts, parts.ts); the others are the peoples of Part One. */
+  part?: 2;
   /** How this people makes war, in one line. */
   style: string;
   /** One-line summary of bonuses for the menu. */
@@ -184,7 +187,15 @@ export const ORIGINALS: FactionDef[] = [
   },
 ];
 
-export const FACTIONS: FactionDef[] = [...ORIGINALS, ...NATIONS];
+export const FACTIONS: FactionDef[] = [...ORIGINALS, ...NATIONS, ...POWERS];
+
+/** Who may play in a part of the game, in the order of the start menu: dynasties and original peoples first, then the powers. */
+export function peoplesOf(part: number | undefined): FactionDef[] {
+  return part === 2 ? POWERS : [...NATIONS, ...ORIGINALS];
+}
+
+/** The part a people belongs to. */
+export const partOfFaction = (id: string): 1 | 2 => (factionOf(id).part === 2 ? 2 : 1);
 
 for (const f of FACTIONS) FACTION_PATCHES[f.id] = f.patches;
 

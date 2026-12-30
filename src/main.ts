@@ -27,7 +27,8 @@ import { Visibility } from './ui/visibility';
 import { installTextures } from './ui/textures';
 import { installAudio } from './audio';
 
-import { FACTIONS } from './entities/factions';
+import { FACTIONS, partOfFaction } from './entities/factions';
+import { partOf } from './entities/parts';
 import { KINDS } from './entities/types';
 import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './entities/difficulty';
 import { TRAINED_KEY, opponentFaction, showSetupMenu, type GameSetup } from './ui/menu';
@@ -39,7 +40,7 @@ import { openControls } from './ui/controls';
 import { confirmQuit } from './ui/quit';
 import { ControlGroups } from './ui/groups';
 import { Tutorial } from './ui/tutorial';
-import { MissionPanel, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
+import { MissionPanel, loadProgress, navigate, showCampaignMenu, showDebrief } from './ui/campaign';
 import { StoryIntro } from './ui/storyIntro';
 import { hasScript, startMission } from './systems/mission';
 import { forgetMarches, marchPlaces, sendMarch } from './ui/drill';
@@ -55,6 +56,7 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 1337;
 // ?spectate: watch two computer players with the map revealed. ?speed=N: fast-forward.
 // ?faction=ashen|tide|sun|iron skips the start menu (with ?opponent=..., ?difficulty=easy|normal|hard);
+// ?part=1|2 plays one part of the game (entities/parts.ts); without it these shortcuts climb through every era.
 // ?training starts the training mission.
 const spectate = params.has('spectate');
 const preset = params.get('faction');
@@ -72,7 +74,7 @@ const setup: GameSetup | null = spectate
   : (missionParam && hasScript(missionParam)) || fromCampaign
     ? { mode: 'campaign', mission: fromCampaign?.id ?? missionParam!, faction: FACTIONS[0].id, opponent: 'random', difficulty: fromCampaign?.difficulty ?? (diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY), map: 'greenvale' }
   : FACTIONS.some((f) => f.id === preset) || params.has('training')
-    ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY, map: mapType ?? 'greenvale' }
+    ? { mode: params.has('training') ? 'training' : 'skirmish', faction: FACTIONS.some((f) => f.id === preset) ? preset! : FACTIONS[0].id, opponent: params.get('opponent') ?? 'random', difficulty: diffParam >= 0 ? diffParam : DEFAULT_DIFFICULTY, map: mapType ?? 'greenvale', part: partOf(Number(params.get('part')))?.id ?? (partOfFaction(preset ?? '') === 2 ? 2 : undefined) }
     : await showSetupMenu(document.body, { initialMap: mapType, onLoad: async () => (loaded = await pickSaveFromMenu()) !== null });
 try {
   localStorage.setItem(TRAINED_KEY, '1'); // Training is offered up front only on the first launch
@@ -84,7 +86,7 @@ const training = setup?.mode === 'training';
 const factions: [string, string] | undefined = setup && setup.mode !== 'load' && setup.mode !== 'campaign' ? [setup.faction, opponentFaction(setup, seed)] : undefined;
 const campaign = setup?.mode === 'campaign' && setup.mission ? setup.mission : null;
 if (campaign && !params.has('mission')) history.replaceState(null, '', `?mission=${campaign}&difficulty=${DIFFICULTIES[setup!.difficulty]?.id ?? 'normal'}`);
-const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty) : createGame(seed, training ? BASE_TILES : mapSizeOf(params.get('size') ?? setup?.size).tiles, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training });
+const state: GameState = loaded ? (loaded as Loaded).state : campaign ? startMission(campaign, setup!.difficulty, loadProgress().picks) : createGame(seed, training ? BASE_TILES : mapSizeOf(params.get('size') ?? setup?.size).tiles, { ai: [spectate, !training], factions, difficulty: setup?.difficulty, scenario: training ? 'training' : undefined, mapType, frontier: !training, part: training ? undefined : partOf(Number(params.get('part')))?.id ?? setup?.part });
 const commands = new CommandQueue();
 let tutorial: Tutorial | null = null;
 let missionPanel: MissionPanel | null = null;
@@ -244,7 +246,7 @@ saves.onLoaded = () => {
   minimap.bake();
   announced = false; // a won or lost save shows its banner again on the next frame
   missionPanel?.destroy();
-  missionPanel = state.mission ? new MissionPanel(state) : null;
+  missionPanel = state.mission ? new MissionPanel(state, commands) : null;
   document.querySelector('.debrief-back')?.remove();
   document.querySelector('#hud .banner')?.classList.remove('show');
 };
@@ -296,7 +298,7 @@ setTechTreeSource({
 hud.onMenu = gameMenu;
 hud.onIdle = () => groups.nextIdle();
 if (renderer instanceof Renderer3D) renderer.groupBadge = (id) => groups.groupOf(id);
-missionPanel = state.mission ? new MissionPanel(state) : null;
+missionPanel = state.mission ? new MissionPanel(state, commands) : null;
 // A fresh story chapter opens with its narrated intro (the sim waits).
 const playStory = () => {
   if (!state.mission) return;
